@@ -195,6 +195,7 @@ impl<'src> Parser<'src> {
     }
 
     fn parse_parameter(&mut self) -> Result<Parameter, Diagnostic> {
+        let span = self.current.span;
         let name = self.expect_ident()?;
         let annotation = if self.check(&TokenKind::Colon) {
             self.advance();
@@ -205,7 +206,11 @@ impl<'src> Parser<'src> {
         } else {
             None
         };
-        Ok(Parameter { name, annotation })
+        Ok(Parameter {
+            span,
+            name,
+            annotation,
+        })
     }
 
     fn parse_type_annotation(&mut self) -> Result<TypeAnnotation, Diagnostic> {
@@ -413,9 +418,12 @@ impl<'src> Parser<'src> {
                     self.advance();
                     let args = self.parse_expr_list(TokenKind::RightParen)?;
                     self.expect(TokenKind::RightParen)?;
-                    Ok(ExprKind::Call { callee: name, args })
+                    Ok(ExprKind::Call {
+                        callee: name.into(),
+                        args,
+                    })
                 } else {
-                    Ok(ExprKind::Identifier(name))
+                    Ok(ExprKind::Identifier(name.into()))
                 }
             }
             TokenKind::LeftParen => {

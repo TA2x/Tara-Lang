@@ -3,6 +3,7 @@ mod diagnostic;
 mod interpreter;
 mod lexer;
 mod parser;
+mod resolver;
 mod token;
 
 use interpreter::Interpreter;
@@ -37,7 +38,10 @@ fn main() {
         eprintln!("Source exceeds the 4 GiB span limit");
         process::exit(1);
     }
-    let program = match Parser::new(Lexer::new(&source)).parse_program() {
+    let program = match Parser::new(Lexer::new(&source))
+        .parse_program()
+        .and_then(resolver::resolve)
+    {
         Ok(p) => p,
         Err(err) => {
             eprintln!("{}", err.render(path, &source));

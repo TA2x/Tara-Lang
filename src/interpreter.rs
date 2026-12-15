@@ -1,6 +1,9 @@
-use crate::ast::{BinOp, Expr, ExprKind, Parameter, Program, Stmt, StmtKind, TypeAnnotation, UnOp};
+use crate::ast::{
+    BinOp, Expr, ExprKind, Parameter, Reference, Stmt, StmtKind, TypeAnnotation, UnOp,
+};
 use crate::diagnostic::{Diagnostic, Span};
-use std::{collections::HashMap, io::Write, rc::Rc};
+use crate::resolver::ResolvedProgram;
+use std::{io::Write, rc::Rc};
 
 // A call consumes at least a statement and an expression frame. Leave
 // headroom for the Rust debug build on targets with a 1 MiB main stack.
@@ -89,8 +92,7 @@ struct ScopeId {
 struct Scope<'a> {
     generation: u64,
     parent: Option<usize>,
-    function_root: bool,
-    bindings: HashMap<&'a str, (Value<'a>, Option<TypeAnnotation>)>,
+    bindings: Vec<(Value<'a>, Option<TypeAnnotation>)>,
 }
 
 pub struct Interpreter<'a> {
@@ -117,14 +119,12 @@ impl<'a> Interpreter<'a> {
     fn scoped(
         &mut self,
         parent: usize,
-        function_root: bool,
         run: impl FnOnce(&mut Self) -> Result<Signal<'a>, String>,
     ) -> Result<Signal<'a>, String> {
         self.generation += 1;
         self.scopes.push(Scope {
             parent: Some(parent),
             generation: self.generation,
-            function_root,
             ..Scope::default()
         });
         let result = run(self);
@@ -132,42 +132,33 @@ impl<'a> Interpreter<'a> {
         result
     }
 
-    // A declaration cannot hide another local within the same function.
-    // Explicit assignment can still reach the function's defining scope.
-    fn find(&self, name: &str, local_only: bool) -> Option<usize> {
+    fn frame(&self, name: &Reference) -> usize {
         let mut index = self.current();
-        loop {
-            let scope = &self.scopes[index];
-            if scope.bindings.contains_key(name) {
-                return Some(index);
-            }
-            if local_only && scope.function_root {
-                return None;
-            }
-            index = scope.parent?;
+        for _ in 0..name.depth {
+            index = self.scopes[index].parent.expect("resolved lexical parent");
         }
+        index
     }
 
-    fn get(&self, name: &str) -> Option<Value<'a>> {
-        let index = self.find(name, false)?;
-        Some(self.scopes[index].bindings[name].0.clone())
+    fn get(&self, name: &Reference) -> Value<'a> {
+        self.scopes[self.frame(name)].bindings[name.slot as usize]
+            .0
+            .clone()
     }
 
-    fn assign(&mut self, name: &str, value: Value<'a>) -> Result<(), String> {
-        let index = self
-            .find(name, false)
-            .ok_or_else(|| format!("'{name}' is not declared — use `make` first"))?;
-        let (slot, annotation) = self.scopes[index].bindings.get_mut(name).unwrap();
+    fn assign(&mut self, name: &Reference, value: Value<'a>) -> Result<(), String> {
+        let index = self.frame(name);
+        let (slot, annotation) = &mut self.scopes[index].bindings[name.slot as usize];
         value
             .check_type(*annotation)
-            .map_err(|e| format!("'{name}': {e}"))?;
+            .map_err(|e| format!("'{}': {e}", name.text))?;
         *slot = value;
         Ok(())
     }
 
-    pub fn run(&mut self, program: &'a Program) -> Result<(), Diagnostic> {
+    pub fn run(&mut self, program: &'a ResolvedProgram) -> Result<(), Diagnostic> {
         self.failure = None;
-        self.exec_statements(&program.stmts)
+        self.exec_statements(program.statements())
             .map(|_| ())
             .map_err(|message| {
                 Diagnostic::new(
@@ -194,15 +185,10 @@ impl<'a> Interpreter<'a> {
 
     fn exec_inner(&mut self, stmt: &'a Stmt) -> Result<Signal<'a>, String> {
         match &stmt.kind {
-            StmtKind::Make { name, init } => {
-                if self.find(name, true).is_some() {
-                    return Err(format!(
-                        "'{name}' already declared. Use `{name} = ...` to update it"
-                    ));
-                }
+            StmtKind::Make { init, .. } => {
                 let val = self.eval(init)?;
                 let index = self.current();
-                self.scopes[index].bindings.insert(name, (val, None));
+                self.scopes[index].bindings.push((val, None));
                 Ok(Signal::Continue)
             }
 
@@ -254,20 +240,9 @@ impl<'a> Interpreter<'a> {
                 condition,
                 update,
                 body,
-            } => self.scoped(self.current(), false, |this| {
-                match init.as_deref() {
-                    Some(Stmt {
-                        kind: StmtKind::Make { name, init },
-                        ..
-                    }) => {
-                        let value = this.eval(init)?;
-                        let index = this.current();
-                        this.scopes[index].bindings.insert(name, (value, None));
-                    }
-                    Some(stmt) => {
-                        this.exec(stmt)?;
-                    }
-                    None => {}
+            } => self.scoped(self.current(), |this| {
+                if let Some(stmt) = init {
+                    this.exec(stmt)?;
                 }
                 loop {
                     if let Some(cond) = condition {
@@ -286,15 +261,12 @@ impl<'a> Interpreter<'a> {
             }),
 
             StmtKind::FuncDef {
-                name,
                 params,
                 body,
                 return_type,
+                ..
             } => {
                 let index = self.current();
-                if self.find(name, true).is_some() {
-                    return Err(format!("'{name}' already declared"));
-                }
                 let func = Value::Func {
                     params,
                     body,
@@ -304,7 +276,7 @@ impl<'a> Interpreter<'a> {
                         generation: self.scopes[index].generation,
                     },
                 };
-                self.scopes[index].bindings.insert(name, (func, None));
+                self.scopes[index].bindings.push((func, None));
                 Ok(Signal::Continue)
             }
 
@@ -325,7 +297,7 @@ impl<'a> Interpreter<'a> {
     }
 
     fn exec_block(&mut self, stmts: &'a [Stmt]) -> Result<Signal<'a>, String> {
-        self.scoped(self.current(), false, |this| this.exec_statements(stmts))
+        self.scoped(self.current(), |this| this.exec_statements(stmts))
     }
 
     fn eval(&mut self, expr: &'a Expr) -> Result<Value<'a>, String> {
@@ -350,10 +322,7 @@ impl<'a> Interpreter<'a> {
             ExprKind::Boolean(b) => Ok(Value::Bool(*b)),
             ExprKind::Nil => Ok(Value::Nil),
 
-            ExprKind::Identifier(name) => self
-                .get(name)
-                .ok_or_else(|| format!("undefined variable '{}'", name)),
-
+            ExprKind::Identifier(name) => Ok(self.get(name)),
             ExprKind::Assignment { name, value } => {
                 let val = self.eval(value)?;
                 self.assign(name, val.clone())?;
@@ -404,10 +373,9 @@ impl<'a> Interpreter<'a> {
         }
     }
 
-    fn call_function(&mut self, callee: &str, args: &'a [Expr]) -> Result<Value<'a>, String> {
-        let func = self
-            .get(callee)
-            .ok_or_else(|| format!("undefined function '{callee}'"))?;
+    fn call_function(&mut self, callee: &Reference, args: &'a [Expr]) -> Result<Value<'a>, String> {
+        let func = self.get(callee);
+        let callee = &callee.text;
         let Value::Func {
             params,
             body,
@@ -432,16 +400,16 @@ impl<'a> Interpreter<'a> {
             ));
         }
 
-        let mut bindings = HashMap::with_capacity(params.len());
+        let mut bindings = Vec::with_capacity(params.len());
         for (param, arg) in params.iter().zip(args) {
             let value = self.eval(arg)?;
             value
                 .check_type(param.annotation)
                 .map_err(|e| format!("'{callee}' argument '{}': {e}", param.name))?;
-            bindings.insert(param.name.as_str(), (value, param.annotation));
+            bindings.push((value, param.annotation));
         }
 
-        let signal = self.scoped(parent, true, |this| {
+        let signal = self.scoped(parent, |this| {
             let index = this.current();
             this.scopes[index].bindings = bindings;
             this.exec_statements(body)

@@ -84,3 +84,8 @@ The CLI tests run all bundled examples and check the function test output.
 Errors include a path, one-based line and Unicode scalar column, a stable
 code and a marked source excerpt. E1001 indicates a syntax error and E3001
 an execution error. Source text stays available until execution finishes.
+
+Tara resolves names before running any statements, even in unused functions.
+Declare a name before referring to it. A function may call itself. E2001
+marks an unknown name, E2002 a duplicate declaration and E2003 an overly
+deep expression tree.

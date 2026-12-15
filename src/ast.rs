@@ -26,6 +26,24 @@ pub enum TypeAnnotation {
     Void,
 }
 
+// Keep the spelling for diagnostics. Resolution fills both indices before execution.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Reference {
+    pub text: Box<str>,
+    pub depth: u32,
+    pub slot: u32,
+}
+
+impl From<String> for Reference {
+    fn from(text: String) -> Self {
+        Self {
+            text: text.into_boxed_str(),
+            depth: 0,
+            slot: 0,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum ExprKind {
     Integer(i64),
@@ -33,10 +51,10 @@ pub enum ExprKind {
     StringLit(String),
     Boolean(bool),
     Nil,
-    Identifier(String),
+    Identifier(Reference),
 
     Assignment {
-        name: String,
+        name: Reference,
         value: Box<Expr>,
     },
 
@@ -54,7 +72,7 @@ pub enum ExprKind {
     Grouped(Box<Expr>),
 
     Call {
-        callee: String,
+        callee: Reference,
         args: Vec<Expr>,
     },
 }
@@ -84,6 +102,7 @@ pub enum UnOp {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Parameter {
+    pub span: Span,
     pub name: String,
     pub annotation: Option<TypeAnnotation>,
 }

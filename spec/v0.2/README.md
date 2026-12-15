@@ -21,3 +21,19 @@ while (n > 0) {
     n = n - 1
 }
 ```
+
+## Lexical resolution
+
+After parsing, resolve all names in source order before any side effects.
+This includes unused functions and short-circuited operands. Declare names
+before use. A variable becomes visible after its initializer. A function
+becomes visible immediately before its body, allowing direct recursion.
+Forward references and mutual recursion through later declarations are
+errors in this single-file revision. A later local declaration cannot
+change which binding an earlier nested function reads.
+
+A block creates a scope for each entry. A loop header adds a scope around
+the condition, body and update. A function's parameter bindings and its
+outermost body share one scope. Calls follow lexical parents by slot index.
+Assignment through a lexical parent updates the original slot. This does
+not extend the lifetime of a nested function's defining scope.

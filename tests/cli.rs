@@ -66,7 +66,7 @@ fn malformed_source_fails_before_execution() {
 #[test]
 fn arithmetic_and_short_circuiting() {
     expect(
-        "show(10-2*3-1,\",\",10%3,\",\",2+1.5) show(true or missing) show(false && 1/0)",
+        "show(10-2*3-1,\",\",10%3,\",\",2+1.5) show(true or 1/0) show(false && 1/0)",
         "3,1,3.5\ntrue\nfalse\n",
     );
     expect("show(-9223372036854775808)", "-9223372036854775808\n");
@@ -200,5 +200,42 @@ fn v0_2_declarations_never_mutate_existing_bindings() {
     expect(
         "make i=2 for(make i=i;i>0;i=i-1){show(i)} show(i)",
         "2\n1\n2\n",
+    );
+}
+
+#[test]
+fn v0_2_resolution_precedes_side_effects() {
+    for invalid in [
+        "make x=x",
+        "x = 1",
+        "show(true or missing)",
+        "if(false){missing()}",
+        "func unused(){return x} make x=1",
+        "if(true){make x=1} show(x)",
+        "for(make i=0;i<1;i=i+1){} show(i)",
+    ] {
+        let out = run(&format!("show(7)\n{invalid}"));
+        assert!(out.stdout.is_empty(), "{invalid}");
+        assert_eq!(out.status.code(), Some(1));
+        assert!(
+            String::from_utf8(out.stderr).unwrap().contains("E2001"),
+            "{invalid}"
+        );
+    }
+    rejects("make a=1\nmake a=2", ".tara:1:1: previous declaration");
+    rejects("make a=1\nmake a=2", ".tara:2:1: E2002");
+}
+
+#[test]
+fn v0_2_slots_follow_lexical_parents_across_calls() {
+    expect("make x=8 func outer(x){func inc(){x=x+1} func invoke(x){inc() show(x)} invoke(5) return x} show(outer(1),x)", "5\n28\n");
+    expect(
+        "make x=1 func outer(){func read(){return x} make x=2 show(read(),x)} outer()",
+        "12\n",
+    );
+    expect("if(false){make a=1} make b=3 for(make i=b;i>0;i=i-1){make c=i func f(){return c} show(f())}", "3\n2\n1\n");
+    expect(
+        "func sum(n){if(n==0){return 0} return n+sum(n-1)} make alias=sum show(alias(5))",
+        "15\n",
     );
 }

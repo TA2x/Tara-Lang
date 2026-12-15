@@ -10,6 +10,7 @@ pub struct Diagnostic {
     pub code: &'static str,
     pub span: Span,
     pub message: String,
+    previous: Option<Span>,
 }
 
 impl Diagnostic {
@@ -18,7 +19,13 @@ impl Diagnostic {
             code,
             span,
             message: message.into(),
+            previous: None,
         }
+    }
+
+    pub fn related(mut self, previous: Span) -> Self {
+        self.previous = Some(previous);
+        self
     }
 
     pub fn render(&self, path: &str, source: &str) -> String {
@@ -43,14 +50,20 @@ impl Diagnostic {
         let width = marked.chars().count().max(1);
         let stage = match self.code {
             "E1001" => "ParseError",
+            "E2001" | "E2002" | "E2003" => "ResolutionError",
             "E3001" => "RuntimeError",
             _ => "Error",
         };
-        format!(
+        let mut rendered =
+            format!(
             "{path}:{line}:{column}: {} [{stage} line {line}, col {column}] {}\n{text}\n{indent}{}",
-            self.code,
-            self.message,
-            "^".repeat(width)
-        )
+            self.code, self.message, "^".repeat(width));
+        if let Some(previous) = self.previous {
+            let prefix = &source[..previous.start as usize];
+            let row = prefix.bytes().filter(|&c| c == b'\n').count() + 1;
+            let col = prefix.rsplit('\n').next().unwrap().chars().count() + 1;
+            rendered.push_str(&format!("\n{path}:{row}:{col}: previous declaration"));
+        }
+        rendered
     }
 }

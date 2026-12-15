@@ -45,6 +45,14 @@ loop is the last use of the view, so growing the array afterward is safe.
 Try adding `show(first_two)` after `push`. The compiler will flag the
 invalidated view before the program runs.
 
+## Use VS Code
+
+[Install the Tara extension](editors/vscode/README.md) for syntax highlighting,
+completion, formatting and live compiler diagnostics. Run
+`cargo build --locked --release --bin Tara` and use **Tara: Select Compiler**
+to choose `target/release/Tara` (`Tara.exe` on Windows). Open
+`examples/demo.tara` and click the play button to run it.
+
 ## Compile once and run on TVM
 
 ```sh

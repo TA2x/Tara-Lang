@@ -1,6 +1,127 @@
 # Tara for Visual Studio Code
 
-Open a [Tara 0.5](https://github.com/TA2x/Tara-Lang) file ending in
-`.tara` to enable syntax highlighting, bracket pairing, line comments and
-snippets. Type `forarray` and press Tab to iterate over an integer array.
-File icons depend on your selected icon theme.
+Write and run [Tara 0.5](https://github.com/TA2x/Tara-Lang) programs in
+VS Code desktop 1.90 or newer. The extension provides syntax highlighting,
+snippets, completion, hover help and formatting. Connect the Tara compiler
+for live error messages, ownership checks, execution and bytecode builds.
+
+## Install
+
+1. Get `tara-language-0.1.0.vsix` from a successful
+   [Tara for VS Code build](https://github.com/TA2x/Tara-Lang/actions/workflows/vscode.yml).
+   Download the `tara-language-vsix` artifact and extract the ZIP. You can
+   also [build the extension locally](#build-and-test).
+2. Open the VS Code Command Palette with **Ctrl+Shift+P** or **Cmd+Shift+P**
+   on macOS. Choose **Extensions: Install from VSIX...** and select the file.
+3. Open a folder you trust and a file ending in `.tara`. Check that the
+   language indicator in the status bar says **Tara**.
+
+### Connect the compiler
+
+If Tara 0.5 is on the editor's `PATH`, you're ready. Otherwise, install
+[Rust](https://rustup.rs/) and run these commands from a terminal.
+
+```sh
+git clone https://github.com/TA2x/Tara-Lang.git
+cd Tara-Lang
+cargo build --locked --release --bin Tara
+```
+
+In VS Code, run **Tara: Select Compiler** and choose the executable in
+the cloned repository.
+
+| Platform | File |
+| --- | --- |
+| Windows | `target\release\Tara.exe` |
+| macOS or Linux | `target/release/Tara` |
+
+The selection is saved in your user settings. If this workspace or folder
+already specifies a compiler, the command updates that override instead.
+The compiler runs only in trusted workspaces. Editing features work in
+Restricted Mode.
+
+## Try it
+
+Save this as `scores.tara` and click the play button in the editor title bar.
+
+```tara
+make scores = array(70, 80)
+make report = scores
+show(report)
+```
+
+The terminal prints `[70, 80]`. Change the last line to `show(scores)`.
+Tara reports `E4102` in the Problems panel because assigning `scores` to
+`report` moved the array. To keep both arrays, change the second line to
+`make report = clone(scores)`. The error clears as you type.
+
+- Press **Ctrl+Space** for visible variables, parameters, functions, keywords
+  and built-ins. Suggestions follow declarations before the cursor in the
+  current document. They don't infer types or search other files.
+- Hover over `clone` or `view_mut` for a signature and description.
+- Choose a snippet such as `func`, `generic`, `ifelse`, `forarray` or `slice`
+  from the suggestions. Press **Tab** to move between fields.
+- Use **Format Document** to normalize spaces and indentation. The formatter
+  respects the editor's tab settings and leaves multiline string contents intact.
+- Use **Toggle Line Comment** to add or remove `#`. File icons depend on
+  the active icon theme.
+
+## Commands
+
+Open the Command Palette and type `Tara:`. Run, Build and IR commands
+save the current file first and display results in a task terminal.
+
+| Command | Effect |
+| --- | --- |
+| Select Compiler | Choose a local Tara executable |
+| Check File | Check the current buffer, including unsaved edits, without running it |
+| Run File (play button) | Run directly using Tara's default execution mode |
+| Build Bytecode (tools button) | Write or replace `scores.tbc` next to `scores.tara` |
+| Run File on TVM | Compile and run the current source in memory |
+| Show Intermediate Representation | Print the checked IR |
+
+Some programs require the interpreter. See the
+[execution modes](https://github.com/TA2x/Tara-Lang/blob/master/docs/tools.md#choose-an-execution-mode)
+if a program runs directly but fails to build.
+
+## Settings
+
+By default, the extension looks for `Tara` on `PATH` and checks on open,
+on save and 350 ms after the last edit. For a checkout of Tara-Lang, you
+can use these workspace settings to check only on open and save.
+
+```json
+{
+  "tara.compilerPath": "${workspaceFolder}/target/release/Tara",
+  "tara.checkOn": "save"
+}
+```
+
+Windows adds `.exe` automatically. You can also set an absolute path.
+Use `"change"` for live checks or `"off"` for manual checks only.
+
+The extension runs `Tara check` on a temporary copy, removes it afterward
+and ignores stale results. The compiler reports one error at a time.
+Look for its code and location in **View → Problems**. If the compiler
+cannot be found, use **Tara: Select Compiler** to set the path directly.
+
+## Build and test
+
+From the repository root, with stable Rust and Node.js 24 installed, run
+
+```sh
+cargo build --locked --release --bin Tara
+cd editors/vscode
+npm ci --ignore-scripts
+npm test
+npm run package
+npm run test:host
+```
+
+The VSIX is written to `editors/vscode`. The host test starts a clean
+editor profile and checks real diagnostics, formatting and tasks. It
+downloads VS Code by default. Set `VSCODE_EXECUTABLE` to a local editor
+binary to use an existing installation, or `TARA_BIN` to an absolute compiler
+path to test another build. On headless Linux, run
+`xvfb-run -a npm run test:host`. The CI workflow extracts the VSIX and sets
+`TARA_EXTENSION_DIR` to the extracted `extension` directory for this test.

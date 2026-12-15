@@ -1,6 +1,8 @@
+mod common;
+
 use std::{
     fs,
-    path::{Path, PathBuf},
+    path::PathBuf,
     process::{Command, Output},
     sync::atomic::{AtomicUsize, Ordering},
 };
@@ -84,15 +86,11 @@ fn failure(out: &Output, reason: &str) {
 
 #[test]
 fn programs_match_without_sources() {
-    let mut count = 0;
-    for file in fs::read_dir(Path::new("examples")).unwrap() {
-        let path = file.unwrap().path();
-        if path.extension().is_some_and(|e| e == "tara") {
-            success(&Case::new(&fs::read_to_string(path).unwrap()).compare());
-            count += 1;
-        }
+    let programs = common::programs();
+    assert!(programs.len() >= 9);
+    for path in programs {
+        success(&Case::new(&fs::read_to_string(path).unwrap()).compare());
     }
-    assert!(count >= 7);
 }
 
 #[test]
@@ -263,7 +261,7 @@ fn rebuilding_preserves_last_good_file_and_never_truncates_linked_input() {
 fn single_bit_changes_are_rejected_or_safely_executable_with_limits() {
     for source in [
         "func int f(x:int){return x*2} for(make i=0;i<3;i=i+1){if(i==0 || i>1){show(f(i))}}",
-        include_str!("../spec/v0.5/collections.tara"),
+        include_str!("../examples/collections.tara"),
     ] {
         check_mutations(&Case::new(source));
     }
@@ -304,7 +302,7 @@ fn check_mutations(case: &Case) {
 #[test]
 fn collections_round_trip_without_sources() {
     for (source,expected) in [
-        (include_str!("../spec/v0.5/collections.tara"),"[22, 30]\n[10, 22, 30] -> [10, 22, 30, 40]\nπ takes 2 bytes\nhello π!\n"),
+        (include_str!("../examples/collections.tara"),"[22, 30]\n[10, 22, 30] -> [10, 22, 30, 40]\nπ takes 2 bytes\nhello π!\n"),
         ("make a=array() show(a=array(3),a)", "nil[3]\n"),
         ("make a=array() push(a,1) make b=a a=array(9) show(a,b)", "[9][1]\n"),
         ("make a=array(1,2) make b=view(a) make c=view(a,1,2) show(b,c) push(a,3) show(a)", "[1, 2][2]\n[1, 2, 3]\n"),

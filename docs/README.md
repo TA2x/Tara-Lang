@@ -145,8 +145,7 @@ The recipient can run it without the Tara source or Rust compiler. See
 ## Where to go next
 
 - Follow the guide in order, starting with [values and expressions](values.md).
-- Run the bundled [demo](../examples/demo.tara), [function tests](../examples/functions_test.tara)
-  and [collections example](../spec/v0.5/collections.tara).
-- For compiler internals, see the [architecture](../ARCHITECTURE.md).
-  The [roadmap](../ROADMAP.md) describes planned work. This guide covers
-  the language available in 0.5.
+- Try [functions and recursion](../examples/functions.tara), [arrays and UTF-8 text](../examples/collections.tara)
+  or the [complete score report](../examples/comprehensive.tara).
+- Read the [portable bytecode reference](bytecode.md) for the file format
+  and verification rules.

@@ -1,2 +1,12 @@
-/target
+/target/
+/portable/
 *.tbc
+
+# Local settings and credentials
+.env
+.env.*
+!.env.example
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

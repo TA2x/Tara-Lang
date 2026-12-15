@@ -1,0 +1,185 @@
+[Guide](README.md) / Portable bytecode · [Commands](tools.md)
+
+# Tara bytecode reference
+
+Tara compiles a source file into a portable binary file with the extension
+`.tbc`. The standalone virtual machine (`tvm`) checks the file before
+execution. The file contains no host pointers, object layouts or source
+paths. The bytecode version is independent of the language version.
+
+Tara 0.5 writes TBC 1.0 for scalar programs and [TBC 1.1](#tbc-11-extension)
+for collections. See [execution modes](tools.md#choose-an-execution-mode)
+for supported programs and [the disassembly example](tools.md#read-the-intermediate-representation)
+to follow a program from source to instructions.
+
+## Wire format
+
+All multibyte fields are little-endian and packed without padding. Counts
+are unsigned. A string is a u32 byte count followed by exactly that many
+valid UTF-8 bytes. A vector uses a u16 count unless another width is given.
+Indices start at zero. Slot 65535 is reserved as NONE. The two sections
+are consecutive and must consume the whole file.
+
+| Offset | Field |
+| --- | --- |
+| 0 | Four bytes 54 42 43 00 in hexadecimal |
+| 4 | Major u16 = 1 |
+| 6 | Minor u16 = 0 or 1 |
+| 8 | Flags u16 = 0 |
+| 10 | Entry function u16 = 0 |
+| 12 | Constant section byte length u32, including its count |
+| 16 | Function section byte length u32, including its count |
+| 20 | Constant section, immediately followed by function section |
+
+The loader rejects unknown versions, flags and tags. The constant section
+is a vector of tagged literals. Kinds are single bytes.
+
+| Kind | Payload |
+| --- | --- |
+| 0 Nil | Empty |
+| 1 Int | Signed two's complement i64 |
+| 2 Float | Finite IEEE 754 binary64 bits |
+| 3 Bool | One byte, 0 or 1 |
+| 4 Str | String |
+
+The function section is a vector of records. Each contains, in order,
+
+1. Name string, arity u16 and result kind.
+2. Vector of slot kinds. The first arity slots receive parameters.
+3. Vector of argument lists, each a vector of slot indices.
+4. Vector of blocks, starting at block zero.
+
+Each block contains a u16 parameter destination or NONE, a u32 instruction
+count, that many seven-byte instructions, and one terminator. Each
+instruction contains a u8 opcode and three u16 operands A, B, C.
+Reserved operands must be zero. Reads happen before the destination write.
+
+| Opcode | Meaning | A | B | C |
+| --- | --- | --- | --- | --- |
+| 0 | Const | destination | pool index | 0 |
+| 1 | Move | destination | source | 0 |
+| 2 | ToFloat | float destination | integer | 0 |
+| 3, 4, 5 | NegI, NegF, Not | destination | source | 0 |
+| 10–14 | AddI, SubI, MulI, DivI, RemI | int destination | int | int |
+| 20–24 | AddF, SubF, MulF, DivF, RemF | float destination | float | float |
+| 25 | Concat | string destination | string | string |
+| 30, 31 | Eq, Ne | bool destination | scalar | scalar |
+| 32–35 | LtI, LeI, GtI, GeI | bool destination | int | int |
+| 36–39 | LtF, LeF, GtF, GeF | bool destination | float | float |
+| 40 | Call | result slot | function | argument list |
+| 41 | Show | argument list | 0 | 0 |
+
+Integer operations check overflow. Integer division truncates toward zero.
+Division and remainder by either signed zero trap. Mixed arithmetic and
+ordering insert ToFloat, while equality preserves the distinction between
+integer and float. Strings compare by content. Show writes the concatenated
+values and one LF. Floats use Rust's binary64 display convention.
+
+An edge contains a u16 target block and u16 argument slot or NONE. Transfer
+copies the argument to the destination parameter if present. Terminators
+have a one-byte tag and the following payloads.
+
+| Tag | Payload |
+| --- | --- |
+| 0 Return | One u16 result slot, or NONE for nil |
+| 1 Jump | One edge |
+| 2 Branch | Boolean slot u16, true edge, false edge |
+
+## TBC 1.1 extension
+
+TBC 1.1 uses the [same layout](#wire-format) with minor version 1.
+The encoder still emits 1.0 for scalar modules.
+The decoder accepts 1.0 and 1.1 and rejects extension tags in 1.0. Constants
+and block parameters remain scalar. New slot tags are Array 5, Text 6,
+Slice 7, TextSlice 8 and MutSlice 9. Only owners may cross calls or returns
+among these five kinds.
+
+Each instruction has a tag and three u16 operands. For tags 44–52, A is
+the result slot, B indexes the argument list and C must be zero. The
+[collection operations table](reference.md#collection-operations) defines arity and types.
+Mutators require a nil result slot. All reads require an available value.
+
+| Tag | Instruction | Operands or source operation |
+| --- | --- | --- |
+| 42 | Take | A receives owner B, C is zero |
+| 43 | Drop | Clear owner A if present, B and C are zero |
+| 44 | NewArray | array |
+| 45 | NewText | text |
+| 46 | CopyBuffer | clone |
+| 47 | Len | len |
+| 48 | Get | get |
+| 49 | Set | set |
+| 50 | Push | push |
+| 51 | Borrow | view |
+| 52 | BorrowMut | view_mut |
+
+The Move instruction copies scalars only. Call consumes owner arguments
+in order. Return extracts the result before releasing the frame. Drop
+clears moved slots harmlessly on conditional paths. Normal scope exits
+release locals in reverse declaration order. Early returns truncate the
+frame and traps release the entire execution stack. Views use frame-relative
+owner slots and two u32 bounds, with a single defining instruction per
+view slot. Resizing the stack preserves these indices.
+
+## Checking loans
+
+Shared views can coexist. Exclusive access covers the whole owner,
+including disjoint ranges. A view is tied to one local owner in its frame.
+It cannot be copied, rebound, passed to a function or returned. Use
+`clone(viewName)` for data that needs to escape. A mutable slice can
+change elements. Only the owner can grow the buffer.
+
+The compiler emits typed place accesses, moves, operations and cleanup.
+After assigning slots, it runs the same verifier used by the standalone
+loader. A bit per slot records whether a value is available. A move clears
+the source bit. Writes, moves and drops clear all views of the owner.
+Reading the owner clears exclusive views. Creating a shared view counts
+as a read and creating an exclusive view counts as a write. A subsequent
+use checks the bit, so mutation after the last use is legal. Joins keep
+only bits present on every incoming path. Loop back edges are rechecked
+until stable. The verifier charges work for scanning conflicting loans.
+
+## Validation and limits
+
+Only an immutable verified module can enter TVM. Verify all functions
+before executing any instruction. The entry takes no arguments and returns
+nil. Calls to the entry and jumps to block zero are invalid. Check each
+operand, slot kind, constant, call, edge, block argument and return type.
+Start with only the argument slots initialized. Intersect incoming
+initialization sets at joins and revisit loops until stable. Reject
+unreachable blocks and any read that lacks initialization on every path.
+
+Files are limited to 16 MiB, 4,097 functions, 8,192 blocks per function,
+and one million instructions, terminators and argument lists combined.
+The verifier bounds its dataflow state at two million 64-bit words per
+function and charges a separate work budget of 32 million units per module.
+
+The default runtime limits are 4,096 frames including entry, 1,048,576
+live slots, 100 million fuel units, 16 MiB output and 64 MiB cumulative
+concatenated string bytes. Fuel charges one per instruction or terminator
+plus one per callee slot, output argument or collection argument. Use, for example,
+`tvm file.tbc --frames 128 --fuel 1000000` to change the frame and fuel
+budgets. Embedders can set every budget through `tara::Limits`.
+Fuel does not measure wall time. Verification does not prove provenance or
+integrity. A modified literal can still be valid code. These controls do
+not constitute a security sandbox.
+
+An owner uses a boxed descriptor plus contiguous storage. Empty buffers
+still have a descriptor. The VM budgets 64 MiB of cumulative payload
+created, appended or explicitly copied per execution by default. Embedders
+can set `Limits::buffer_bytes`. Remaining capacity, descriptor overhead,
+allocator metadata and transient reallocation costs are outside this count.
+
+## Reproducing the checks
+
+`cargo test --locked --test allocations` counts allocator calls during
+execution. It compares a 1,024-element array with the same array plus 2,000
+moves and 1,000 views. Both allocate one payload and have equal total
+allocation counts. Explicit copy adds a second payload. Separate compiled
+fixtures count 8 KiB text allocations and releases through loops, branches,
+early returns and nested traps. The adapter is confined to the test binary.
+
+`cargo test --locked --test bytecode` exercises invalid programs in all
+five compiler modes, deterministic artifacts, runtime bounds traps and
+single-bit mutations of scalar and collection files. The portable workflow
+runs the Linux-built artifacts on source-free Windows and macOS hosts.

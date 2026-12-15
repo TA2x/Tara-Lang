@@ -1,14 +1,12 @@
+mod common;
+
 use std::{fs, path::Path, process::Command};
 
 #[test]
-fn v0_1_example_output() {
-    let snapshots = Path::new("spec/v0.1/examples");
-    let mut count = 0;
-    for entry in fs::read_dir("examples").unwrap() {
-        let source = entry.unwrap().path();
-        if source.extension().is_none_or(|ext| ext != "tara") {
-            continue;
-        }
+fn program_output_matches_snapshots() {
+    let snapshots = Path::new("tests/expected");
+    let mut seen = std::collections::HashSet::new();
+    for source in common::programs() {
         let snapshot = snapshots
             .join(source.file_stem().unwrap())
             .with_extension("stdout");
@@ -30,11 +28,14 @@ fn v0_1_example_output() {
             expected,
             "{source:?}"
         );
-        count += 1;
+        assert!(
+            seen.insert(snapshot),
+            "duplicate program name in {source:?}"
+        );
     }
-    assert!(count > 0);
+    assert!(!seen.is_empty());
     assert_eq!(
-        count,
+        seen.len(),
         fs::read_dir(snapshots).unwrap().count(),
         "missing example or orphaned snapshot"
     );

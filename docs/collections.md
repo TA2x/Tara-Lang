@@ -307,7 +307,7 @@ Returning from a function releases the remaining locals. A TVM trap
 releases the execution stack. No manual free operation is needed.
 
 See the [built-in reference](reference.md#collection-operations) for
-costs and the [ownership specification](../spec/v0.5/README.md) for the
+costs and the [bytecode reference](bytecode.md#checking-loans) for the
 verifier rules and allocation tests.
 
 [Next → Tools and diagnostics](tools.md)

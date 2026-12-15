@@ -1,80 +1,20 @@
-# Tara-Lang Comprehensive Example
-# This demonstrates all major features of the language
-
-# === Variables ===
-make message = "Welcome to Tara-Lang!"
-show(message)
-
-# === Arithmetic ===
-make a = 10
-make b = 20
-make sum = a + b
-make product = a * b
-show(sum)
-show(product)
-
-# === Floats ===
-make pi = 3.14159
-make radius = 5
-make area = pi * radius * radius
-show(area)
-
-# === Conditionals (if/else) ===
-make age = 25
-if (age >= 18) {
-    show("You are an adult")
-} else {
-    show("You are a minor")
-}
-
-# === Loops ===
-
-# While loop with while
-show("Counting with while:")
-make counter = 0
-while (counter < 3) {
-    show(counter)
-    counter = counter + 1
-}
-
-# For loop
-show("Counting with for:")
-for (make i = 0; i < 3; i = i + 1) {
-    show(i)
-}
-
-# === Boolean Values ===
-make is_learning = true
-make is_tired = false
-show(is_learning)
-show(is_tired)
-
-# === Comparisons ===
-make x = 15
-if (x > 10) {
-    show("x is greater than 10")
-}
-
-if (x == 15) {
-    show("x equals 15")
-}
-
-# === String Concatenation ===
-make greeting = "Hello"
-make name = "Tara"
-make full_message = greeting
-show(full_message)
-
-# === Nested Control Flow ===
-make level = 2
-if (level > 0) {
-    if (level > 1) {
-        show("Level is greater than 1")
+func with_bonus(scores, points: int) {
+    if (len(scores) >= 2) {
+        make pair = view_mut(scores, 0, 2)
+        for (make i = 0; i < len(pair); i = i + 1) {
+            set(pair, i, get(pair, i) + points)
+        }
     }
+    return scores
 }
 
-# === Complex Expressions ===
-make result = (5 + 3) * (10 - 2)
-show(result)
+make original = array(70, 80, 90)
+make adjusted = with_bonus(clone(original), 5)
+make total = 0
+for (make i = 0; i < len(adjusted); i = i + 1) {
+    total = total + get(adjusted, i)
+}
 
-show("=== Program Complete ===")
+show("Before ", original)
+show("After  ", adjusted)
+show("Mean   ", total / (len(adjusted) * 1.0))

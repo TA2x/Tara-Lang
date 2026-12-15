@@ -60,7 +60,7 @@ verify the artifact. Here are the PowerShell commands.
 
 ```powershell
 cargo build --locked --release
-.\target\release\Tara.exe build spec\v0.5\collections.tara -o target\collections.tbc
+.\target\release\Tara.exe build examples\collections.tara -o target\collections.tbc
 .\target\release\Tara.exe verify target\collections.tbc
 .\target\release\tvm.exe target\collections.tbc
 ```
@@ -69,7 +69,7 @@ Run the same steps on Linux or macOS with
 
 ```sh
 cargo build --locked --release
-./target/release/Tara build spec/v0.5/collections.tara -o target/collections.tbc
+./target/release/Tara build examples/collections.tara -o target/collections.tbc
 ./target/release/Tara verify target/collections.tbc
 ./target/release/tvm target/collections.tbc
 ```

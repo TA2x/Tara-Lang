@@ -1,0 +1,15 @@
+func int factorial(n: int) {
+    if (n <= 1) {
+        return 1
+    }
+    return n * factorial(n - 1)
+}
+
+# The same function adds numbers and joins strings.
+func twice(value) {
+    return value + value
+}
+
+show("5! = ", factorial(5))
+show(twice(21))
+show(twice("ha"))

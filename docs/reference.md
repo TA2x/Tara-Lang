@@ -160,7 +160,7 @@ A program consists of one `.tara` source file. Imports, packages,
 user-defined record types, general-purpose file I/O, interactive input
 and native executable generation are outside 0.5. The compiler emits
 portable `.tbc` files. For the distribution format, see the
-[TBC 1.0 specification](../spec/v0.4/README.md#wire-format) and
-[TBC 1.1 extension](../spec/v0.5/README.md#tbc-11-extension).
+[TBC 1.0 specification](bytecode.md#wire-format) and
+[TBC 1.1 extension](bytecode.md#tbc-11-extension).
 
 [Back to the language guide](README.md) · [Tools and diagnostics](tools.md)

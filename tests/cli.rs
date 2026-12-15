@@ -1,3 +1,5 @@
+mod common;
+
 use std::{
     fs,
     process::{Command, Output},
@@ -144,11 +146,7 @@ fn excessive_nesting_reports_an_error() {
 
 #[test]
 fn bundled_programs_run() {
-    for file in fs::read_dir("examples").unwrap() {
-        let path = file.unwrap().path();
-        if path.extension().is_none_or(|ext| ext != "tara") {
-            continue;
-        }
+    for path in common::programs() {
         let source = fs::read_to_string(&path).unwrap();
         let check = invoke(&["check"], &source);
         assert!(

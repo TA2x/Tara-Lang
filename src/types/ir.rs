@@ -1,0 +1,379 @@
+//! Typed, register-based control flow. Locals live in lexical slots and
+//! temporaries are single-assignment registers. Only concrete instances
+//! reached from declarations or calls in emitted code are materialized.
+mod validate;
+
+use super::*;
+use std::collections::{BTreeMap, BTreeSet};
+
+type Reg = usize;
+type BlockId = usize;
+type Module<'a> = BTreeMap<usize, Function<'a>>;
+
+struct Function<'a> {
+    definition: Option<usize>,
+    root: usize,
+    parameters: Vec<Ty>,
+    result: Ty,
+    registers: Vec<Ty>,
+    blocks: Vec<Block<'a>>,
+}
+
+#[derive(Default)]
+struct Block<'a> {
+    // Short-circuit joins take one Boolean argument. Ordinary edges take none.
+    parameter: Option<Reg>,
+    instructions: Vec<Instruction<'a>>,
+    end: Option<End>,
+}
+
+enum Instruction<'a> {
+    Let(Reg, Op<'a>),
+    Store(Place, Reg),
+    Show(Vec<Reg>),
+}
+
+enum Op<'a> {
+    Constant(&'a ExprKind),
+    Load(Place),
+    Closure(usize),
+    Unary(&'a UnOp, Reg),
+    Binary(&'a BinOp, Reg, Reg),
+    Call {
+        target: usize,
+        callee: Reg,
+        args: Vec<Reg>,
+    },
+}
+
+#[derive(Clone, Copy)]
+struct Edge {
+    target: BlockId,
+    argument: Option<Reg>,
+}
+
+impl Edge {
+    fn to(target: BlockId) -> Self {
+        Self {
+            target,
+            argument: None,
+        }
+    }
+}
+
+enum End {
+    Jump(Edge),
+    Branch(Reg, Edge, Edge),
+    Return(Option<Reg>),
+}
+
+struct Builder<'p, 'a> {
+    plan: &'p Checked<'a>,
+    pending: &'p mut BTreeSet<(usize, usize)>,
+    function: Function<'a>,
+    at: BlockId,
+}
+
+pub fn verify(plan: &Checked<'_>) -> Result<(), String> {
+    compile(plan).map(|_| ())
+}
+
+fn compile<'a>(plan: &Checked<'a>) -> Result<Module<'a>, String> {
+    let mut module = Module::new();
+    let mut pending = BTreeSet::new();
+    let entry = Builder::lower(plan, &mut pending, 0, None, plan.entry)?;
+    module.insert(0, entry);
+    while let Some((index, definition)) = pending.pop_first() {
+        if module.contains_key(&index) {
+            continue;
+        }
+        let body = plan.definitions[definition].body;
+        let f = Builder::lower(plan, &mut pending, index, Some(definition), body)?;
+        module.insert(index, f);
+    }
+    validate::module(plan, &module)?;
+    Ok(module)
+}
+
+impl<'p, 'a> Builder<'p, 'a> {
+    fn lower(
+        plan: &'p Checked<'a>,
+        pending: &'p mut BTreeSet<(usize, usize)>,
+        index: usize,
+        definition: Option<usize>,
+        body: &'a [Stmt],
+    ) -> Result<Function<'a>, String> {
+        let root = plan.roots[index];
+        let count = definition.map_or(0, |id| plan.definitions[id].params.len());
+        let function = Function {
+            definition,
+            root,
+            parameters: plan.scopes[root].slots[..count].to_vec(),
+            result: plan.results[index].ok_or("unresolved result")?,
+            registers: Vec::new(),
+            blocks: vec![Block::default()],
+        };
+        let mut builder = Self {
+            plan,
+            pending,
+            function,
+            at: 0,
+        };
+        builder.statements(root, body, count)?;
+        if builder.open() {
+            builder.finish(End::Return(None));
+        }
+        Ok(builder.function)
+    }
+
+    fn open(&self) -> bool {
+        self.function.blocks[self.at].end.is_none()
+    }
+    fn finish(&mut self, end: End) {
+        debug_assert!(self.open());
+        self.function.blocks[self.at].end = Some(end);
+    }
+    fn new_block(&mut self) -> BlockId {
+        let id = self.function.blocks.len();
+        self.function.blocks.push(Block::default());
+        id
+    }
+    fn instruction(&mut self, inst: Instruction<'a>) {
+        self.function.blocks[self.at].instructions.push(inst);
+    }
+    fn register(&mut self, ty: Ty) -> Reg {
+        let r = self.function.registers.len();
+        self.function.registers.push(ty);
+        r
+    }
+    fn emit(&mut self, op: Op<'a>, ty: Ty) -> Reg {
+        let r = self.register(ty);
+        self.instruction(Instruction::Let(r, op));
+        r
+    }
+    fn ty(&self, r: Reg) -> Ty {
+        self.function.registers[r]
+    }
+    fn load(&mut self, scope: usize, reference: &Reference) -> Reg {
+        let place = self.plan.place(scope, reference);
+        self.emit(Op::Load(place), self.plan.lookup(scope, reference))
+    }
+    fn specialize(&mut self, def: usize, args: Vec<Ty>) -> Result<usize, String> {
+        let id = *self
+            .plan
+            .instances
+            .get(&(def, args))
+            .ok_or("missing checked instance")?;
+        self.pending.insert((id, def));
+        Ok(id)
+    }
+
+    fn statements(
+        &mut self,
+        scope: usize,
+        body: &'a [Stmt],
+        mut slot: usize,
+    ) -> Result<(), String> {
+        for stmt in body {
+            if !self.open() {
+                break;
+            }
+            let place = Place { scope, slot };
+            match &stmt.kind {
+                StmtKind::Make { init, .. } => {
+                    let value = self.expr(scope, init)?;
+                    self.instruction(Instruction::Store(place, value));
+                    slot += 1;
+                }
+                StmtKind::FuncDef { params, .. } => {
+                    let Ty::Function(def) = self.plan.scopes[scope].slots[slot] else {
+                        return Err("expected function slot".into());
+                    };
+                    let f = self.emit(Op::Closure(def), Ty::Function(def));
+                    self.instruction(Instruction::Store(place, f));
+                    slot += 1;
+                    if let Some(args) = params
+                        .iter()
+                        .map(|p| p.annotation.map(Ty::from))
+                        .collect::<Option<Vec<_>>>()
+                    {
+                        self.specialize(def, args)?;
+                    }
+                }
+                StmtKind::Expression(e) => {
+                    self.expr(scope, e)?;
+                }
+                StmtKind::Show { args } => {
+                    let values = self.args(scope, args)?;
+                    self.instruction(Instruction::Show(values));
+                }
+                StmtKind::Return { value } => {
+                    let result = value.as_ref().map(|v| self.expr(scope, v)).transpose()?;
+                    self.finish(End::Return(result));
+                }
+                StmtKind::If {
+                    condition,
+                    then_body,
+                    else_body,
+                } => {
+                    let test = self.expr(scope, condition)?;
+                    let yes = self.new_block();
+                    let no = self.new_block();
+                    self.finish(End::Branch(test, Edge::to(yes), Edge::to(no)));
+                    self.at = yes;
+                    self.statements(self.child(scope, stmt, false)?, then_body, 0)?;
+                    let yes_end = self.at;
+                    self.at = no;
+                    if let Some(other) = else_body {
+                        self.statements(self.child(scope, stmt, true)?, other, 0)?;
+                    }
+                    let no_end = self.at;
+                    if self.open() || self.function.blocks[yes_end].end.is_none() {
+                        let join = self.new_block();
+                        for end in [yes_end, no_end] {
+                            self.at = end;
+                            if self.open() {
+                                self.finish(End::Jump(Edge::to(join)));
+                            }
+                        }
+                        self.at = join;
+                    }
+                }
+                StmtKind::While { condition, body } => {
+                    self.loop_body(scope, stmt, Some(condition), None, body)?;
+                }
+                StmtKind::For {
+                    init,
+                    condition,
+                    update,
+                    body,
+                } => {
+                    let inner = self.child(scope, stmt, false)?;
+                    if let Some(init) = init {
+                        self.statements(inner, std::slice::from_ref(init.as_ref()), 0)?;
+                    }
+                    self.loop_body(inner, stmt, condition.as_ref(), update.as_deref(), body)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn child(&self, scope: usize, stmt: &Stmt, alternate: bool) -> Result<usize, String> {
+        self.plan
+            .children
+            .get(&(scope, stmt.span.start, alternate))
+            .copied()
+            .ok_or_else(|| "missing lexical scope".into())
+    }
+
+    fn loop_body(
+        &mut self,
+        scope: usize,
+        stmt: &Stmt,
+        condition: Option<&'a Expr>,
+        update: Option<&'a Expr>,
+        body: &'a [Stmt],
+    ) -> Result<(), String> {
+        let head = self.new_block();
+        self.finish(End::Jump(Edge::to(head)));
+        self.at = head;
+        let exit =
+            if let Some(cond) = condition.filter(|c| !matches!(c.kind, ExprKind::Boolean(true))) {
+                let test = self.expr(scope, cond)?;
+                let enter = self.new_block();
+                let exit = self.new_block();
+                self.finish(End::Branch(test, Edge::to(enter), Edge::to(exit)));
+                self.at = enter;
+                Some(exit)
+            } else {
+                None
+            };
+        self.statements(self.child(scope, stmt, false)?, body, 0)?;
+        if self.open() {
+            if let Some(update) = update {
+                self.expr(scope, update)?;
+            }
+            self.finish(End::Jump(Edge::to(head)));
+        }
+        if let Some(exit) = exit {
+            self.at = exit;
+        }
+        Ok(())
+    }
+
+    fn args(&mut self, scope: usize, args: &'a [Expr]) -> Result<Vec<Reg>, String> {
+        args.iter().map(|arg| self.expr(scope, arg)).collect()
+    }
+
+    fn expr(&mut self, scope: usize, expr: &'a Expr) -> Result<Reg, String> {
+        Ok(match &expr.kind {
+            ExprKind::Integer(_) => self.emit(Op::Constant(&expr.kind), Ty::Int),
+            ExprKind::Float(_) => self.emit(Op::Constant(&expr.kind), Ty::Float),
+            ExprKind::StringLit(_) => self.emit(Op::Constant(&expr.kind), Ty::Str),
+            ExprKind::Boolean(_) => self.emit(Op::Constant(&expr.kind), Ty::Bool),
+            ExprKind::Nil => self.emit(Op::Constant(&expr.kind), Ty::Nil),
+            ExprKind::Identifier(name) => self.load(scope, name),
+            ExprKind::Assignment { name, value } => {
+                let r = self.expr(scope, value)?;
+                self.instruction(Instruction::Store(self.plan.place(scope, name), r));
+                r
+            }
+            ExprKind::Grouped(e) => self.expr(scope, e)?,
+            ExprKind::UnaryOp { op, operand } => {
+                let r = self.expr(scope, operand)?;
+                self.emit(Op::Unary(op, r), self.ty(r))
+            }
+            ExprKind::BinaryOp { left, op, right } => {
+                let lhs = self.expr(scope, left)?;
+                if matches!(op, BinOp::LogicalAnd | BinOp::LogicalOr) {
+                    let rhs_block = self.new_block();
+                    let join = self.new_block();
+                    let skip = Edge {
+                        target: join,
+                        argument: Some(lhs),
+                    };
+                    let evaluate = Edge::to(rhs_block);
+                    let (yes, no) = if *op == BinOp::LogicalAnd {
+                        (evaluate, skip)
+                    } else {
+                        (skip, evaluate)
+                    };
+                    self.finish(End::Branch(lhs, yes, no));
+                    self.at = rhs_block;
+                    let rhs = self.expr(scope, right)?;
+                    self.finish(End::Jump(Edge {
+                        target: join,
+                        argument: Some(rhs),
+                    }));
+                    self.at = join;
+                    let result = self.register(Ty::Bool);
+                    self.function.blocks[join].parameter = Some(result);
+                    result
+                } else {
+                    let rhs = self.expr(scope, right)?;
+                    let ty = binary_result(op, self.ty(lhs), self.ty(rhs))
+                        .ok_or("invalid binary operands")?;
+                    self.emit(Op::Binary(op, lhs, rhs), ty)
+                }
+            }
+            ExprKind::Call { callee, args } => {
+                let callee = self.load(scope, callee);
+                let Ty::Function(def) = self.ty(callee) else {
+                    return Err("invalid call target".into());
+                };
+                let args = self.args(scope, args)?;
+                let target = self.specialize(def, args.iter().map(|&r| self.ty(r)).collect())?;
+                let ty = self.plan.results[target].ok_or("unresolved call result")?;
+                self.emit(
+                    Op::Call {
+                        target,
+                        callee,
+                        args,
+                    },
+                    ty,
+                )
+            }
+        })
+    }
+}

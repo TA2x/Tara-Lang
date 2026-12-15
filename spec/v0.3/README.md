@@ -27,3 +27,19 @@ require execution.
 E4001 reports incompatible types or return paths. E4002 reports invalid
 call targets or arity. E4004 indicates an ambiguous recursive result.
 E4005 reports a specialization or nesting limit.
+
+## Checked control flow
+
+`Tara check file.tara` also builds typed basic blocks and runs the internal
+IR validator. Each concrete function instance has a signature, lexical
+storage and single-assignment temporary registers. Nested functions keep
+references to lexical slots. Branches carry values into block parameters
+to implement lazy logical operators. Back edges run the loop condition
+again, after any for-loop update. A return ends its block immediately.
+
+The verifier checks target existence, reachability, register definitions
+and dominance, edge argument types, operators, calls, stores and returns.
+E5001 reports an internal compiler inconsistency. This verifier checks the
+compiler's own IR. It is not a loader for external bytecode. Normal
+execution shares the static checker, then runs the AST interpreter without
+allocating IR blocks.

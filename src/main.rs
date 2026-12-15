@@ -52,13 +52,21 @@ fn main() {
         }
     };
 
-    if let Err(err) = types::check(&program) {
-        eprintln!("{}", err.render(path, &source));
-        process::exit(1);
-    }
+    let checked = match types::check(&program) {
+        Ok(checked) => checked,
+        Err(err) => {
+            eprintln!("{}", err.render(path, &source));
+            process::exit(1);
+        }
+    };
     if check_only {
+        if let Err(message) = types::ir::verify(&checked) {
+            eprintln!("{path}: E5001 internal IR error: {message}");
+            process::exit(1);
+        }
         return;
     }
+    drop(checked);
 
     if let Err(err) = Interpreter::new().run(&program) {
         eprintln!("{}", err.render(path, &source));

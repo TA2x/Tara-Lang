@@ -149,7 +149,15 @@ fn bundled_programs_run() {
         if path.extension().is_none_or(|ext| ext != "tara") {
             continue;
         }
-        let out = run(&fs::read_to_string(&path).unwrap());
+        let source = fs::read_to_string(&path).unwrap();
+        let check = invoke(&["check"], &source);
+        assert!(
+            check.status.success(),
+            "{}: {}",
+            path.display(),
+            String::from_utf8_lossy(&check.stderr)
+        );
+        let out = run(&source);
         assert!(
             out.status.success(),
             "{}: {}",
@@ -328,4 +336,23 @@ fn specialization_preserves_generic_and_captured_types() {
         "func int choose(x:bool){if(x){return 1}else{return 0}} show(choose(false))",
         "0\n",
     );
+}
+
+#[test]
+fn check_validates_control_flow_and_specializations() {
+    for source in [
+        "func int f(n:int){if(n<2){return 1}else{return n*f(n-1)}} show(f(4))",
+        "func int f(){for(;;){while(true){return 2}}} show(f())",
+        "make a=true make b=false show(3, a && (b || !a), (a or b) and b)",
+        "func outer(x){func inner(){return x} return inner()} show(outer(1),outer(true))",
+        "func id(x){return x} func apply(f,x){return f(x)} show(apply(id,1),apply(id,false))",
+        "for(make x=0;x<4;x=x+1){while(x<2 && x!=0){x=x+1}}",
+    ] {
+        let out = invoke(&["check"], source);
+        assert!(
+            out.status.success() && out.stdout.is_empty(),
+            "{source}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
 }

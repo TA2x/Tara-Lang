@@ -1,5 +1,7 @@
 //! Static contracts over resolved lexical slots. Each function body is
 //! checked at declaration and again for each distinct generic argument list.
+pub mod ir;
+
 use std::{collections::HashMap, fmt};
 
 use crate::{
@@ -89,6 +91,12 @@ fn require(expected: Ty, actual: Ty, span: Span, context: &str) -> Result<(), Di
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+struct Place {
+    scope: usize,
+    slot: usize,
+}
+
 struct Scope {
     parent: Option<usize>,
     slots: Vec<Ty>,
@@ -111,16 +119,25 @@ struct Context {
 }
 
 #[derive(Default)]
-struct Checker<'a> {
+pub struct Checked<'a> {
     scopes: Vec<Scope>,
     definitions: Vec<Definition<'a>>,
     instances: HashMap<(usize, Vec<Ty>), usize>,
     results: Vec<Option<Ty>>,
+    // Per-specialization roots and lexical children preserve the resolver's
+    // slot numbering without a second annotation on every AST expression.
+    roots: Vec<usize>,
+    children: HashMap<(usize, u32, bool), usize>,
+    entry: &'a [Stmt],
     depth: usize,
 }
 
-pub fn check(program: &ResolvedProgram) -> Result<(), Diagnostic> {
-    let mut checker = Checker::default();
+pub fn check(program: &ResolvedProgram) -> Result<Checked<'_>, Diagnostic> {
+    let mut checker = Checked {
+        entry: program.statements(),
+        ..Checked::default()
+    };
+    checker.roots.push(0);
     checker.scopes.push(Scope {
         parent: None,
         slots: Vec::new(),
@@ -133,24 +150,34 @@ pub fn check(program: &ResolvedProgram) -> Result<(), Diagnostic> {
         },
         program.statements(),
     )?;
-    Ok(())
+    Ok(checker)
 }
 
-impl<'a> Checker<'a> {
-    fn child(&mut self, ctx: Context) -> Context {
+impl<'a> Checked<'a> {
+    fn child(&mut self, ctx: Context, span: Span, alternate: bool) -> Context {
         let scope = self.scopes.len();
         self.scopes.push(Scope {
             parent: Some(ctx.scope),
             slots: Vec::new(),
         });
+        self.children
+            .insert((ctx.scope, span.start, alternate), scope);
         Context { scope, ..ctx }
     }
 
-    fn lookup(&self, mut scope: usize, name: &Reference) -> Ty {
+    fn place(&self, mut scope: usize, name: &Reference) -> Place {
         for _ in 0..name.depth {
             scope = self.scopes[scope].parent.expect("resolved lexical parent");
         }
-        self.scopes[scope].slots[name.slot as usize]
+        Place {
+            scope,
+            slot: name.slot as usize,
+        }
+    }
+
+    fn lookup(&self, scope: usize, name: &Reference) -> Ty {
+        let place = self.place(scope, name);
+        self.scopes[place.scope].slots[place.slot]
     }
 
     fn instantiate(&mut self, id: usize, args: Vec<Ty>, span: Span) -> Result<Ty, Diagnostic> {
@@ -176,6 +203,7 @@ impl<'a> Checker<'a> {
             parent: Some(def.parent),
             slots: key.1.clone(),
         });
+        self.roots.push(ctx.scope);
         self.results.push(def.result);
         self.instances.insert(key, ctx.function);
         let falls_through = self.statements(ctx, def.body)?;
@@ -207,8 +235,14 @@ impl<'a> Checker<'a> {
         Ok(falls_through)
     }
 
-    fn block(&mut self, ctx: Context, body: &'a [Stmt]) -> Result<bool, Diagnostic> {
-        let inner = self.child(ctx);
+    fn block(
+        &mut self,
+        ctx: Context,
+        span: Span,
+        alternate: bool,
+        body: &'a [Stmt],
+    ) -> Result<bool, Diagnostic> {
+        let inner = self.child(ctx, span, alternate);
         self.statements(inner, body)
     }
 
@@ -237,16 +271,16 @@ impl<'a> Checker<'a> {
                 else_body,
             } => {
                 self.condition(ctx, condition)?;
-                let yes = self.block(ctx, then_body)?;
+                let yes = self.block(ctx, stmt.span, false, then_body)?;
                 let no = match else_body {
-                    Some(body) => self.block(ctx, body)?,
+                    Some(body) => self.block(ctx, stmt.span, true, body)?,
                     None => true,
                 };
                 return Ok(yes || no);
             }
             StmtKind::While { condition, body } => {
                 self.condition(ctx, condition)?;
-                self.block(ctx, body)?;
+                self.block(ctx, stmt.span, false, body)?;
                 return Ok(!matches!(condition.kind, ExprKind::Boolean(true)));
             }
             StmtKind::For {
@@ -255,14 +289,14 @@ impl<'a> Checker<'a> {
                 update,
                 body,
             } => {
-                let inner = self.child(ctx);
+                let inner = self.child(ctx, stmt.span, false);
                 if let Some(init) = init {
                     self.statement(inner, init)?;
                 }
                 if let Some(cond) = condition {
                     self.condition(inner, cond)?;
                 }
-                self.block(inner, body)?;
+                self.block(inner, stmt.span, false, body)?;
                 if let Some(update) = update {
                     self.expr(inner, update)?;
                 }

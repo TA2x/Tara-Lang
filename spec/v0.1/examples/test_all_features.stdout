@@ -1,0 +1,47 @@
+=== VARIABLES & TYPES ===
+42
+3.14159
+Hello, Tara!
+true
+false
+=== ARITHMETIC ===
+13
+7
+30
+3
+16
+26
+=== COMPARISON ===
+10 > 5: true
+10 < 5: false
+10 == 10: true
+10 != 5: true
+=== CONDITIONALS ===
+Grade: B
+=== LOOPS - WHILE ===
+1
+2
+3
+=== LOOPS - FOR ===
+0
+1
+2
+=== NESTED LOOPS ===
+11
+12
+21
+22
+=== COMPLEX EXPRESSIONS ===
+15
+30
+=== BOOLEAN LOGIC ===
+Active
+=== VARIABLE REASSIGNMENT ===
+10
+20
+35
+=== MULTIPLE ARGUMENTS ===
+1
+2
+3
+=== ALL TESTS COMPLETE ===

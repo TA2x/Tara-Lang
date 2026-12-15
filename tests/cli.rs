@@ -158,3 +158,22 @@ fn bundled_programs_run() {
         }
     }
 }
+
+#[test]
+fn v0_1_expression_boundaries() {
+    expect(
+        "make a=0 make b=0 a=b=5 show(a,b) show(9\n-2-1) show(-7/3, -7%3) show(1==1.0)",
+        "55\n6\n-2-1\nfalse\n",
+    );
+    expect(r#"show("π\t#\q", "\\", "\"") # comment"#, "π\t#\\q\\\"\n");
+    expect("func empty(){return; show(1)} show(empty())", "nil\n");
+    for (source, expected, diagnostic) in [
+        ("show(7) show(", "", "ParseError"),
+        ("show(7) show(3 / 0)", "7\n", "division by zero"),
+    ] {
+        let out = run(source);
+        assert_eq!(out.status.code(), Some(1));
+        assert_eq!(String::from_utf8(out.stdout).unwrap(), expected);
+        assert!(String::from_utf8(out.stderr).unwrap().contains(diagnostic));
+    }
+}

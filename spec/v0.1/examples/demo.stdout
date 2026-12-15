@@ -1,0 +1,66 @@
+===========================
+     Welcome to Tara!    \s
+===========================
+
+Countdown:\s
+5
+4
+3
+2
+1
+
+Sum of 1 to 10:\s
+55
+
+Multiples of 3(up to 30):\s
+3
+6
+9
+12
+15
+18
+21
+24
+27
+30
+
+Even or Odd (1 to 8):\s
+1
+Odd
+2
+Even
+3
+Odd
+4
+Even
+5
+Odd
+6
+Even
+7
+Odd
+8
+Even
+
+2x2 mini times table:
+1
+2
+2
+4
+
+Big sum (multi-line expression):
+1500
+
+Fibonacci sequence (10 terms):
+0
+1
+1
+2
+3
+5
+8
+13
+21
+34
+
+Done!

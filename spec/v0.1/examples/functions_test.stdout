@@ -1,0 +1,24 @@
+=== Tara Function Tests ===
+Running function checks...
+=== Tara Function Tests ===
+PASS: zero-arg void function returns nil
+message from function
+PASS: one-arg void function returns nil
+PASS: integer add
+PASS: integer subtract
+PASS: integer multiply
+PASS: integer divide
+PASS: float average
+PASS: boolean true return
+PASS: boolean false return
+PASS: string return
+PASS: nested function calls
+PASS: local variables inside function
+PASS: early return positive
+PASS: early return zero
+PASS: fallback return negative
+PASS: implicit nil return
+PASS: untyped identity int
+PASS: untyped identity string
+PASS: recursive factorial
+=== Function Tests Complete ===

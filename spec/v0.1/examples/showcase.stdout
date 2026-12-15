@@ -1,0 +1,54 @@
+╔════════════════════════════════════════╗
+║    TARA-LANG FEATURE SHOWCASE v0.1    ║
+╚════════════════════════════════════════╝
+
+✓ Lexer: Complete tokenization
+✓ Parser: Full syntax analysis
+✓ Interpreter: Runtime execution
+✓ Comments: # line comments supported
+✓ No semicolons: Optional throughout
+
+════════ FEATURES DEMONSTRATED ════════
+
+1. VARIABLES (make keyword)
+Tara
+0.1
+3.14159
+
+2. DATA TYPES
+42
+3.14
+Hello
+true
+
+3. ARITHMETIC OPERATIONS
+13
+7
+30
+3
+
+4. COMPARISON OPERATORS
+10 > 3: true
+10 == 10: true
+
+5. CONDITIONALS (if/else)
+Grade: B
+
+6. WHILE LOOPS (while)
+0
+1
+2
+
+7. FOR LOOPS
+0
+1
+2
+
+8. NESTED STRUCTURES
+1
+2
+1
+
+9. BOOLEAN LOGIC
+Flag1 is true
+Flag2 is false

@@ -15,9 +15,27 @@ use std::{env, fs, path::Path, process};
 fn main() {
     let args: Vec<String> = env::args().collect();
 
+    if let [command, path] = &args[1..] {
+        if path.ends_with(".tbc") && matches!(command.as_str(), "run" | "verify") {
+            let result = tara::format::read(Path::new(path))
+                .and_then(tara::verify)
+                .and_then(|verified| {
+                    if command == "run" {
+                        tara::run(&verified, tara::Limits::default())
+                    } else {
+                        Ok(())
+                    }
+                });
+            if let Err(err) = result {
+                eprintln!("{path}: TVM: {err}");
+                process::exit(1);
+            }
+            return;
+        }
+    }
     let (path, mode, output) = match &args[1..] {
-        [path] if path.ends_with(".tara") => (path, "run", None),
-        [command, path] if matches!(command.as_str(), "check" | "ir" | "build") => {
+        [path] if path.ends_with(".tara") => (path, "ast", None),
+        [command, path] if matches!(command.as_str(), "check" | "ir" | "build" | "run") => {
             (path, command.as_str(), None)
         }
         [command, path, flag, out] if command == "build" && flag == "-o" => {
@@ -25,7 +43,7 @@ fn main() {
         }
         _ => {
             eprintln!(
-                "Usage: {} [check|ir|build] <file.tara> [-o file.tbc]",
+                "Usage: {} [check|ir|run|build] <file.tara> [-o file.tbc] or run|verify <file.tbc>",
                 args[0]
             );
             process::exit(1);
@@ -85,7 +103,18 @@ fn main() {
         }
         return;
     }
-    if mode != "run" {
+    if mode == "run" {
+        let result = types::ir::bytecode(&checked);
+        drop(checked);
+        drop(program);
+        drop(source);
+        if let Err(err) = result.and_then(|module| tara::run(&module, tara::Limits::default())) {
+            eprintln!("{path}: TVM: {err}");
+            process::exit(1);
+        }
+        return;
+    }
+    if mode != "ast" {
         if let Err(message) = types::ir::verify(&checked, mode == "ir") {
             eprintln!("{path}: {message}");
             process::exit(1);

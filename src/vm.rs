@@ -1,0 +1,273 @@
+//! Iterative execution with a single slot stack. No instruction holds a
+//! reference into the stack across a resize, and calls never recurse in Rust.
+use crate::{format::*, Verified};
+use std::{fmt::Write as _, io::Write};
+
+#[derive(Debug, Clone, Copy)]
+pub struct Limits {
+    pub frames: usize,
+    pub slots: usize,
+    pub fuel: u64,
+    pub output_bytes: usize,
+    pub string_bytes: usize,
+}
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            frames: 4096,
+            slots: 1_048_576,
+            fuel: 100_000_000,
+            output_bytes: 16 * 1024 * 1024,
+            string_bytes: 64 * 1024 * 1024,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+struct Frame {
+    function: usize,
+    base: usize,
+    block: usize,
+    ip: usize,
+}
+
+fn show(
+    line: &mut String,
+    args: &[Id],
+    slots: &[Value],
+    remaining: &mut usize,
+    out: &mut impl Write,
+) -> Result<(), String> {
+    line.clear();
+    let error = "output limit exceeded";
+    for &r in args {
+        match &slots[r as usize] {
+            Value::Nil => line.push_str("nil"),
+            Value::Int(v) => write!(line, "{v}").unwrap(),
+            Value::Float(v) => write!(line, "{v}").unwrap(),
+            Value::Bool(v) => line.push_str(if *v { "true" } else { "false" }),
+            Value::Str(v) => {
+                if v.len() >= remaining.saturating_sub(line.len()) {
+                    return Err(error.into());
+                }
+                line.push_str(v);
+            }
+        }
+        if line.len() >= *remaining {
+            return Err(error.into());
+        }
+    }
+    line.push('\n');
+    *remaining = remaining.checked_sub(line.len()).ok_or(error)?;
+    out.write_all(line.as_bytes()).map_err(|e| e.to_string())
+}
+
+fn checked(n: Option<i64>) -> Result<Value, String> {
+    n.map(Value::Int).ok_or_else(|| "integer overflow".into())
+}
+
+#[inline]
+fn integer(v: &Value) -> i64 {
+    let Value::Int(n) = v else {
+        unreachable!("verified int")
+    };
+    *n
+}
+#[inline]
+fn float(v: &Value) -> f64 {
+    let Value::Float(n) = v else {
+        unreachable!("verified float")
+    };
+    *n
+}
+#[inline]
+fn boolean(v: &Value) -> bool {
+    let Value::Bool(n) = v else {
+        unreachable!("verified bool")
+    };
+    *n
+}
+
+pub fn execute(program: &Verified, mut limits: Limits, out: &mut impl Write) -> Result<(), String> {
+    let mut pc = Frame::default();
+    let result = dispatch(program.module(), &mut limits, out, &mut pc);
+    result.map_err(|reason| {
+        format!(
+            "function {} block {} instruction {}: {reason}",
+            pc.function,
+            pc.block,
+            pc.ip.saturating_sub(1)
+        )
+    })
+}
+
+fn dispatch(
+    m: &Module,
+    limits: &mut Limits,
+    out: &mut impl Write,
+    pc: &mut Frame,
+) -> Result<(), String> {
+    use Code::*;
+    use Value::{Bool, Float, Nil, Str};
+    let size = m.functions[0].slots.len();
+    if limits.frames == 0 || size > limits.slots {
+        return Err("entry frame exceeds limits".into());
+    }
+    let mut slots = vec![Nil; size];
+    let mut callers: Vec<(Frame, Id)> = Vec::new();
+    let mut line = String::new();
+    'dispatch: loop {
+        let f = &m.functions[pc.function];
+        let block = &f.blocks[pc.block];
+        while pc.ip < block.ops.len() {
+            let Op { code, a, b, c } = block.ops[pc.ip];
+            pc.ip += 1;
+            limits.fuel = limits
+                .fuel
+                .checked_sub(1)
+                .ok_or("instruction limit exceeded")?;
+            let frame = &mut slots[pc.base..];
+            // Operands may be pool indices or slots. Only the selected arm
+            // indexes the relevant table.
+            let left = || &frame[b as usize];
+            let right = || &frame[c as usize];
+            let value = match code {
+                Const => m.constants[b as usize].clone(),
+                Move => left().clone(),
+                ToFloat => Float(integer(left()) as f64),
+                NegI => checked(integer(left()).checked_neg())?,
+                NegF => Float(-float(left())),
+                Not => Bool(!boolean(left())),
+                AddI => checked(integer(left()).checked_add(integer(right())))?,
+                SubI => checked(integer(left()).checked_sub(integer(right())))?,
+                MulI => checked(integer(left()).checked_mul(integer(right())))?,
+                DivI => {
+                    if integer(right()) == 0 {
+                        return Err("integer division by zero".into());
+                    }
+                    checked(integer(left()).checked_div(integer(right())))?
+                }
+                RemI => {
+                    if integer(right()) == 0 {
+                        return Err("modulo by zero".into());
+                    }
+                    checked(integer(left()).checked_rem(integer(right())))?
+                }
+                AddF => Float(float(left()) + float(right())),
+                SubF => Float(float(left()) - float(right())),
+                MulF => Float(float(left()) * float(right())),
+                DivF => {
+                    if float(right()) == 0.0 {
+                        return Err("float division by zero".into());
+                    }
+                    Float(float(left()) / float(right()))
+                }
+                RemF => {
+                    if float(right()) == 0.0 {
+                        return Err("modulo by zero".into());
+                    }
+                    Float(float(left()) % float(right()))
+                }
+                Concat => {
+                    let (Str(x), Str(y)) = (left(), right()) else {
+                        unreachable!("verified strings")
+                    };
+                    let len = x
+                        .len()
+                        .checked_add(y.len())
+                        .ok_or("string limit exceeded")?;
+                    limits.string_bytes = limits
+                        .string_bytes
+                        .checked_sub(len)
+                        .ok_or("string limit exceeded")?;
+                    let mut s = String::with_capacity(len);
+                    s.push_str(x);
+                    s.push_str(y);
+                    Str(s.into())
+                }
+                Eq => Bool(left() == right()),
+                Ne => Bool(left() != right()),
+                LtI => Bool(integer(left()) < integer(right())),
+                LeI => Bool(integer(left()) <= integer(right())),
+                GtI => Bool(integer(left()) > integer(right())),
+                GeI => Bool(integer(left()) >= integer(right())),
+                LtF => Bool(float(left()) < float(right())),
+                LeF => Bool(float(left()) <= float(right())),
+                GtF => Bool(float(left()) > float(right())),
+                GeF => Bool(float(left()) >= float(right())),
+                Show => {
+                    let args = &f.lists[a as usize];
+                    limits.fuel = limits
+                        .fuel
+                        .checked_sub(args.len() as u64)
+                        .ok_or("instruction limit exceeded")?;
+                    show(&mut line, args, frame, &mut limits.output_bytes, out)?;
+                    continue;
+                }
+                Call => {
+                    if callers.len() + 1 >= limits.frames {
+                        return Err("frame limit exceeded".into());
+                    }
+                    let target = &m.functions[b as usize];
+                    let base = slots.len();
+                    let size = target.slots.len();
+                    if size > limits.slots - base {
+                        return Err("slot limit exceeded".into());
+                    }
+                    limits.fuel = limits
+                        .fuel
+                        .checked_sub(size as u64)
+                        .ok_or("instruction limit exceeded")?;
+                    slots.reserve(size);
+                    for &arg in &f.lists[c as usize] {
+                        slots.push(slots[pc.base + arg as usize].clone());
+                    }
+                    slots.resize(base + size, Nil);
+                    callers.push((*pc, a));
+                    *pc = Frame {
+                        function: b as usize,
+                        base,
+                        ..Frame::default()
+                    };
+                    continue 'dispatch;
+                }
+            };
+            frame[a as usize] = value;
+        }
+        pc.ip += 1;
+        limits.fuel = limits
+            .fuel
+            .checked_sub(1)
+            .ok_or("instruction limit exceeded")?;
+        let edge = match block.end {
+            End::Jump(e) => e,
+            End::Branch(r, yes, no) => {
+                if boolean(&slots[pc.base + r as usize]) {
+                    yes
+                } else {
+                    no
+                }
+            }
+            End::Return(r) => {
+                let Some((caller, dst)) = callers.pop() else {
+                    return Ok(());
+                };
+                let result = if r == NONE {
+                    Nil
+                } else {
+                    std::mem::replace(&mut slots[pc.base + r as usize], Nil)
+                };
+                slots.truncate(pc.base);
+                *pc = caller;
+                slots[pc.base + dst as usize] = result;
+                continue;
+            }
+        };
+        pc.block = edge.target as usize;
+        pc.ip = 0;
+        if edge.value != NONE {
+            let dst = f.blocks[pc.block].param;
+            slots[pc.base + dst as usize] = slots[pc.base + edge.value as usize].clone();
+        }
+    }
+}

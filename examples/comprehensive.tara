@@ -34,7 +34,7 @@ show("Counting with while:")
 make counter = 0
 while (counter < 3) {
     show(counter)
-    make counter = counter + 1
+    counter = counter + 1
 }
 
 # For loop

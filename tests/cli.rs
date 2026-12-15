@@ -115,7 +115,7 @@ fn functions_see_definitions_and_never_unrelated_callers() {
 #[test]
 fn loops_preserve_outer_bindings_and_unwind_on_return() {
     expect(
-        "make i=8 make sum=0 for(make i=0;i<4;i=i+1){make sum=sum+i} show(i,sum)",
+        "make i=8 make sum=0 for(make i=0;i<4;i=i+1){sum=sum+i} show(i,sum)",
         "86\n",
     );
     expect(
@@ -189,4 +189,16 @@ fn diagnostics_locate_nested_failures_and_eof() {
     );
     rejects("show(\n", ".tara:2:1: E1001");
     rejects("1 = 3", ".tara:1:1: E1001");
+}
+
+#[test]
+fn v0_2_declarations_never_mutate_existing_bindings() {
+    rejects("make n=1 make n=2", "Use `n = ...`");
+    rejects("make n=1 while(n>0){make n=n-1}", "already declared");
+    rejects("func f(a){make a=9} f(3)", "already declared");
+    rejects("make f=2 func f(){}", "already declared");
+    expect(
+        "make i=2 for(make i=i;i>0;i=i-1){show(i)} show(i)",
+        "2\n1\n2\n",
+    );
 }

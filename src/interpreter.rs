@@ -132,8 +132,8 @@ impl<'a> Interpreter<'a> {
         result
     }
 
-    // Repeated 'make' updates loop variables but never overwrites the
-    // enclosing function's locals. Explicit assignment follows lexical parents.
+    // A declaration cannot hide another local within the same function.
+    // Explicit assignment can still reach the function's defining scope.
     fn find(&self, name: &str, local_only: bool) -> Option<usize> {
         let mut index = self.current();
         loop {
@@ -153,21 +153,15 @@ impl<'a> Interpreter<'a> {
         Some(self.scopes[index].bindings[name].0.clone())
     }
 
-    fn store(&mut self, name: &'a str, value: Value<'a>, declare: bool) -> Result<(), String> {
-        match self.find(name, declare) {
-            Some(index) => {
-                let (slot, annotation) = self.scopes[index].bindings.get_mut(name).unwrap();
-                value
-                    .check_type(*annotation)
-                    .map_err(|e| format!("'{name}': {e}"))?;
-                *slot = value;
-            }
-            None if declare => {
-                let index = self.current();
-                self.scopes[index].bindings.insert(name, (value, None));
-            }
-            None => return Err(format!("'{name}' is not declared — use `make` first")),
-        }
+    fn assign(&mut self, name: &str, value: Value<'a>) -> Result<(), String> {
+        let index = self
+            .find(name, false)
+            .ok_or_else(|| format!("'{name}' is not declared — use `make` first"))?;
+        let (slot, annotation) = self.scopes[index].bindings.get_mut(name).unwrap();
+        value
+            .check_type(*annotation)
+            .map_err(|e| format!("'{name}': {e}"))?;
+        *slot = value;
         Ok(())
     }
 
@@ -201,8 +195,14 @@ impl<'a> Interpreter<'a> {
     fn exec_inner(&mut self, stmt: &'a Stmt) -> Result<Signal<'a>, String> {
         match &stmt.kind {
             StmtKind::Make { name, init } => {
+                if self.find(name, true).is_some() {
+                    return Err(format!(
+                        "'{name}' already declared. Use `{name} = ...` to update it"
+                    ));
+                }
                 let val = self.eval(init)?;
-                self.store(name, val, true)?;
+                let index = self.current();
+                self.scopes[index].bindings.insert(name, (val, None));
                 Ok(Signal::Continue)
             }
 
@@ -292,6 +292,9 @@ impl<'a> Interpreter<'a> {
                 return_type,
             } => {
                 let index = self.current();
+                if self.find(name, true).is_some() {
+                    return Err(format!("'{name}' already declared"));
+                }
                 let func = Value::Func {
                     params,
                     body,
@@ -353,7 +356,7 @@ impl<'a> Interpreter<'a> {
 
             ExprKind::Assignment { name, value } => {
                 let val = self.eval(value)?;
-                self.store(name, val.clone(), false)?;
+                self.assign(name, val.clone())?;
                 Ok(val)
             }
 

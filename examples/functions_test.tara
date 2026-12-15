@@ -50,7 +50,7 @@ func String join_words(left: String, right: String) {
 
 func int local_scope(seed: int) {
     make temp = seed + 10
-    make temp = temp * 2
+    temp = temp * 2
     return temp
 }
 

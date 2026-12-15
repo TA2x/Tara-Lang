@@ -40,16 +40,16 @@ and the [showcase](examples/showcase.tara) for complete programs.
 
 ## Current behavior
 
-See the [0.1 grammar and conformance fixtures](spec/v0.1/README.md).
+See the [0.1 baseline](spec/v0.1/README.md) and [0.2 changes](spec/v0.2/README.md).
 
 - `#` starts a line comment. Braces delimit blocks. Statement semicolons are
   optional. The two separators in a `for` header are required.
 - Use `if` / `else`, `while` and `for`. Logical operators `and` / `&&` and
   `or` / `||` short-circuit. False, zero and `nil` are falsey.
-- `make` creates a binding or updates a visible binding within the same
-  function or top-level code. A `for` initializer using `make` creates its own
-  loop binding. Assignment with `=` requires an existing binding and can
-  update a lexical parent. Prefer `=` for updates.
+- `make` declares a new name. For updates write `n = n + 1`. A repeated
+  declaration in the same function or script, including a nested loop
+  body, is an error. Function locals and `for` header declarations can
+  shadow outer bindings. Assignment updates the nearest lexical binding.
 - Integers use checked signed 64-bit arithmetic. Integer division truncates
   toward zero. Mixed arithmetic promotes to 64-bit float. Equality distinguishes
   integer and float values. Strings concatenate with `+`. `show` joins its

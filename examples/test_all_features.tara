@@ -73,7 +73,7 @@ show("=== LOOPS - WHILE ===")
 make counter = 1
 while (counter <= 3) {
     show(counter)
-    make counter = counter + 1
+    counter = counter + 1
 }
 
 # ===== SECTION 6: LOOPS - FOR =====
@@ -116,9 +116,9 @@ show("=== VARIABLE REASSIGNMENT ===")
 
 make x = 10
 show(x)
-make x = 20
+x = 20
 show(x)
-make x = x + 15
+x = x + 15
 show(x)
 
 # ===== SECTION 11: MULTIPLE SHOW ARGS =====

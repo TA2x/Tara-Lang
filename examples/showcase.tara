@@ -80,7 +80,7 @@ show("6. WHILE LOOPS (while)")
 make count = 0
 while (count < 3) {
     show(count)
-    make count = count + 1
+    count = count + 1
 }
 
 # Feature 7: For Loops
@@ -97,7 +97,7 @@ for (make i = 1; i <= 2; i = i + 1) {
     make inner = i
     while (inner > 0) {
         show(inner)
-        make inner = inner - 1
+        inner = inner - 1
     }
 }
 

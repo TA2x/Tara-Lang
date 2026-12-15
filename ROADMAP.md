@@ -27,19 +27,18 @@ comparisons and malformed input checks run in both build profiles.
 Milestones 3 and 4 reached master at `b787b94`. Milestone 5 adds
 [ownership and collections](spec/v0.5/README.md) to the portable backend.
 
-### Reviewing milestone 5
+### Milestone checkpoints
 
-The branches below form a single chain from `b787b94`. Review each against
-its predecessor or merge `integration/tara-0.5` once for the complete set.
+The default branch includes the [Tara 0.5 language guide](docs/README.md)
+and its executable examples. To inspect an earlier milestone, use
+`git show` with the corresponding commit.
 
-| Order | Branch | Change |
+| Version | Commit | Coverage |
 | --- | --- | --- |
-| 1 | `feature/owned-buffers` | Owned integer arrays, UTF-8 text and verified transfers |
-| 2 | `feature/borrowed-slices` | Shared and exclusive loans, allocator checks |
-| 3 | `feature/collection-language` | Source operations, typed IR, cleanup and negative fixtures |
-| 4 | `feature/ownership-diagnostics` | Source locations for ownership errors |
-| 5 | `feature/buffer-slot-reuse` | Recycle temporaries and remove redundant transfers |
-| 6 | `feature/collection-conformance` | Portable TBC 1.1 fixture and bytecode mutation tests |
+| 0.2 | `9da98d6` | Lexical resolution and source diagnostics |
+| 0.3 | `4f2c6c9` | Static typing and verified control flow |
+| 0.4 | `b787b94` | Portable bytecode and standalone TVM |
+| 0.5 | `05a6333` | Ownership, borrowing, collections and TBC 1.1 |
 
 On the [collections fixture](spec/v0.5/collections.tara), `82803b8` reduced
 the entry frame from 21 to 17 slots and the artifact from 664 to 632 bytes

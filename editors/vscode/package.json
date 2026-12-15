@@ -22,7 +22,9 @@
     "tvm"
   ],
   "scripts": {
-    "test": "node --test test/*.test.js"
+    "test": "node --test test/*.test.js",
+    "package": "node scripts/package.js",
+    "test:host": "node test/run-host.js"
   },
   "contributes": {
     "languages": [
@@ -160,6 +162,8 @@
     }
   },
   "devDependencies": {
+    "@vscode/test-electron": "3.1.0",
+    "@vscode/vsce": "4.1.1",
     "vscode-oniguruma": "^2.0.1",
     "vscode-textmate": "^9.4.1"
   },
@@ -175,5 +179,13 @@
         "tara.compilerPath"
       ]
     }
-  }
+  },
+  "files": [
+    "src/*.js",
+    "language-configuration.json",
+    "icons/*.svg",
+    "snippets/*.json",
+    "syntaxes/*.json",
+    "LICENSE.txt"
+  ]
 }

@@ -1,0 +1,53 @@
+name: Tara for VS Code
+
+on:
+  push:
+    paths:
+      - editors/vscode/**
+      - .github/workflows/vscode.yml
+      - src/**
+      - Cargo.*
+      - LICENSE.txt
+  pull_request:
+    paths:
+      - editors/vscode/**
+      - .github/workflows/vscode.yml
+      - src/**
+      - Cargo.*
+      - LICENSE.txt
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  extension:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: editors/vscode
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: editors/vscode/package-lock.json
+      - name: Build Tara
+        working-directory: .
+        run: cargo build --release --locked --bin Tara
+      - run: npm ci --ignore-scripts
+      - run: npm test
+      - run: npm run package
+      - name: Test the packaged extension in VS Code
+        run: |
+          unzip -q tara-language-*.vsix -d "$RUNNER_TEMP/tara-vsix"
+          TARA_EXTENSION_DIR="$RUNNER_TEMP/tara-vsix/extension" xvfb-run -a npm run test:host
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tara-language-vsix
+          path: editors/vscode/*.vsix
+          if-no-files-found: error

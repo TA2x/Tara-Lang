@@ -17,6 +17,7 @@ async function waitFor(predicate, label) {
 async function run() {
   const { commands, languages, workspace, window, tasks } = vscode;
   const folder = workspace.workspaceFolders[0].uri.fsPath;
+  assert.equal(folder, process.env.TARA_TEST_FOLDER);
   const file = path.join(folder, 'score & report.tara');
   const output = file.slice(0,-5) + '.tbc';
   const original = 'make scores=array(1,2)\nshow(scores)\n';

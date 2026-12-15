@@ -261,3 +261,23 @@ fn check_validates_without_executing() {
     }
     assert!(!invoke(&["unknown"], "show(1)").status.success());
 }
+
+#[test]
+fn v0_2_conditions_require_boolean_values() {
+    for source in [
+        "if(1){}",
+        "while(0){}",
+        "for(;nil;){}",
+        "show(!2)",
+        "show(true and 1)",
+        "show(false || \"\")",
+        "show(0 && true)",
+    ] {
+        rejects(source, "expected bool");
+    }
+    rejects("if(1){}", ".tara:1:4:");
+    expect(
+        "make x=0 show(true or (x=1)==1) show(false && (x=2)==2) show(x)",
+        "true\nfalse\n0\n",
+    );
+}

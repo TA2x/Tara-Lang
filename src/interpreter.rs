@@ -49,16 +49,6 @@ impl Value<'_> {
         };
         Err(format!("expected {expected}, got {actual}"))
     }
-
-    pub fn is_truthy(&self) -> bool {
-        match self {
-            Value::Bool(b) => *b,
-            Value::Nil => false,
-            Value::Integer(n) => *n != 0,
-            Value::Float(f) => *f != 0.0,
-            _ => true,
-        }
-    }
 }
 
 impl std::fmt::Display for Value<'_> {
@@ -216,7 +206,7 @@ impl<'a> Interpreter<'a> {
                 then_body,
                 else_body,
             } => {
-                if self.eval(condition)?.is_truthy() {
+                if self.boolean(condition)? {
                     self.exec_block(then_body)
                 } else if let Some(else_stmts) = else_body {
                     self.exec_block(else_stmts)
@@ -226,7 +216,7 @@ impl<'a> Interpreter<'a> {
             }
 
             StmtKind::While { condition, body } => {
-                while self.eval(condition)?.is_truthy() {
+                while self.boolean(condition)? {
                     match self.exec_block(body)? {
                         Signal::Return(v) => return Ok(Signal::Return(v)),
                         Signal::Continue => {}
@@ -246,7 +236,7 @@ impl<'a> Interpreter<'a> {
                 }
                 loop {
                     if let Some(cond) = condition {
-                        if !this.eval(cond)?.is_truthy() {
+                        if !this.boolean(cond)? {
                             break;
                         }
                     }
@@ -300,6 +290,21 @@ impl<'a> Interpreter<'a> {
         self.scoped(self.current(), |this| this.exec_statements(stmts))
     }
 
+    fn boolean(&mut self, expr: &'a Expr) -> Result<bool, String> {
+        match self.eval(expr)? {
+            Value::Bool(b) => Ok(b),
+            value => {
+                self.failure = Some(expr.span);
+                let hint = match value {
+                    Value::Integer(_) | Value::Float(_) => "compare the number with zero",
+                    Value::Str(_) => "compare the string with an explicit value",
+                    _ => "use an explicit comparison",
+                };
+                Err(format!("expected bool, {hint}"))
+            }
+        }
+    }
+
     fn eval(&mut self, expr: &'a Expr) -> Result<Value<'a>, String> {
         if self.depth >= MAX_DEPTH {
             self.failure = Some(expr.span);
@@ -329,43 +334,23 @@ impl<'a> Interpreter<'a> {
                 Ok(val)
             }
 
-            ExprKind::BinaryOp { left, op, right } => {
-                let lhs = self.eval(left)?;
-                match op {
-                    BinOp::LogicalAnd => {
-                        if lhs.is_truthy() {
-                            let rhs = self.eval(right)?;
-                            Ok(Value::Bool(rhs.is_truthy()))
-                        } else {
-                            Ok(Value::Bool(false))
-                        }
-                    }
-                    BinOp::LogicalOr => {
-                        if lhs.is_truthy() {
-                            Ok(Value::Bool(true))
-                        } else {
-                            let rhs = self.eval(right)?;
-                            Ok(Value::Bool(rhs.is_truthy()))
-                        }
-                    }
-                    _ => {
-                        let rhs = self.eval(right)?;
-                        apply_binop(&lhs, op, &rhs)
-                    }
+            ExprKind::BinaryOp { left, op, right } => match op {
+                BinOp::LogicalAnd => Ok(Value::Bool(self.boolean(left)? && self.boolean(right)?)),
+                BinOp::LogicalOr => Ok(Value::Bool(self.boolean(left)? || self.boolean(right)?)),
+                _ => {
+                    let lhs = self.eval(left)?;
+                    let rhs = self.eval(right)?;
+                    apply_binop(&lhs, op, &rhs)
                 }
-            }
-
-            ExprKind::UnaryOp { op, operand } => {
-                let val = self.eval(operand)?;
-                match op {
-                    UnOp::Neg => match val {
-                        Value::Integer(n) => checked(n.checked_neg()),
-                        Value::Float(f) => Ok(Value::Float(-f)),
-                        _ => Err(format!("unary `-` on non-numeric value: {val}")),
-                    },
-                    UnOp::Not => Ok(Value::Bool(!val.is_truthy())),
-                }
-            }
+            },
+            ExprKind::UnaryOp { op, operand } => match op {
+                UnOp::Neg => match self.eval(operand)? {
+                    Value::Integer(n) => checked(n.checked_neg()),
+                    Value::Float(f) => Ok(Value::Float(-f)),
+                    val => Err(format!("unary `-` on non-numeric value: {val}")),
+                },
+                UnOp::Not => Ok(Value::Bool(!self.boolean(operand)?)),
+            },
 
             ExprKind::Grouped(inner) => self.eval(inner),
 

@@ -37,3 +37,11 @@ the condition, body and update. A function's parameter bindings and its
 outermost body share one scope. Calls follow lexical parents by slot index.
 Assignment through a lexical parent updates the original slot. This does
 not extend the lifetime of a nested function's defining scope.
+
+## Boolean conditions
+
+An evaluated condition in `if`, `while` or `for` must have type `bool`.
+The same applies to `!` and each evaluated operand of `and`, `or`, `&&`
+and `||`. Use `n != 0` for integers and `f != 0.0` for floats. A missing
+`for` condition still means true. Logical operators still skip unnecessary
+right operands. Name resolution always visits both sides.

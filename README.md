@@ -49,7 +49,8 @@ See the [0.1 baseline](spec/v0.1/README.md) and [0.2 changes](spec/v0.2/README.m
 - `#` starts a line comment. Braces delimit blocks. Statement semicolons are
   optional. The two separators in a `for` header are required.
 - Use `if` / `else`, `while` and `for`. Logical operators `and` / `&&` and
-  `or` / `||` short-circuit. False, zero and `nil` are falsey.
+  `or` / `||` short-circuit. Conditions and evaluated logical
+  operands must be Boolean. Use `n != 0` for a numeric test.
 - `make` declares a new name. For updates write `n = n + 1`. A repeated
   declaration in the same function or script, including a nested loop
   body, is an error. Function locals and `for` header declarations can

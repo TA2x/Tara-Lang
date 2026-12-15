@@ -2,6 +2,10 @@
 name    = "Tara"
 version = "0.1.0"
 edition = "2021"
+default-run = "Tara"
+
+[lib]
+name = "tara"
 
 [profile.release]
 opt-level = 3

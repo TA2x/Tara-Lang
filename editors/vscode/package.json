@@ -39,8 +39,8 @@
         ],
         "configuration": "./language-configuration.json",
         "icon": {
-          "light": "./icons/tara.svg",
-          "dark": "./icons/tara.svg"
+          "light": "./icons/file-light.png",
+          "dark": "./icons/file-dark.png"
         }
       }
     ],
@@ -184,8 +184,10 @@
     "src/*.js",
     "language-configuration.json",
     "icons/*.svg",
+    "icons/*.png",
     "snippets/*.json",
     "syntaxes/*.json",
     "LICENSE.txt"
-  ]
+  ],
+  "icon": "icons/extension.png"
 }

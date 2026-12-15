@@ -16,7 +16,10 @@ dynamic operator dispatch.
 
 The [0.2 development revision](spec/v0.2/README.md) shares identifier storage,
 retains the source for diagnostic excerpts and resolves names into indexed
-slots before evaluation. The pipeline below remains the proposed destination.
+slots before evaluation. The [0.3 development revision](spec/v0.3/README.md)
+checks types and can lower concrete function instances to validated basic
+blocks. Execution still uses the AST. The portable and native backends in
+the following pipeline remain future work.
 
 | Goal | Design choice | How we will judge it |
 | --- | --- | --- |

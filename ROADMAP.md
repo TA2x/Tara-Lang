@@ -5,38 +5,38 @@ Each milestone ends with a working program or a testable specification.
 Keep the interpreter usable throughout. Avoid assigning completion percentages
 until a milestone has measurable acceptance criteria.
 
-## Development status for 0.2
+## Development status for 0.3
 
 The [baseline grammar](spec/v0.1/README.md), [0.2 migration notes](spec/v0.2/README.md)
 and complete example output snapshots cover milestone 1. A GitHub Actions
 workflow runs the local checks. Milestone 2 now resolves lexical slots
 before execution, checks declaration order and reports source locations.
-The `check` command performs syntax and name validation without side effects.
 Single-file diagnostics use byte ranges with an on-demand line lookup.
+The 0.2 integration was merged into master at `9da98d6`.
 
-**Next deliverable** — milestone 3 should start with a typed representation
-of scalar literals, local slots and direct function signatures. Add negative
-fixtures where a mismatched argument must prevent earlier output. Runtime
-checks remain necessary for now. Keep the interpreter as the reference for
-valid programs while lowering control flow.
+Milestone 3 adds [static typing and verified IR](spec/v0.3/README.md).
+The normal execution path checks types and runs the interpreter. The
+`check` and `ir` commands also build and validate typed control flow.
+Use the interpreter as the execution reference for the portable backend.
 
-### Reviewing this batch
+### Reviewing milestone 3
 
-The integration branch `integration/tara-0.2` includes all changes below.
-It can be merged once. For individual reviews, compare each language branch
-against its predecessor and merge in order, preserving commit ancestry.
-The independent CI branch can land at any point.
+The following branches build on each other. Compare each with its base,
+or review and merge `integration/tara-0.3` once for the full batch.
 
-| Order | Branch | Review focus |
+| Branch | Base | Review focus |
 | --- | --- | --- |
-| Independent | `feature/rust-ci` | Read-only GitHub Actions checks |
-| 1 | `feature/language-spec` | Grammar, migration decisions and example output |
-| 2 | `feature/source-diagnostics` | File locations and compact source spans |
-| 3 | `feature/explicit-assignment` | Declaration rules and example migrations |
-| 4 | `feature/lexical-resolution` | Static name lookup and indexed runtime slots |
-| 5 | `feature/check-command` | Validation without execution |
-| 6 | `feature/boolean-conditions` | Explicit Boolean tests |
-| 7 | `feature/shared-identifiers` | Share immutable name storage per source file |
+| `feature/static-types` | `master` at `9da98d6` | Local inference, function signatures, generic specialization and return paths |
+| `feature/typed-blocks` | `feature/static-types` | Typed control flow, calls, lexical slots, lazy operators and validation |
+| `feature/ir-dump` | `feature/typed-blocks` | Deterministic, human-readable IR output |
+
+### Next deliverable
+
+For milestone 4, define an owned, versioned scalar bytecode format. The
+current IR borrows AST literals and uses compiler-local IDs. Encode values
+and remap IDs before crossing the compiler boundary. Start with the square
+example and compare output with the interpreter. Require bounded decoding
+and independent verification before TVM executes an external artifact.
 
 ### Identifier storage measurement
 

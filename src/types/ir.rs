@@ -35,15 +35,15 @@ enum Instruction<'a> {
     Store(Place, Reg),
     Release(Place),
     Discard(Reg),
-    Show(Vec<Reg>),
+    Show(Vec<Reg>, Span),
 }
 
 enum Op<'a> {
     Constant(&'a ExprKind),
     Load(Place),
-    Take(Place),
+    Take(Place, Span),
     Access(Place),
-    Builtin(Builtin, Vec<Reg>),
+    Builtin(Builtin, Vec<Reg>, Span),
     Closure(usize),
     Unary(&'a UnOp, Reg),
     Binary(&'a BinOp, Reg, Reg),
@@ -82,11 +82,11 @@ struct Builder<'p, 'a> {
     at: BlockId,
 }
 
-pub fn verify(plan: &Checked<'_>, dump: bool) -> Result<(), String> {
+pub fn verify(plan: &Checked<'_>, dump: bool, path: &str, source: &str) -> Result<(), String> {
     let module = compile(plan).map_err(|err| format!("E5001 internal IR error: {err}"))?;
     if plan.collections {
         // Use the same flow analysis for source and untrusted bytecode.
-        emit::translate(plan, &module).map_err(|e| format!("E4102 {e}"))?;
+        emit::translate(plan, &module, path, source)?;
     }
     if dump {
         let mut out = std::io::BufWriter::new(std::io::stdout().lock());
@@ -171,11 +171,11 @@ impl<'p, 'a> Builder<'p, 'a> {
     fn ty(&self, r: Reg) -> Ty {
         self.function.registers[r]
     }
-    fn load(&mut self, scope: usize, reference: &Reference) -> Reg {
+    fn load(&mut self, scope: usize, reference: &Reference, span: Span) -> Reg {
         let place = self.plan.place(scope, reference);
         let ty = self.plan.lookup(scope, reference);
         let op = if ty.owned() {
-            Op::Take(place)
+            Op::Take(place, span)
         } else if ty.view() {
             Op::Access(place)
         } else {
@@ -260,6 +260,7 @@ impl<'p, 'a> Builder<'p, 'a> {
                                 Builtin::View,
                                 std::slice::from_ref(arg),
                                 Some(name),
+                                arg.span,
                             )?
                         } else {
                             self.expr(scope, arg)?
@@ -269,7 +270,7 @@ impl<'p, 'a> Builder<'p, 'a> {
                         }
                         values.push(value);
                     }
-                    self.instruction(Instruction::Show(values));
+                    self.instruction(Instruction::Show(values, stmt.span));
                     for r in temps.into_iter().rev() {
                         self.discard(r);
                     }
@@ -377,11 +378,12 @@ impl<'p, 'a> Builder<'p, 'a> {
         op: Builtin,
         args: &'a [Expr],
         place: Option<&Reference>,
+        span: Span,
     ) -> Result<Reg, String> {
         let mut regs = Vec::with_capacity(args.len());
         if let Some(name) = place {
             if op == Builtin::Move {
-                return Ok(self.load(scope, name));
+                return Ok(self.load(scope, name, span));
             }
             let place = self.plan.place(scope, name);
             regs.push(self.emit(Op::Access(place), self.plan.lookup(scope, name)));
@@ -391,7 +393,7 @@ impl<'p, 'a> Builder<'p, 'a> {
         }
         let types = regs.iter().map(|&r| self.ty(r)).collect::<Vec<_>>();
         let ty = builtin_type(op, &types).ok_or("invalid collection arguments")?;
-        Ok(self.emit(Op::Builtin(op, regs), ty))
+        Ok(self.emit(Op::Builtin(op, regs, span), ty))
     }
 
     fn args(&mut self, scope: usize, args: &'a [Expr]) -> Result<Vec<Reg>, String> {
@@ -405,7 +407,7 @@ impl<'p, 'a> Builder<'p, 'a> {
             ExprKind::StringLit(_) => self.emit(Op::Constant(&expr.kind), Ty::Str),
             ExprKind::Boolean(_) => self.emit(Op::Constant(&expr.kind), Ty::Bool),
             ExprKind::Nil => self.emit(Op::Constant(&expr.kind), Ty::Nil),
-            ExprKind::Identifier(name) => self.load(scope, name),
+            ExprKind::Identifier(name) => self.load(scope, name, expr.span),
             ExprKind::Assignment { name, value } => {
                 let r = self.expr(scope, value)?;
                 self.instruction(Instruction::Store(self.plan.place(scope, name), r));
@@ -459,10 +461,10 @@ impl<'p, 'a> Builder<'p, 'a> {
                 } else {
                     None
                 };
-                self.builtin(scope, *op, args, place)?
+                self.builtin(scope, *op, args, place, expr.span)?
             }
             ExprKind::Call { callee, args } => {
-                let callee = self.load(scope, callee);
+                let callee = self.load(scope, callee, expr.span);
                 let Ty::Function(def) = self.ty(callee) else {
                     return Err("invalid call target".into());
                 };

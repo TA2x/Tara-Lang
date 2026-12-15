@@ -113,7 +113,7 @@ fn main() {
             eprintln!("Output must have a .tbc extension");
             process::exit(1);
         }
-        let result = types::ir::bytecode(&checked)
+        let result = types::ir::bytecode(&checked, path, &source)
             .and_then(|verified| tara::format::encode(verified.module()))
             .and_then(|bytes| {
                 save(&destination, &bytes).map_err(|e| format!("{}: {e}", destination.display()))
@@ -125,7 +125,7 @@ fn main() {
         return;
     }
     if mode == "run" || (mode == "ast" && checked.collections) {
-        let result = types::ir::bytecode(&checked);
+        let result = types::ir::bytecode(&checked, path, &source);
         drop(checked);
         drop(program);
         drop(source);
@@ -136,7 +136,7 @@ fn main() {
         return;
     }
     if mode != "ast" {
-        if let Err(message) = types::ir::verify(&checked, mode == "ir") {
+        if let Err(message) = types::ir::verify(&checked, mode == "ir", path, &source) {
             eprintln!("{path}: {message}");
             process::exit(1);
         }

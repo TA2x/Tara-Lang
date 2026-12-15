@@ -172,7 +172,7 @@ fn function(plan: &Checked<'_>, module: &Module<'_>, f: &Function<'_>) -> Result
                         return Err("invalid store".into());
                     }
                 }
-                Instruction::Show(args) => {
+                Instruction::Show(args, _) => {
                     for arg in args {
                         get(arg)?;
                     }
@@ -192,12 +192,12 @@ fn function(plan: &Checked<'_>, module: &Module<'_>, f: &Function<'_>) -> Result
                             Ty::Function(*def)
                         }
                         Op::Load(p) if !slot(p)?.collection() => slot(p)?,
-                        Op::Take(p) if slot(p)?.owned() => slot(p)?,
+                        Op::Take(p, _) if slot(p)?.owned() => slot(p)?,
                         Op::Access(p) if slot(p)?.collection() => slot(p)?,
-                        Op::Load(_) | Op::Take(_) | Op::Access(_) => {
+                        Op::Load(_) | Op::Take(..) | Op::Access(_) => {
                             return Err("invalid slot access".into())
                         }
-                        Op::Builtin(op, args) => {
+                        Op::Builtin(op, args, _) => {
                             let types = args.iter().map(get).collect::<Result<Vec<_>, _>>()?;
                             builtin_type(*op, &types).ok_or("invalid collection operation")?
                         }
@@ -324,7 +324,7 @@ mod tests {
             |f| {
                 // The right operand is only defined on one predecessor.
                 let join = &mut f.blocks[2];
-                join.instructions[0] = Instruction::Show(vec![1]);
+                join.instructions[0] = Instruction::Show(vec![1], Span { start: 0, end: 0 });
             },
             "does not dominate",
         );

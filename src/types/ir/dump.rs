@@ -48,9 +48,9 @@ fn operation(out: &mut impl Write, op: &Op<'_>, ty: Ty) -> io::Result<()> {
             ExprKind::Nil => write!(out, "const.nil"),
             _ => unreachable!("validated constant"),
         },
-        Op::Take(p) => write!(out, "move s{}.{}", p.scope, p.slot),
+        Op::Take(p, _) => write!(out, "move s{}.{}", p.scope, p.slot),
         Op::Access(p) => write!(out, "access s{}.{}", p.scope, p.slot),
-        Op::Builtin(op, args) => {
+        Op::Builtin(op, args, _) => {
             write!(out, "{op:?}")?;
             registers(out, args)
         }
@@ -136,7 +136,7 @@ pub(super) fn write(
                     Instruction::Release(p) => write!(out, "drop s{}.{}", p.scope, p.slot)?,
                     Instruction::Discard(r) => write!(out, "drop r{r}")?,
                     Instruction::Store(p, r) => write!(out, "store s{}.{}, r{r}", p.scope, p.slot)?,
-                    Instruction::Show(args) => {
+                    Instruction::Show(args, _) => {
                         write!(out, "show")?;
                         registers(out, args)?;
                     }

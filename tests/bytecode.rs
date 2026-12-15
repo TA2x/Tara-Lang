@@ -413,3 +413,16 @@ fn collection_bounds_trap_at_runtime() {
         assert_eq!(out.stdout, b"123\n");
     }
 }
+
+#[test]
+fn ownership_errors_highlight_the_source_use() {
+    let case = Case::new("make a=array(1)\nmake first=view(a)\npush(a,2)\nshow(first)");
+    let out = case.invoke(TARA, &["check", "input.tara"]);
+    failure(&out, "input.tara:4:1: E4102 [OwnershipError");
+    failure(&out, "show(first)\n^^^^");
+    let case = Case::new("make a=array(1)\nmake b=a\nshow(a)");
+    failure(
+        &case.invoke(TARA, &["build", "input.tara"]),
+        "input.tara:3:6: E4102",
+    );
+}

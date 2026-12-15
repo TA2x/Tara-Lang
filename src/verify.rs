@@ -10,6 +10,15 @@ impl Verified {
 }
 
 pub fn verify(module: Module) -> Result<Verified, String> {
+    verify_with_context(module, |_, _, _, error| error)
+}
+
+/// Attach compiler diagnostics only on failure. Artifacts carry no source
+/// paths or spans and the same verifier always decides acceptance.
+pub fn verify_with_context(
+    module: Module,
+    explain: impl Fn(usize, usize, usize, String) -> String,
+) -> Result<Verified, String> {
     if module.constants.iter().any(|v| !v.kind().scalar()) {
         return Err("non-scalar constant".into());
     }
@@ -38,7 +47,8 @@ pub fn verify(module: Module) -> Result<Verified, String> {
     }
     let mut budget = 32_000_000;
     for (index, f) in module.functions.iter().enumerate() {
-        check_function(&module, f, &mut budget).map_err(|e| format!("function {index}: {e}"))?;
+        check_function(&module, f, &mut budget, |b, i, e| explain(index, b, i, e))
+            .map_err(|e| format!("function {index}: {e}"))?;
     }
     Ok(Verified(module))
 }
@@ -308,7 +318,12 @@ fn instruction(
 // Entry contains only parameters. A join keeps the intersection of its
 // predecessors. Sets only shrink after first discovery. Recheck loops
 // whenever a back edge removes a definitely initialized slot.
-fn check_function(m: &Module, f: &Function, budget: &mut usize) -> Result<(), String> {
+fn check_function(
+    m: &Module,
+    f: &Function,
+    budget: &mut usize,
+    explain: impl Fn(usize, usize, String) -> String,
+) -> Result<(), String> {
     let n = f.blocks.len();
     let words = f.slots.len().div_ceil(64);
     if words * n > 2_000_000 {
@@ -336,8 +351,9 @@ fn check_function(m: &Module, f: &Function, budget: &mut usize) -> Result<(), St
             mark(&mut bits, block.param);
         }
         for (ip, &op) in block.ops.iter().enumerate() {
-            instruction(m, &loans, f, op, &mut bits, budget)
-                .map_err(|e| format!("block {index} instruction {ip}: {e}"))?;
+            instruction(m, &loans, f, op, &mut bits, budget).map_err(|e| {
+                format!("block {index} instruction {ip}: {}", explain(index, ip, e))
+            })?;
         }
         let edges = match block.end {
             End::Return(r) => {

@@ -125,7 +125,7 @@ impl Layout {
                 match inst {
                     Instruction::Release(_) => {}
                     Instruction::Store(_, r) | Instruction::Discard(r) => touch(*r, pos),
-                    Instruction::Show(args) => {
+                    Instruction::Show(args, _) => {
                         for &r in args {
                             touch(r, pos);
                         }
@@ -138,7 +138,7 @@ impl Layout {
                                 touch(*a, pos);
                                 touch(*b, pos);
                             }
-                            Op::Builtin(_, args) | Op::Call { args, .. } => {
+                            Op::Builtin(_, args, _) | Op::Call { args, .. } => {
                                 for &a in args {
                                     touch(a, pos);
                                 }
@@ -346,6 +346,7 @@ fn function<'a>(
     f: &Function<'a>,
     pool: &mut Pool<'a>,
     ids: &HashMap<usize, Id>,
+    spans: &mut HashMap<(usize, usize), Span>,
 ) -> Result<bc::Function, String> {
     let mut layout = Layout::new(plan, f)?;
     let mut lists = vec![];
@@ -354,6 +355,15 @@ fn function<'a>(
     for block in &f.blocks {
         let mut ops = Vec::with_capacity(block.instructions.len());
         for inst in &block.instructions {
+            if plan.collections {
+                match inst {
+                    Instruction::Let(_, Op::Take(_, span) | Op::Builtin(_, _, span))
+                    | Instruction::Show(_, span) => {
+                        spans.insert((blocks.len(), ops.len()), *span);
+                    }
+                    _ => {}
+                }
+            }
             match inst {
                 Instruction::Release(p) => ops.push(bc::Op {
                     code: Code::Drop,
@@ -388,7 +398,7 @@ fn function<'a>(
                         c: 0,
                     });
                 }
-                Instruction::Show(args) => {
+                Instruction::Show(args, _) => {
                     let a = list(&layout, &mut lists, args)?;
                     ops.push(bc::Op {
                         code: Code::Show,
@@ -402,8 +412,8 @@ fn function<'a>(
                     let (code, b, c) = match op {
                         Op::Constant(lit) => (Code::Const, pool.constant(lit)?, 0),
                         Op::Closure(_) | Op::Access(_) => continue,
-                        Op::Take(p) => (Code::Take, layout.local(plan, f.root, *p)?, 0),
-                        Op::Builtin(op, args) => {
+                        Op::Take(p, _) => (Code::Take, layout.local(plan, f.root, *p)?, 0),
+                        Op::Builtin(op, args, _) => {
                             let code = match op {
                                 Builtin::Array => Code::NewArray,
                                 Builtin::Text => Code::NewText,
@@ -468,14 +478,16 @@ fn function<'a>(
     })
 }
 
-pub fn bytecode(plan: &Checked<'_>) -> Result<tara::Verified, String> {
+pub fn bytecode(plan: &Checked<'_>, path: &str, source: &str) -> Result<tara::Verified, String> {
     let module = compile(plan)?;
-    translate(plan, &module)
+    translate(plan, &module, path, source)
 }
 
 pub(super) fn translate<'a>(
     plan: &Checked<'a>,
     module: &Module<'a>,
+    path: &str,
+    source: &str,
 ) -> Result<tara::Verified, String> {
     let mut pool = Pool::default();
     let ids = module
@@ -483,14 +495,26 @@ pub(super) fn translate<'a>(
         .enumerate()
         .map(|(i, &key)| Ok((key, id(i)?)))
         .collect::<Result<HashMap<_, _>, String>>()?;
+    let mut spans = vec![HashMap::new(); module.len()];
     let functions = module
         .values()
-        .map(|f| function(plan, f, &mut pool, &ids))
+        .zip(&mut spans)
+        .map(|(f, map)| function(plan, f, &mut pool, &ids, map))
         .collect::<Result<_, _>>()?;
-    tara::verify(bc::Module {
-        constants: pool.values,
-        functions,
-    })
+    tara::verify_with_context(
+        bc::Module {
+            constants: pool.values,
+            functions,
+        },
+        |f, b, i, error| {
+            if let Some(&span) = spans[f].get(&(b, i)) {
+                let diagnostic = Diagnostic::new("E4102", span, error);
+                format!("\n{}", diagnostic.render(path, source))
+            } else {
+                error
+            }
+        },
+    )
 }
 
 #[cfg(test)]
@@ -500,7 +524,7 @@ mod tests {
 
     fn build(source: &str) -> Result<tara::Verified, String> {
         let program = resolve(Parser::new(Lexer::new(source)).parse_program().unwrap()).unwrap();
-        bytecode(&check(&program).unwrap())
+        bytecode(&check(&program).unwrap(), "test.tara", source)
     }
 
     #[test]

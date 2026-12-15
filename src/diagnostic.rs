@@ -52,6 +52,7 @@ impl Diagnostic {
             "E1001" => "ParseError",
             "E2001" | "E2002" | "E2003" => "ResolutionError",
             "E3001" => "RuntimeError",
+            "E4101" | "E4102" => "OwnershipError",
             code if code.starts_with("E4") => "TypeError",
             _ => "Error",
         };

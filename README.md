@@ -20,6 +20,10 @@ dependencies. From the repository root, run
 cargo run --locked -- examples/demo.tara
 ```
 
+Use `cargo run --locked -- check examples/demo.tara` to parse and resolve
+names without running the file. Success is silent with exit code 0.
+Execution failures such as division by zero are outside this check.
+
 To build once, run `cargo build --release --locked`. The binary is
 `target/release/Tara` (`Tara.exe` on Windows). Pass one file path.
 

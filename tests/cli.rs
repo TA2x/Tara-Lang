@@ -5,6 +5,10 @@ use std::{
 };
 
 fn run(source: &str) -> Output {
+    invoke(&[], source)
+}
+
+fn invoke(args: &[&str], source: &str) -> Output {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let path = std::env::temp_dir().join(format!(
         "tara-{}-{}.tara",
@@ -13,6 +17,7 @@ fn run(source: &str) -> Output {
     ));
     fs::write(&path, source).unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_Tara"))
+        .args(args)
         .arg(&path)
         .output()
         .unwrap();
@@ -238,4 +243,21 @@ fn v0_2_slots_follow_lexical_parents_across_calls() {
         "func sum(n){if(n==0){return 0} return n+sum(n-1)} make alias=sum show(alias(5))",
         "15\n",
     );
+}
+
+#[test]
+fn check_validates_without_executing() {
+    let out = invoke(&["check"], "show(1) show(3/0)");
+    assert!(out.status.success() && out.stdout.is_empty() && out.stderr.is_empty());
+    for (source, code) in [
+        ("show(", "E1001"),
+        ("show(1) missing()", "E2001"),
+        ("make a=1 make a=2", "E2002"),
+    ] {
+        let out = invoke(&["check"], source);
+        assert!(out.stdout.is_empty());
+        assert_eq!(out.status.code(), Some(1));
+        assert!(String::from_utf8(out.stderr).unwrap().contains(code));
+    }
+    assert!(!invoke(&["unknown"], "show(1)").status.success());
 }

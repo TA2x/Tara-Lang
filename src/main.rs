@@ -14,12 +14,14 @@ use std::{env, fs, process};
 fn main() {
     let args: Vec<String> = env::args().collect();
 
-    if args.len() != 2 {
-        eprintln!("Usage: {} <file.tara>", args[0]);
-        process::exit(1);
-    }
-
-    let path = &args[1];
+    let (path, check_only) = match &args[1..] {
+        [path] if path != "check" => (path, false),
+        [command, path] if command == "check" => (path, true),
+        _ => {
+            eprintln!("Usage: {} [check] <file.tara>", args[0]);
+            process::exit(1);
+        }
+    };
 
     if !path.ends_with(".tara") {
         eprintln!("Error: file must have a .tara extension");
@@ -48,6 +50,10 @@ fn main() {
             process::exit(1);
         }
     };
+
+    if check_only {
+        return;
+    }
 
     if let Err(err) = Interpreter::new().run(&program) {
         eprintln!("{}", err.render(path, &source));

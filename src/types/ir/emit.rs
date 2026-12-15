@@ -80,7 +80,7 @@ impl Layout {
 
     // Pin values live across edges. Inside a block, recycle scalar slots
     // of the same kind immediately after their final use.
-    fn new(f: &Function<'_>) -> Result<Self, String> {
+    fn new(plan: &Checked, f: &Function<'_>) -> Result<Self, String> {
         let mut layout = Self {
             slots: vec![],
             regs: vec![NONE; f.registers.len()],
@@ -99,7 +99,9 @@ impl Layout {
         }
         let mut ranges = vec![(usize::MAX, 0, 0); f.registers.len()];
         let mut pos = 0usize;
+        let mut starts = Vec::with_capacity(f.blocks.len());
         for (block, b) in f.blocks.iter().enumerate() {
+            starts.push(pos + 1);
             let mut touch = |r: Reg, at: usize| {
                 let range = &mut ranges[r];
                 if range.0 == usize::MAX {
@@ -158,12 +160,46 @@ impl Layout {
             }
             pos += 1;
         }
+        // Avoid a load if its source cannot be overwritten before the last
+        // read. Calls have no access to this frame in the scalar backend.
+        // A sole, adjacent store can instead be the producer's destination.
+        // Keep independent copies across edges and intervening assignments.
+        for (block, b) in f.blocks.iter().enumerate() {
+            let mut next_write = HashMap::new();
+            for (index, inst) in b.instructions.iter().enumerate().rev() {
+                let pos = starts[block] + index;
+                match inst {
+                    Instruction::Store(p, _) => {
+                        next_write.insert(*p, pos);
+                    }
+                    Instruction::Let(r, op)
+                        if ranges[*r].0 == block && !matches!(f.registers[*r], Ty::Function(_)) =>
+                    {
+                        let last = ranges[*r].2;
+                        let alias = match op {
+                            Op::Load(p) if next_write.get(p).is_none_or(|&write| last <= write) => {
+                                Some(*p)
+                            }
+                            _ if last == pos + 1 => match b.instructions.get(index + 1) {
+                                Some(Instruction::Store(p, src)) if src == r => Some(*p),
+                                _ => None,
+                            },
+                            _ => None,
+                        };
+                        if let Some(p) = alias {
+                            layout.regs[*r] = layout.local(plan, f.root, p)?;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
         let mut order: Vec<_> = (0..ranges.len()).collect();
         order.sort_unstable_by_key(|&r| (ranges[r].1, r));
         let mut live = std::collections::BinaryHeap::<std::cmp::Reverse<(usize, usize, Id)>>::new();
         let mut free: [Vec<Id>; 5] = Default::default();
         for r in order {
-            if matches!(f.registers[r], Ty::Function(_)) {
+            if layout.regs[r] != NONE || matches!(f.registers[r], Ty::Function(_)) {
                 continue;
             }
             let (block, start, end) = ranges[r];
@@ -295,7 +331,7 @@ fn function<'a>(
     pool: &mut Pool<'a>,
     ids: &HashMap<usize, Id>,
 ) -> Result<bc::Function, String> {
-    let mut layout = Layout::new(f)?;
+    let mut layout = Layout::new(plan, f)?;
     let mut lists = vec![];
     let mut blocks = vec![];
     let result = kind(f.result)?;
@@ -310,6 +346,9 @@ fn function<'a>(
                         continue;
                     }
                     let a = layout.local(plan, f.root, *p)?;
+                    if a == layout.regs[*r] {
+                        continue;
+                    }
                     ops.push(bc::Op {
                         code: Code::Move,
                         a,
@@ -349,7 +388,9 @@ fn function<'a>(
                             (Code::Call, ids[target], list(&layout, &mut lists, args)?)
                         }
                     };
-                    ops.push(bc::Op { code, a, b, c });
+                    if code != Code::Move || a != b {
+                        ops.push(bc::Op { code, a, b, c });
+                    }
                 }
             }
         }
@@ -413,7 +454,8 @@ mod tests {
         let verified = build(&source).unwrap();
         let m = verified.module();
         assert_eq!(m.constants.len(), 2);
-        assert_eq!(m.functions[0].slots.len(), 4);
+        assert_eq!(m.functions[0].slots.len(), 2);
+        assert_eq!(m.functions[0].blocks[0].ops.len(), 2002);
         let bytes = bc::encode(m).unwrap();
         assert_eq!(bc::decode(&bytes).unwrap(), *m);
         assert_eq!(bytes, bc::encode(build(&source).unwrap().module()).unwrap());

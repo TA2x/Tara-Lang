@@ -224,3 +224,19 @@ fn disassembly_is_verified_and_does_not_execute() {
         "bad TBC magic",
     );
 }
+
+#[test]
+fn copies_survive_mutations_and_control_flow_joins() {
+    for source in [
+        "make a=1 make b=a a=a+1 show(a,b,a,a=5,a)",
+        "make x=2 show(x+(x=3), x, (x=4)+(x=5), x)",
+        "make x=1 show(x, true && (x=2)==2, x, false || (x=3)==3, x)",
+        "make n=0 make i=0 while(i<10){n=n+i i=i+1} show(n,i)",
+        "func inc(x){return x+1} make x=10 x=inc(x) show(x,inc(x),inc(x=2))",
+        "make s=\"x\" show(s,s=s+s,s) make a=1.0 a=1+a show(a*2)",
+        "make a=1 make b=2 make c=3 show(a,b,c,a=b=c,c=b=a+1,a,b,c)",
+        "func both(a,b){return a and b} show(both(true and true, false or true))",
+    ] {
+        success(&Case::new(source).compare());
+    }
+}

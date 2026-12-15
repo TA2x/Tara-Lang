@@ -33,12 +33,17 @@ struct Block<'a> {
 enum Instruction<'a> {
     Let(Reg, Op<'a>),
     Store(Place, Reg),
+    Release(Place),
+    Discard(Reg),
     Show(Vec<Reg>),
 }
 
 enum Op<'a> {
     Constant(&'a ExprKind),
     Load(Place),
+    Take(Place),
+    Access(Place),
+    Builtin(Builtin, Vec<Reg>),
     Closure(usize),
     Unary(&'a UnOp, Reg),
     Binary(&'a BinOp, Reg, Reg),
@@ -79,6 +84,10 @@ struct Builder<'p, 'a> {
 
 pub fn verify(plan: &Checked<'_>, dump: bool) -> Result<(), String> {
     let module = compile(plan).map_err(|err| format!("E5001 internal IR error: {err}"))?;
+    if plan.collections {
+        // Use the same flow analysis for source and untrusted bytecode.
+        emit::translate(plan, &module).map_err(|e| format!("E4102 {e}"))?;
+    }
     if dump {
         let mut out = std::io::BufWriter::new(std::io::stdout().lock());
         dump::write(plan, &module, &mut out).map_err(|err| format!("could not write IR: {err}"))?;
@@ -164,7 +173,15 @@ impl<'p, 'a> Builder<'p, 'a> {
     }
     fn load(&mut self, scope: usize, reference: &Reference) -> Reg {
         let place = self.plan.place(scope, reference);
-        self.emit(Op::Load(place), self.plan.lookup(scope, reference))
+        let ty = self.plan.lookup(scope, reference);
+        let op = if ty.owned() {
+            Op::Take(place)
+        } else if ty.view() {
+            Op::Access(place)
+        } else {
+            Op::Load(place)
+        };
+        self.emit(op, ty)
     }
     fn specialize(&mut self, def: usize, args: Vec<Ty>) -> Result<usize, String> {
         let id = *self
@@ -176,12 +193,29 @@ impl<'p, 'a> Builder<'p, 'a> {
         Ok(id)
     }
 
-    fn statements(
-        &mut self,
-        scope: usize,
-        body: &'a [Stmt],
-        mut slot: usize,
-    ) -> Result<(), String> {
+    fn release(&mut self, scope: usize) {
+        if self.open() {
+            for (slot, ty) in self.plan.scopes[scope].slots.iter().enumerate().rev() {
+                if ty.owned() {
+                    self.instruction(Instruction::Release(Place { scope, slot }));
+                }
+            }
+        }
+    }
+
+    fn discard(&mut self, r: Reg) {
+        if self.ty(r).owned() {
+            self.instruction(Instruction::Discard(r));
+        }
+    }
+
+    fn statements(&mut self, scope: usize, body: &'a [Stmt], slot: usize) -> Result<(), String> {
+        self.body(scope, body, slot)?;
+        self.release(scope);
+        Ok(())
+    }
+
+    fn body(&mut self, scope: usize, body: &'a [Stmt], mut slot: usize) -> Result<(), String> {
         for stmt in body {
             if !self.open() {
                 break;
@@ -209,11 +243,36 @@ impl<'p, 'a> Builder<'p, 'a> {
                     }
                 }
                 StmtKind::Expression(e) => {
-                    self.expr(scope, e)?;
+                    let r = self.expr(scope, e)?;
+                    self.discard(r);
                 }
                 StmtKind::Show { args } => {
-                    let values = self.args(scope, args)?;
+                    let mut values = Vec::with_capacity(args.len());
+                    let mut temps = vec![];
+                    for arg in args {
+                        // Keep an implicit read loan alive across later arguments.
+                        let value = if let Some(name) = arg
+                            .variable()
+                            .filter(|n| self.plan.lookup(scope, n).owned())
+                        {
+                            self.builtin(
+                                scope,
+                                Builtin::View,
+                                std::slice::from_ref(arg),
+                                Some(name),
+                            )?
+                        } else {
+                            self.expr(scope, arg)?
+                        };
+                        if self.ty(value).owned() {
+                            temps.push(value);
+                        }
+                        values.push(value);
+                    }
                     self.instruction(Instruction::Show(values));
+                    for r in temps.into_iter().rev() {
+                        self.discard(r);
+                    }
                 }
                 StmtKind::Return { value } => {
                     let result = value.as_ref().map(|v| self.expr(scope, v)).transpose()?;
@@ -258,9 +317,10 @@ impl<'p, 'a> Builder<'p, 'a> {
                 } => {
                     let inner = self.child(scope, stmt, false)?;
                     if let Some(init) = init {
-                        self.statements(inner, std::slice::from_ref(init.as_ref()), 0)?;
+                        self.body(inner, std::slice::from_ref(init.as_ref()), 0)?;
                     }
                     self.loop_body(inner, stmt, condition.as_ref(), update.as_deref(), body)?;
+                    self.release(inner);
                 }
             }
         }
@@ -300,7 +360,8 @@ impl<'p, 'a> Builder<'p, 'a> {
         self.statements(self.child(scope, stmt, false)?, body, 0)?;
         if self.open() {
             if let Some(update) = update {
-                self.expr(scope, update)?;
+                let r = self.expr(scope, update)?;
+                self.discard(r);
             }
             self.finish(End::Jump(Edge::to(head)));
         }
@@ -308,6 +369,29 @@ impl<'p, 'a> Builder<'p, 'a> {
             self.at = exit;
         }
         Ok(())
+    }
+
+    fn builtin(
+        &mut self,
+        scope: usize,
+        op: Builtin,
+        args: &'a [Expr],
+        place: Option<&Reference>,
+    ) -> Result<Reg, String> {
+        let mut regs = Vec::with_capacity(args.len());
+        if let Some(name) = place {
+            if op == Builtin::Move {
+                return Ok(self.load(scope, name));
+            }
+            let place = self.plan.place(scope, name);
+            regs.push(self.emit(Op::Access(place), self.plan.lookup(scope, name)));
+        }
+        for arg in &args[regs.len()..] {
+            regs.push(self.expr(scope, arg)?);
+        }
+        let types = regs.iter().map(|&r| self.ty(r)).collect::<Vec<_>>();
+        let ty = builtin_type(op, &types).ok_or("invalid collection arguments")?;
+        Ok(self.emit(Op::Builtin(op, regs), ty))
     }
 
     fn args(&mut self, scope: usize, args: &'a [Expr]) -> Result<Vec<Reg>, String> {
@@ -325,7 +409,11 @@ impl<'p, 'a> Builder<'p, 'a> {
             ExprKind::Assignment { name, value } => {
                 let r = self.expr(scope, value)?;
                 self.instruction(Instruction::Store(self.plan.place(scope, name), r));
-                r
+                if self.ty(r).owned() {
+                    self.emit(Op::Constant(&ExprKind::Nil), Ty::Nil)
+                } else {
+                    r
+                }
             }
             ExprKind::Grouped(e) => self.expr(scope, e)?,
             ExprKind::UnaryOp { op, operand } => {
@@ -364,6 +452,14 @@ impl<'p, 'a> Builder<'p, 'a> {
                         .ok_or("invalid binary operands")?;
                     self.emit(Op::Binary(op, lhs, rhs), ty)
                 }
+            }
+            ExprKind::Builtin { op, args } => {
+                let place = if op.needs_place() {
+                    args.first().and_then(Expr::variable)
+                } else {
+                    None
+                };
+                self.builtin(scope, *op, args, place)?
             }
             ExprKind::Call { callee, args } => {
                 let callee = self.load(scope, callee);

@@ -124,7 +124,7 @@ fn main() {
         }
         return;
     }
-    if mode == "run" {
+    if mode == "run" || (mode == "ast" && checked.collections) {
         let result = types::ir::bytecode(&checked);
         drop(checked);
         drop(program);

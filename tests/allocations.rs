@@ -75,8 +75,12 @@ fn measure(rounds: usize, tail: &[(Code, Id, Id)], trap: bool) -> Counts {
         }],
     })
     .unwrap();
+    count(&module, trap)
+}
+
+fn count(module: &tara::Verified, trap: bool) -> Counts {
     COUNTS.with(|c| c.set(Some(Counts::default())));
-    let result = execute(&module, Limits::default(), &mut std::io::sink());
+    let result = execute(module, Limits::default(), &mut std::io::sink());
     let measured = COUNTS.with(|c| c.take().unwrap());
     assert_eq!(result.is_err(), trap);
     assert_eq!(measured.buffers, measured.released);
@@ -98,4 +102,42 @@ fn transfers_and_loans_do_not_allocate_and_every_buffer_is_freed() {
         measure(1, &[(CopyBuffer, 2, 2), (DivI, 0, 0)], true).buffers,
         2
     );
+}
+
+// Compile outside the measured interval. Each text payload is exactly
+// ELEMENTS*8 bytes so its allocation is distinct from slots and frames.
+#[test]
+fn compiled_scopes_release_on_iterations_early_returns_and_nested_traps() {
+    use std::{fs, process::Command};
+    let path = std::env::temp_dir().join(format!("tara-alloc-{}", std::process::id()));
+    fs::create_dir(&path).unwrap();
+    for (body, trap, expected) in [
+        ("for(make i=0;i<32;i=i+1){make owner=buffer()}", false, 32),
+        (
+            "func early(x){make y=buffer() if(true){return x}return y} make z=early(buffer())",
+            false,
+            2,
+        ),
+        (
+            "func fail(x){make y=buffer() show(1/0)} make z=buffer() fail(buffer())",
+            true,
+            3,
+        ),
+        ("make a=buffer() if(true){make b=a} a=buffer()", false, 2),
+    ] {
+        let source = format!(
+            "func buffer(){{return text(\"{}\")}} {body}",
+            "x".repeat(ELEMENTS * 8)
+        );
+        fs::write(path.join("alloc.tara"), source).unwrap();
+        assert!(Command::new(env!("CARGO_BIN_EXE_Tara"))
+            .current_dir(&path)
+            .args(["build", "alloc.tara"])
+            .status()
+            .unwrap()
+            .success());
+        let m = verify(read(&path.join("alloc.tbc")).unwrap()).unwrap();
+        assert_eq!(count(&m, trap).buffers, expected);
+    }
+    fs::remove_dir_all(path).unwrap();
 }

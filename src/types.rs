@@ -5,7 +5,9 @@ pub mod ir;
 use std::{collections::HashMap, fmt};
 
 use crate::{
-    ast::{BinOp, Expr, ExprKind, Parameter, Reference, Stmt, StmtKind, TypeAnnotation, UnOp},
+    ast::{
+        BinOp, Builtin, Expr, ExprKind, Parameter, Reference, Stmt, StmtKind, TypeAnnotation, UnOp,
+    },
     diagnostic::{Diagnostic, Span},
     resolver::ResolvedProgram,
 };
@@ -17,6 +19,11 @@ pub enum Ty {
     Bool,
     Str,
     Nil,
+    Array,
+    Text,
+    Slice,
+    TextSlice,
+    MutSlice,
     Function(usize),
     // Exists only while checking a generic definition without actual arguments.
     Unknown,
@@ -42,15 +49,64 @@ impl fmt::Display for Ty {
             Ty::Bool => "bool",
             Ty::Str => "String",
             Ty::Nil => "nil",
+            Ty::Array => "Array",
+            Ty::Text => "Text",
+            Ty::Slice => "Slice",
+            Ty::TextSlice => "TextSlice",
+            Ty::MutSlice => "MutSlice",
             Ty::Function(id) => return write!(f, "fn#{id}"),
             Ty::Unknown => "?",
         })
     }
 }
 
+impl Ty {
+    fn owned(self) -> bool {
+        matches!(self, Self::Array | Self::Text)
+    }
+    fn view(self) -> bool {
+        matches!(self, Self::Slice | Self::TextSlice | Self::MutSlice)
+    }
+    fn collection(self) -> bool {
+        self.owned() || self.view()
+    }
+}
+
+fn builtin_type(op: Builtin, args: &[Ty]) -> Option<Ty> {
+    use Ty::*;
+    let int = |t: &Ty| matches!(t, Int | Unknown);
+    Some(match (op, args) {
+        (Builtin::Array, values) if values.iter().all(int) => Array,
+        (Builtin::Text, [Str | Unknown]) => Text,
+        (Builtin::Move, [t @ (Array | Text | Unknown)]) => *t,
+        (Builtin::Clone, [Array | Slice | MutSlice]) => Array,
+        (Builtin::Clone, [Text | TextSlice]) => Text,
+        (Builtin::Clone, [Unknown]) => Unknown,
+        (Builtin::Len, [t]) if t.collection() || *t == Unknown => Int,
+        (Builtin::Get, [Array | Slice | MutSlice | Unknown, i]) if int(i) => Int,
+        (Builtin::Set, [Array | MutSlice | Unknown, i, x]) if int(i) && int(x) => Nil,
+        (Builtin::Push, [Array | Unknown, Int | Unknown] | [Text | Unknown, Str | Unknown]) => Nil,
+        (Builtin::View | Builtin::ViewMut, [source, range @ ..])
+            if matches!(range.len(), 0 | 2) && range.iter().all(int) =>
+        {
+            match (op, source) {
+                (Builtin::View, Array) => Slice,
+                (Builtin::View, Text) => TextSlice,
+                (Builtin::ViewMut, Array | Unknown) => MutSlice,
+                (Builtin::View, Unknown) => Unknown,
+                _ => return None,
+            }
+        }
+        _ => return None,
+    })
+}
+
 pub fn binary_result(op: &BinOp, left: Ty, right: Ty) -> Option<Ty> {
     use BinOp::*;
     use Ty::*;
+    if left.collection() || right.collection() {
+        return None;
+    }
     let numeric = |t| matches!(t, Int | Float | Unknown);
     match op {
         Eq | NotEq => Some(Bool),
@@ -130,6 +186,7 @@ pub struct Checked<'a> {
     children: HashMap<(usize, u32, bool), usize>,
     entry: &'a [Stmt],
     depth: usize,
+    pub collections: bool,
 }
 
 pub fn check(program: &ResolvedProgram) -> Result<Checked<'_>, Diagnostic> {
@@ -216,6 +273,13 @@ impl<'a> Checked<'a> {
     }
 
     fn return_type(&mut self, ctx: Context, ty: Ty, span: Span) -> Result<(), Diagnostic> {
+        if ty.view() {
+            return Err(Diagnostic::new(
+                "E4101",
+                span,
+                "a borrowed view cannot escape its function",
+            ));
+        }
         match self.results[ctx.function] {
             Some(expected) => require(expected, ty, span, "return"),
             None => {
@@ -250,6 +314,13 @@ impl<'a> Checked<'a> {
         match &stmt.kind {
             StmtKind::Make { init, .. } => {
                 let ty = self.expr(ctx, init)?;
+                if ty.view() && init.variable().is_some() {
+                    return Err(Diagnostic::new(
+                        "E4101",
+                        init.span,
+                        "cannot copy a view. Borrow the owner or clone the slice",
+                    ));
+                }
                 self.scopes[ctx.scope].slots.push(ty);
             }
             StmtKind::Show { args } => {
@@ -362,8 +433,15 @@ impl<'a> Checked<'a> {
             ExprKind::Assignment { name, value } => {
                 let expected = self.lookup(ctx.scope, name);
                 let actual = self.expr(ctx, value)?;
+                if expected.view() || actual.view() {
+                    return Err(Diagnostic::new(
+                        "E4101",
+                        expr.span,
+                        "cannot reassign a view",
+                    ));
+                }
                 require(expected, actual, expr.span, &name.text)?;
-                Ok(actual)
+                Ok(if actual.owned() { Ty::Nil } else { actual })
             }
             ExprKind::Grouped(inner) => self.expr(ctx, inner),
             ExprKind::UnaryOp {
@@ -404,6 +482,27 @@ impl<'a> Checked<'a> {
                     )
                 })
             }
+            ExprKind::Builtin { op, args } => {
+                self.collections = true;
+                if op.needs_place() && args.first().and_then(Expr::variable).is_none() {
+                    return Err(Diagnostic::new(
+                        "E4100",
+                        expr.span,
+                        format!("{op:?} expects a named collection as its first argument"),
+                    ));
+                }
+                let types = args
+                    .iter()
+                    .map(|arg| self.expr(ctx, arg))
+                    .collect::<Result<Vec<_>, _>>()?;
+                builtin_type(*op, &types).ok_or_else(|| {
+                    Diagnostic::new(
+                        "E4100",
+                        expr.span,
+                        format!("invalid collection operation {op:?} on {types:?}"),
+                    )
+                })
+            }
             ExprKind::Call { callee, args } => {
                 let target = self.lookup(ctx.scope, callee);
                 let Ty::Function(id) = target else {
@@ -436,6 +535,9 @@ impl<'a> Checked<'a> {
                 let mut types = Vec::with_capacity(args.len());
                 for (param, arg) in def.params.iter().zip(args) {
                     let actual = self.expr(ctx, arg)?;
+                    if actual.view() {
+                        return Err(Diagnostic::new("E4101",arg.span,"cannot pass a view across a function boundary. Use clone for an owned copy"));
+                    }
                     if let Some(annotation) = param.annotation {
                         require(
                             annotation.into(),

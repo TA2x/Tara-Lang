@@ -179,11 +179,22 @@ impl Resolver {
                 self.expr(operand, depth + 1)?
             }
             ExprKind::Call { callee, args } => {
-                self.bind(callee, expr.span, "function")?;
-                for arg in args {
+                // Ordinary declarations take precedence over builtins.
+                let builtin = match self.bind(callee, expr.span, "function") {
+                    Ok(()) => None,
+                    Err(err) => Some(crate::ast::Builtin::named(&callee.text).ok_or(err)?),
+                };
+                for arg in args.iter_mut() {
                     self.expr(arg, depth + 1)?;
                 }
+                if let Some(op) = builtin {
+                    expr.kind = ExprKind::Builtin {
+                        op,
+                        args: std::mem::take(args),
+                    };
+                }
             }
+            ExprKind::Builtin { .. } => unreachable!("already resolved"),
             ExprKind::Integer(_)
             | ExprKind::Float(_)
             | ExprKind::StringLit(_)

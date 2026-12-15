@@ -157,6 +157,16 @@ fn function(plan: &Checked<'_>, module: &Module<'_>, f: &Function<'_>) -> Result
         for (pos, i) in b.instructions.iter().enumerate() {
             let get = |r: &Reg| read(*r, pos + 1);
             match i {
+                Instruction::Release(p) => {
+                    if !slot(p)?.owned() {
+                        return Err("invalid release".into());
+                    }
+                }
+                Instruction::Discard(r) => {
+                    if !get(r)?.owned() {
+                        return Err("invalid discard".into());
+                    }
+                }
                 Instruction::Store(place, r) => {
                     if slot(place)? != get(r)? {
                         return Err("invalid store".into());
@@ -181,7 +191,16 @@ fn function(plan: &Checked<'_>, module: &Module<'_>, f: &Function<'_>) -> Result
                             plan.definitions.get(*def).ok_or("unknown function")?;
                             Ty::Function(*def)
                         }
-                        Op::Load(place) => slot(place)?,
+                        Op::Load(p) if !slot(p)?.collection() => slot(p)?,
+                        Op::Take(p) if slot(p)?.owned() => slot(p)?,
+                        Op::Access(p) if slot(p)?.collection() => slot(p)?,
+                        Op::Load(_) | Op::Take(_) | Op::Access(_) => {
+                            return Err("invalid slot access".into())
+                        }
+                        Op::Builtin(op, args) => {
+                            let types = args.iter().map(get).collect::<Result<Vec<_>, _>>()?;
+                            builtin_type(*op, &types).ok_or("invalid collection operation")?
+                        }
                         Op::Unary(op, arg) => match (op, get(arg)?) {
                             (UnOp::Not, Ty::Bool) => Ty::Bool,
                             (UnOp::Neg, t @ (Ty::Int | Ty::Float)) => t,

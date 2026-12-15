@@ -10,6 +10,11 @@ fn suffix(ty: Ty) -> &'static str {
         Ty::Str => "str",
         Ty::Nil => "nil",
         Ty::Function(_) => "fn",
+        Ty::Array => "array",
+        Ty::Text => "text",
+        Ty::Slice => "slice",
+        Ty::TextSlice => "text_slice",
+        Ty::MutSlice => "mut_slice",
         Ty::Unknown => unreachable!("verified instances are concrete"),
     }
 }
@@ -43,6 +48,12 @@ fn operation(out: &mut impl Write, op: &Op<'_>, ty: Ty) -> io::Result<()> {
             ExprKind::Nil => write!(out, "const.nil"),
             _ => unreachable!("validated constant"),
         },
+        Op::Take(p) => write!(out, "move s{}.{}", p.scope, p.slot),
+        Op::Access(p) => write!(out, "access s{}.{}", p.scope, p.slot),
+        Op::Builtin(op, args) => {
+            write!(out, "{op:?}")?;
+            registers(out, args)
+        }
         Op::Load(p) => write!(out, "load s{}.{}", p.scope, p.slot),
         Op::Closure(id) => write!(out, "closure fn#{id}"),
         Op::Unary(UnOp::Not, r) => write!(out, "not.bool r{r}"),
@@ -122,6 +133,8 @@ pub(super) fn write(
                         write!(out, "r{r}: {ty} = ")?;
                         operation(out, op, ty)?;
                     }
+                    Instruction::Release(p) => write!(out, "drop s{}.{}", p.scope, p.slot)?,
+                    Instruction::Discard(r) => write!(out, "drop r{r}")?,
                     Instruction::Store(p, r) => write!(out, "store s{}.{}, r{r}", p.scope, p.slot)?,
                     Instruction::Show(args) => {
                         write!(out, "show")?;

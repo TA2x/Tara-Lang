@@ -1,0 +1,18 @@
+func extend(values) {
+    push(values, 40)
+    return values
+}
+
+make numbers = array(10, 20, 30)
+make middle = view_mut(numbers, 1, 3)
+set(middle, 0, get(middle, 0) + 2)
+show(middle)
+make saved = clone(numbers)
+make result = extend(move(numbers))
+show(saved, " -> ", result)
+
+make greeting = text("hello π")
+make symbol = view(greeting, 6, 8)
+show(symbol, " takes ", len(symbol), " bytes")
+push(greeting, "!")
+show(greeting)

@@ -72,10 +72,60 @@ pub enum ExprKind {
 
     Grouped(Box<Expr>),
 
+    Builtin {
+        op: Builtin,
+        args: Vec<Expr>,
+    },
     Call {
         callee: Reference,
         args: Vec<Expr>,
     },
+}
+
+impl Expr {
+    pub fn variable(&self) -> Option<&Reference> {
+        match &self.kind {
+            ExprKind::Identifier(r) => Some(r),
+            ExprKind::Grouped(inner) => inner.variable(),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Builtin {
+    Array,
+    Text,
+    Move,
+    Clone,
+    Len,
+    Get,
+    Set,
+    Push,
+    View,
+    ViewMut,
+}
+
+impl Builtin {
+    pub fn named(name: &str) -> Option<Self> {
+        Some(match name {
+            "array" => Self::Array,
+            "text" => Self::Text,
+            "move" => Self::Move,
+            "clone" => Self::Clone,
+            "len" => Self::Len,
+            "get" => Self::Get,
+            "set" => Self::Set,
+            "push" => Self::Push,
+            "view" => Self::View,
+            "view_mut" => Self::ViewMut,
+            _ => return None,
+        })
+    }
+
+    pub fn needs_place(self) -> bool {
+        !matches!(self, Self::Array | Self::Text)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]

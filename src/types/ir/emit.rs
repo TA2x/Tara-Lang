@@ -57,6 +57,11 @@ fn kind(ty: Ty) -> Result<Kind, String> {
         Ty::Bool => Kind::Bool,
         Ty::Str => Kind::Str,
         Ty::Nil => Kind::Nil,
+        Ty::Array => Kind::Array,
+        Ty::Text => Kind::Text,
+        Ty::Slice => Kind::Slice,
+        Ty::MutSlice => Kind::MutSlice,
+        Ty::TextSlice => Kind::TextSlice,
         Ty::Function(_) => {
             return Err("function values at scalar boundaries require the AST interpreter".into())
         }
@@ -118,7 +123,8 @@ impl Layout {
             for inst in &b.instructions {
                 pos += 1;
                 match inst {
-                    Instruction::Store(_, r) => touch(*r, pos),
+                    Instruction::Release(_) => {}
+                    Instruction::Store(_, r) | Instruction::Discard(r) => touch(*r, pos),
                     Instruction::Show(args) => {
                         for &r in args {
                             touch(r, pos);
@@ -132,7 +138,7 @@ impl Layout {
                                 touch(*a, pos);
                                 touch(*b, pos);
                             }
-                            Op::Call { args, .. } => {
+                            Op::Builtin(_, args) | Op::Call { args, .. } => {
                                 for &a in args {
                                     touch(a, pos);
                                 }
@@ -169,11 +175,21 @@ impl Layout {
             for (index, inst) in b.instructions.iter().enumerate().rev() {
                 let pos = starts[block] + index;
                 match inst {
+                    // Access is a place alias, never a copy. A view is born
+                    // directly in its unique, immutable local slot.
+                    Instruction::Let(r, Op::Access(p)) => {
+                        layout.regs[*r] = layout.local(plan, f.root, *p)?;
+                    }
+                    Instruction::Store(p, r) if f.registers[*r].view() => {
+                        layout.regs[*r] = layout.local(plan, f.root, *p)?;
+                    }
                     Instruction::Store(p, _) => {
                         next_write.insert(*p, pos);
                     }
                     Instruction::Let(r, op)
-                        if ranges[*r].0 == block && !matches!(f.registers[*r], Ty::Function(_)) =>
+                        if !f.registers[*r].collection()
+                            && ranges[*r].0 == block
+                            && !matches!(f.registers[*r], Ty::Function(_)) =>
                     {
                         let last = ranges[*r].2;
                         let alias = match op {
@@ -211,7 +227,7 @@ impl Layout {
                 live.pop();
                 free[tag].push(slot);
             }
-            let slot = if block >= f.blocks.len() {
+            let slot = if !k.scalar() || block >= f.blocks.len() {
                 layout.allocate(k)?
             } else {
                 let slot = match free[k as usize].pop() {
@@ -339,6 +355,18 @@ fn function<'a>(
         let mut ops = Vec::with_capacity(block.instructions.len());
         for inst in &block.instructions {
             match inst {
+                Instruction::Release(p) => ops.push(bc::Op {
+                    code: Code::Drop,
+                    a: layout.local(plan, f.root, *p)?,
+                    b: 0,
+                    c: 0,
+                }),
+                Instruction::Discard(r) => ops.push(bc::Op {
+                    code: Code::Drop,
+                    a: layout.regs[*r],
+                    b: 0,
+                    c: 0,
+                }),
                 Instruction::Store(p, r) => {
                     // Function identity was resolved statically. Calls refer to
                     // the concrete specialization directly, without a handle.
@@ -350,7 +378,11 @@ fn function<'a>(
                         continue;
                     }
                     ops.push(bc::Op {
-                        code: Code::Move,
+                        code: if f.registers[*r].owned() {
+                            Code::Take
+                        } else {
+                            Code::Move
+                        },
                         a,
                         b: layout.regs[*r],
                         c: 0,
@@ -369,7 +401,23 @@ fn function<'a>(
                     let a = layout.regs[*r];
                     let (code, b, c) = match op {
                         Op::Constant(lit) => (Code::Const, pool.constant(lit)?, 0),
-                        Op::Closure(_) => continue,
+                        Op::Closure(_) | Op::Access(_) => continue,
+                        Op::Take(p) => (Code::Take, layout.local(plan, f.root, *p)?, 0),
+                        Op::Builtin(op, args) => {
+                            let code = match op {
+                                Builtin::Array => Code::NewArray,
+                                Builtin::Text => Code::NewText,
+                                Builtin::View => Code::Borrow,
+                                Builtin::ViewMut => Code::BorrowMut,
+                                Builtin::Get => Code::Get,
+                                Builtin::Set => Code::Set,
+                                Builtin::Len => Code::Len,
+                                Builtin::Push => Code::Push,
+                                Builtin::Clone => Code::CopyBuffer,
+                                Builtin::Move => return Err("unlowered move".into()),
+                            };
+                            (code, list(&layout, &mut lists, args)?, 0)
+                        }
                         Op::Load(_) if a == NONE => continue,
                         Op::Load(p) => (Code::Move, layout.local(plan, f.root, *p)?, 0),
                         Op::Unary(op, src) => {
@@ -422,6 +470,13 @@ fn function<'a>(
 
 pub fn bytecode(plan: &Checked<'_>) -> Result<tara::Verified, String> {
     let module = compile(plan)?;
+    translate(plan, &module)
+}
+
+pub(super) fn translate<'a>(
+    plan: &Checked<'a>,
+    module: &Module<'a>,
+) -> Result<tara::Verified, String> {
     let mut pool = Pool::default();
     let ids = module
         .keys()

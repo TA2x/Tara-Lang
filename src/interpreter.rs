@@ -354,6 +354,7 @@ impl<'a> Interpreter<'a> {
 
             ExprKind::Grouped(inner) => self.eval(inner),
 
+            ExprKind::Builtin { .. } => Err("collections require TVM execution".into()),
             ExprKind::Call { callee, args } => self.call_function(callee, args),
         }
     }

@@ -294,3 +294,122 @@ fn single_bit_changes_are_rejected_or_safely_executable_with_limits() {
     }
     assert!(rejected > 0 && accepted > 0);
 }
+
+#[test]
+fn collections_round_trip_without_sources() {
+    for (source,expected) in [
+        (include_str!("../spec/v0.5/collections.tara"),"[22, 30]\n[10, 22, 30] -> [10, 22, 30, 40]\nπ takes 2 bytes\nhello π!\n"),
+        ("make a=array() show(a=array(3),a)", "nil[3]\n"),
+        ("make a=array() push(a,1) make b=a a=array(9) show(a,b)", "[9][1]\n"),
+        ("make a=array(1,2) make b=view(a) make c=view(a,1,2) show(b,c) push(a,3) show(a)", "[1, 2][2]\n[1, 2, 3]\n"),
+        ("make t=text(\"π!\") make v=view(t,2,3) make c=clone(v) push(t,\"!\") show(t,c)", "π!!!\n"),
+        ("func swap(a,b,first){if(first){return b}return a} show(swap(array(1),array(2),true))", "[2]\n"),
+        ("func len(x){return x+1} make a=array(len(1)) show(a)", "[2]\n"),
+        ("make a=array(0) for(make i=0;i<50;i=i+1){make b=a a=clone(b) set(a,0,i)} show(a)", "[49]\n"),
+        ("make a=array(1) if(false){make b=a} a=array(2) show(a)", "[2]\n"),
+        ("for(make a=array(3);len(a)<4;push(a,4)){show(a)}", "[3]\n[3, 4]\n[3, 4, 4]\n"),
+        ("make a=array(1,2,3) make v=view_mut(a) for(make i=0;i<len(v);i=i+1){set(v,i,get(v,i)*2)} show(a)", "[2, 4, 6]\n"),
+    ] {
+        let out=Case::new(source).compare();
+        success(&out);
+        assert_eq!(out.stdout,expected.as_bytes(),"{source}");
+    }
+}
+
+#[test]
+fn rejects_invalid_ownership_before_output_in_every_mode() {
+    for (source, reason) in [
+        ("make a=array() make b=a show(a)", "use after move"),
+        (
+            "make a=array() if(false){make b=a} show(a)",
+            "use after move",
+        ),
+        (
+            "make a=array() while(false){make b=move(a)}",
+            "use after move",
+        ),
+        ("func f(a,b){} make a=array() f(a,a)", "use after move"),
+        (
+            "make a=array() make b=view(a) push(a,9) show(b)",
+            "invalidated",
+        ),
+        (
+            "make a=array() make b=view(a) a=array(2) show(b)",
+            "invalidated",
+        ),
+        (
+            "make a=array() make b=view(a) make c=move(a) show(b)",
+            "invalidated",
+        ),
+        (
+            "make a=array() make b=view(a) if(true){push(a,1)} show(b)",
+            "invalidated",
+        ),
+        (
+            "make a=array() make b=view(a) while(false){show(b) push(a,1)}",
+            "invalidated",
+        ),
+        (
+            "make a=array() make b=view_mut(a) show(a) show(b)",
+            "invalidated",
+        ),
+        (
+            "make a=array() make b=view_mut(a) make c=view_mut(a) show(b,c)",
+            "invalidated",
+        ),
+        (
+            "make a=array() make b=view(a) make c=view_mut(a) show(b,c)",
+            "invalidated",
+        ),
+        ("make a=array() show(a,push(a,9))", "invalidated"),
+        (
+            "func bad(){make a=array(1) return view(a)}",
+            "cannot escape",
+        ),
+        ("func f(x){} make a=array() f(view(a))", "cannot pass"),
+        ("make a=array() make b=view(a) make c=b", "cannot copy"),
+        ("make a=array() make b=view(a) b=view(a)", "cannot reassign"),
+        ("make a=array() make b=view(a) set(b,0,1)", "E4100"),
+        ("make a=text(\"x\") make b=view_mut(a)", "E4100"),
+        ("make a=array(1,true)", "E4100"),
+        ("make a=array() push(a,\"x\")", "E4100"),
+        ("make a=array() show(a==a)", "E4001"),
+    ] {
+        let case = Case::new(&format!("show(123) {source}"));
+        for mode in ["check", "ir", "build", "run", ""] {
+            let args = if mode.is_empty() {
+                vec!["input.tara"]
+            } else {
+                vec![mode, "input.tara"]
+            };
+            let out = case.invoke(TARA, &args);
+            failure(&out, reason);
+            assert!(out.stdout.is_empty(), "{source}");
+        }
+        assert!(!case.0.join("input.tbc").exists());
+    }
+}
+
+#[test]
+fn collection_bounds_trap_at_runtime() {
+    for (source, reason) in [
+        ("make t=text(\"π\") show(view(t,0,1))", "UTF-8 boundary"),
+        ("make a=array(1) show(view(a,1,0))", "slice out of bounds"),
+        ("make a=array(1) show(view(a,0,2))", "slice out of bounds"),
+        ("make a=array(1) show(get(a,-1))", "index out of bounds"),
+        (
+            "make a=array(1,2) make s=view_mut(a,0,1) set(s,1,4)",
+            "index out of bounds",
+        ),
+        (
+            "make a=array(1) make s=view(a,1,1) show(get(s,0))",
+            "index out of bounds",
+        ),
+    ] {
+        let case = Case::new(&format!("show(123) {source}"));
+        success(&case.invoke(TARA, &["check", "input.tara"]));
+        let out = case.compare();
+        failure(&out, reason);
+        assert_eq!(out.stdout, b"123\n");
+    }
+}

@@ -16,12 +16,15 @@ fn main() {
     let args: Vec<String> = env::args().collect();
 
     if let [command, path] = &args[1..] {
-        if path.ends_with(".tbc") && matches!(command.as_str(), "run" | "verify") {
+        if path.ends_with(".tbc") && matches!(command.as_str(), "run" | "verify" | "disassemble") {
             let result = tara::format::read(Path::new(path))
                 .and_then(tara::verify)
                 .and_then(|verified| {
                     if command == "run" {
                         tara::run(&verified, tara::Limits::default())
+                    } else if command == "disassemble" {
+                        let mut out = std::io::BufWriter::new(std::io::stdout().lock());
+                        tara::disassemble(&verified, &mut out).map_err(|e| e.to_string())
                     } else {
                         Ok(())
                     }
@@ -43,7 +46,7 @@ fn main() {
         }
         _ => {
             eprintln!(
-                "Usage: {} [check|ir|run|build] <file.tara> [-o file.tbc] or run|verify <file.tbc>",
+                "Usage: {} [check|ir|run|build] <file.tara> [-o file.tbc] or run|verify|disassemble <file.tbc>",
                 args[0]
             );
             process::exit(1);

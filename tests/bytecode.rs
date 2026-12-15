@@ -198,3 +198,29 @@ fn malformed_file_rejected_before_output() {
     failure(&out, "bad jump");
     assert!(out.stdout.is_empty());
 }
+
+#[test]
+fn disassembly_is_verified_and_does_not_execute() {
+    let case = Case::new("func int square(n:int){return n*n} show(square(7)) show(1/0)");
+    case.build();
+    let out = case.invoke(TARA, &["disassemble", "input.tbc"]);
+    success(&out);
+    let text = String::from_utf8(out.stdout).unwrap();
+    for needle in [
+        "TBC 1.0",
+        "func @1 \"square\"/1",
+        "MulI",
+        "Call",
+        "DivI",
+        "Show",
+        "Return",
+    ] {
+        assert!(text.contains(needle), "{text}");
+    }
+    assert!(!text.lines().any(|s| s == "49"));
+    fs::write(case.0.join("input.tbc"), b"BAD!").unwrap();
+    failure(
+        &case.invoke(TARA, &["disassemble", "input.tbc"]),
+        "bad TBC magic",
+    );
+}

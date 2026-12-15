@@ -12,3 +12,5 @@ pub fn run(program: &Verified, limits: Limits) -> Result<(), String> {
     out.flush().map_err(|e| e.to_string())?;
     result
 }
+mod disasm;
+pub use disasm::disassemble;

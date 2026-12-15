@@ -1,0 +1,166 @@
+[Guide](README.md) / Language reference · [Commands and errors](tools.md)
+
+# Tara 0.5 language reference
+
+Use this page to look up syntax while writing a program. For complete
+examples, start with the [score report](README.md#build-a-score-report).
+
+## Reserved words
+
+| Purpose | Words |
+| --- | --- |
+| Declaration and output | `make`, `show` |
+| Control flow | `if`, `else`, `while`, `for` |
+| Functions | `func`, `return` |
+| Logical operators | `and`, `or` |
+| Literal values | `true`, `false`, `nil` |
+| Function annotations | `int`, `float`, `bool`, `String`, `void` |
+
+Names match `[A-Za-z_][A-Za-z_0-9]*` with the words above excluded.
+Names are case-sensitive and variables and functions share a namespace.
+Collection operations are built-in calls. A visible declaration with
+the same name takes precedence. For instance, this user-defined `len`
+takes an integer.
+
+```tara
+func int len(x: int) { return x + 1 }
+show(len(4))
+```
+
+```text
+5
+```
+
+Prefer distinct names if the program also uses the built-in operation.
+
+## Operator precedence
+
+Rows run from tightest to loosest binding. Parentheses override grouping.
+
+| Operators | Meaning | Grouping |
+| --- | --- | --- |
+| `name(...)`, `(...)` | Named call, grouped expression | Innermost first |
+| `-`, `!` | Numeric negation, Boolean negation | Right |
+| `*`, `/`, `%` | Multiply, divide, remainder | Left |
+| `+`, `-` | Add numbers or join strings, subtract numbers | Left |
+| `==`, `!=`, `<`, `<=`, `>`, `>=` | Equality and numeric ordering | Left |
+| `and`, `&&` | Short-circuit Boolean conjunction | Left |
+| `or`, `\|\|` | Short-circuit Boolean disjunction | Left |
+| `=` | Assign to a name | Right |
+
+For example, `a or b and c` means `a or (b and c)`. Binary operands and
+call arguments evaluate left to right, subject to short-circuiting.
+See [arithmetic](values.md#arithmetic) for promotion, rounding and overflow.
+
+## Collection operations
+
+`Array`, `Text`, `Slice`, `MutSlice` and `TextSlice` are inferred types
+shown in diagnostics and IR. Leave off type annotations for those values.
+Use `String` for an immutable string. `len`, `view` and `push` on text
+require the corresponding owned or borrowed collection type.
+
+In this table `a` is a named integer array, `t` is named owned text,
+`v` is a named view, `i`, `n`, `lo` and `hi` are integers, and `s` is a
+`String`. Ranges include `lo` and exclude `hi`. Omit both bounds for
+the entire buffer.
+
+| Call | Accepted input | Result | Cost |
+| --- | --- | --- | --- |
+| `array()`, `array(2, 4, 6)` | Zero or more integers | Array | Linear in elements, 8 bytes of payload per element |
+| `text(s)` | Immutable string | Text | Linear in bytes |
+| `move(a)`, `move(t)` | Owner | Same owner type, source consumed | Constant, no element copies |
+| `clone(a)`, `clone(t)`, `clone(v)` | Owner or view | Independent Array or Text | Linear in selected elements or bytes |
+| `len(a)`, `len(t)`, `len(v)` | Owner or view | `int` count of elements or UTF-8 bytes | Constant |
+| `get(a, i)` | Array, Slice or MutSlice | `int` | Constant |
+| `set(a, i, n)` | Array or MutSlice | `nil` | Constant |
+| `push(a, n)` | Array and integer | `nil` | Amortized constant, linear on growth |
+| `push(t, s)` | Text and immutable string | `nil` | Amortized linear in appended bytes, may also copy existing bytes on growth |
+| `view(a, lo, hi)`, `view(t, lo, hi)` | Array or Text | Slice or TextSlice | Constant, no heap allocation |
+| `view_mut(a, lo, hi)` | Array | MutSlice | Constant, no heap allocation |
+
+All collection reads and writes check indices and ranges at runtime.
+Printing takes time proportional to the output and uses a line buffer.
+[Ownership rules](collections.md) explain which accesses can coexist.
+
+## Grammar
+
+This describes one source file. Quoted punctuation is literal. Square
+brackets mean optional, braces mean zero or more repetitions, and `|`
+separates alternatives. The end of a grammar rule is marked with a
+semicolon. In Tara source, only the quoted semicolons represent tokens.
+
+```text
+program     = { statement | ";" } ;
+block       = "{" program "}" ;
+statement   = declaration | "show" "(" [arguments] ")" | "return" [expr]
+            | "if" "(" expr ")" block ["else" block]
+            | "while" "(" expr ")" block
+            | "for" "(" [declaration | expr] ";" [expr] ";" [expr] ")" block
+            | "func" [type | "void"] name "(" [param {"," param}] ")" block
+            | expr ;
+declaration = "make" name "=" expr ;
+param       = name [":" type] ;
+type        = "int" | "float" | "bool" | "String" ;
+arguments   = expr {"," expr} ;
+expr        = name "=" expr | disjunction ;
+disjunction = conjunction {("or" | "||") conjunction} ;
+conjunction = comparison {("and" | "&&") comparison} ;
+comparison  = sum {("==" | "!=" | "<" | "<=" | ">" | ">=") sum} ;
+sum         = product {("+" | "-") product} ;
+product     = unary {("*" | "/" | "%") unary} ;
+unary       = ("-" | "!") unary | primary ;
+primary     = integer | float | string | "true" | "false" | "nil"
+            | name ["(" [arguments] ")"] | "(" expr ")" ;
+```
+
+- `integer` is one or more decimal digits. `float` is decimal digits,
+  a point and more decimal digits. A leading minus is a unary operator.
+- `string` is a double-quoted sequence of UTF-8 characters with
+  [escapes](values.md#strings-and-output). It can span lines.
+- Outside strings, ASCII whitespace separates tokens and `#` begins a
+  line comment. Newlines can occur inside expressions.
+- `return` is legal only inside a function. A bare return ends at `;`
+  or the closing brace. A call target and an assignment target must each
+  be a name.
+- This grammar covers parsing. Scope, types, ownership and the selected
+  execution mode impose additional checks.
+
+## Implementation limits
+
+These are current implementation defaults. They can change with the
+compiler and runtime. Depth counts nested operations, so a nesting limit
+cannot be treated as a guaranteed number of recursive calls.
+
+| Resource | Limit |
+| --- | --- |
+| Source span offsets | Unsigned 32-bit UTF-8 byte offsets |
+| Parser nesting | 96 nested parsing operations |
+| Binary expression chain | 128 operators per chain, subject to the expression depth checks |
+| Resolver and type-checker depth | 128 each |
+| Interpreter execution depth | 128 nested evaluation steps |
+| Function specializations | 4,096 per program including definition checks |
+| TBC artifact | 16 MiB, 4,097 functions including entry, 8,192 blocks per function |
+| TBC instructions, terminators and argument lists | 1,000,000 combined |
+| TVM frames and live slots | 4,096 frames including entry and 1,048,576 slots |
+| TVM execution | 100 million fuel units |
+| TVM output | 16 MiB |
+| TVM string concatenation | 64 MiB of cumulative result bytes |
+| TVM collection payloads | 64 MiB of cumulative creation, append and copy bytes |
+
+Fuel counts work such as dispatching instructions, setting up call slots
+and processing argument lists. It is independent of elapsed time. Buffer
+budgets count payloads over the run. Freeing a buffer releases its memory
+without refunding that budget. Actual process memory also includes spare
+capacity, descriptors, stacks and other allocations. See
+[runner options](tools.md#choose-an-execution-mode) for configurable limits.
+
+## Scope of this version
+
+A program consists of one `.tara` source file. Imports, packages,
+user-defined record types, general-purpose file I/O, interactive input
+and native executable generation are outside 0.5. The compiler emits
+portable `.tbc` files. For the distribution format, see the
+[TBC 1.0 specification](../spec/v0.4/README.md#wire-format) and
+[TBC 1.1 extension](../spec/v0.5/README.md#tbc-11-extension).
+
+[Back to the language guide](README.md) · [Tools and diagnostics](tools.md)

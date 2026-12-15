@@ -432,3 +432,52 @@ fn ownership_errors_highlight_the_source_use() {
         "input.tara:3:6: E4102",
     );
 }
+
+// Treat each fenced Tara program in the guide as an independent example.
+// Its next block gives exact stdout or a labeled compile-time/runtime error.
+#[test]
+fn language_guide_examples() {
+    let mut count = 0;
+    for page in fs::read_dir("docs").unwrap() {
+        let path = page.unwrap().path();
+        if !path.extension().is_some_and(|ext| ext == "md") {
+            continue;
+        }
+        let guide = fs::read_to_string(&path).unwrap().replace("\r\n", "\n");
+        for example in guide.split("```tara\n").skip(1) {
+            let (source, rest) = example
+                .split_once("\n```")
+                .expect("unterminated Tara example");
+            let rest = rest.trim_start();
+            let case = Case::new(source);
+            count += 1;
+            eprintln!("{} example {count}\n{source}", path.display());
+            let check = case.invoke(TARA, &["check", "input.tara"]);
+            if rest.starts_with("**Expected error**") {
+                let reason = rest.split('`').nth(1).unwrap();
+                failure(&check, reason);
+                failure(&case.invoke(TARA, &["input.tara"]), reason);
+                continue;
+            }
+            success(&check);
+            let out = if source.starts_with("# Interpreter only") {
+                case.invoke(TARA, &["input.tara"])
+            } else {
+                case.compare()
+            };
+            if rest.starts_with("**Runtime error**") {
+                failure(&out, rest.split('`').nth(1).unwrap());
+            } else {
+                success(&out);
+                let expected = rest
+                    .strip_prefix("```text\n")
+                    .expect("missing example output")
+                    .split_once("```")
+                    .unwrap()
+                    .0;
+                assert_eq!(String::from_utf8(out.stdout).unwrap(), expected);
+            }
+        }
+    }
+    assert!(count >= 50, "missing guide examples");
+}

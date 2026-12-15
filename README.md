@@ -12,6 +12,16 @@ VM. Compile [scalar programs](spec/v0.4/README.md) and
 with a standalone TVM on another host. The [architecture](ARCHITECTURE.md)
 and [roadmap](ROADMAP.md) cover the implementation and future native backend.
 
+## [Read the Tara 0.5 language guide](docs/README.md)
+
+Start with a [first program](docs/README.md#your-first-file) on Windows,
+Linux or macOS, then [build a score report](docs/README.md#build-a-score-report).
+Each example includes its output or explains the error it demonstrates.
+
+[Values](docs/values.md) · [Control flow](docs/control-flow.md) ·
+[Functions](docs/functions.md) · [Collections and ownership](docs/collections.md) ·
+[Tools and diagnostics](docs/tools.md) · [Quick reference](docs/reference.md)
+
 ## Run Tara
 
 Install current stable Rust and Cargo. The interpreter has no external crate
@@ -118,7 +128,10 @@ cargo clippy --locked --all-targets -- -D warnings
 ```
 
 Install missing development tools with `rustup component add rustfmt clippy`.
-The CLI tests run all bundled examples and check the function test output.
+The CLI tests run the bundled examples. To check just the guide, run
+`cargo test --locked --test bytecode language_guide_examples`. Each
+`tara` block in `docs/` is followed by a `text` output block or a labeled
+error. Portable examples also run through the standalone TVM.
 
 ## Diagnostics
 

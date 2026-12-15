@@ -356,3 +356,46 @@ fn check_validates_control_flow_and_specializations() {
         );
     }
 }
+
+fn dump(source: &str) -> String {
+    let out = invoke(&["ir"], source);
+    assert!(
+        out.status.success() && out.stderr.is_empty(),
+        "{source}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8(out.stdout).unwrap()
+}
+
+#[test]
+fn ir_specializes_once_per_signature_and_checks_multiplication() {
+    let source = r#"func int square(n:int){return n*n}
+        func identity(v){return v}
+        show(square(identity(7)),identity("π"),identity(2))"#;
+    let ir = dump(source);
+    assert_eq!(ir, dump(source));
+    assert!(ir.contains("mul.checked.i64 r0, r1"));
+    let identities: Vec<_> = ir.lines().filter(|l| l.contains(" identity(")).collect();
+    assert_eq!(identities.len(), 2);
+    assert!(identities[0].contains(": int) -> int"));
+    assert!(identities[1].contains(": String) -> String"));
+    assert!(!ir.contains('?'));
+    assert!(!ir.contains("49π2"));
+    expect(source, "49π2\n");
+}
+
+#[test]
+fn ir_exposes_lazy_edges_back_edges_and_recursive_calls() {
+    let ir = dump("show(false && 1/0==0)");
+    assert!(ir.contains("branch r0, bb1, bb2(r0)\nbb1:"));
+    assert!(ir.contains("div.checked.i64"));
+    assert!(ir.contains("jump bb2(r5)\nbb2(r6: bool):"));
+    let ir=dump("func int fact(n:int){if(n<2){return 1}return n*fact(n-1)} for(make i=0;i<3;i=i+1){show(fact(i))}");
+    assert_eq!(ir.matches("call @1 ").count(), 2);
+    assert_eq!(ir.matches("jump bb1\n").count(), 2);
+    assert!(ir.contains("add.checked.i64"));
+    let out = invoke(&["ir"], "show(1) func int bad(){return false}");
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    assert!(String::from_utf8(out.stderr).unwrap().contains("E4001"));
+}

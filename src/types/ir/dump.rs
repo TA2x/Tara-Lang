@@ -1,0 +1,152 @@
+//! Deterministic text for inspection. This is not a bytecode serialization.
+use super::*;
+use std::io::{self, Write};
+
+fn suffix(ty: Ty) -> &'static str {
+    match ty {
+        Ty::Int => "i64",
+        Ty::Float => "f64",
+        Ty::Bool => "bool",
+        Ty::Str => "str",
+        Ty::Nil => "nil",
+        Ty::Function(_) => "fn",
+        Ty::Unknown => unreachable!("verified instances are concrete"),
+    }
+}
+
+fn registers(out: &mut impl Write, args: &[Reg]) -> io::Result<()> {
+    write!(out, "(")?;
+    for (i, r) in args.iter().enumerate() {
+        if i > 0 {
+            write!(out, ", ")?;
+        }
+        write!(out, "r{r}")?;
+    }
+    write!(out, ")")
+}
+
+fn edge(out: &mut impl Write, e: &Edge) -> io::Result<()> {
+    write!(out, "bb{}", e.target)?;
+    if let Some(r) = e.argument {
+        write!(out, "(r{r})")?;
+    }
+    Ok(())
+}
+
+fn operation(out: &mut impl Write, op: &Op<'_>, ty: Ty) -> io::Result<()> {
+    match op {
+        Op::Constant(lit) => match lit {
+            ExprKind::Integer(n) => write!(out, "const.i64 {n}"),
+            ExprKind::Float(n) => write!(out, "const.f64 {n:?}"),
+            ExprKind::StringLit(s) => write!(out, "const.str {s:?}"),
+            ExprKind::Boolean(b) => write!(out, "const.bool {b}"),
+            ExprKind::Nil => write!(out, "const.nil"),
+            _ => unreachable!("validated constant"),
+        },
+        Op::Load(p) => write!(out, "load s{}.{}", p.scope, p.slot),
+        Op::Closure(id) => write!(out, "closure fn#{id}"),
+        Op::Unary(UnOp::Not, r) => write!(out, "not.bool r{r}"),
+        Op::Unary(UnOp::Neg, r) => write!(
+            out,
+            "neg.{} r{r}",
+            if ty == Ty::Int { "checked.i64" } else { "f64" }
+        ),
+        Op::Binary(op, a, b) => {
+            let name = match op {
+                BinOp::Add if ty == Ty::Str => "concat",
+                BinOp::Add => "add",
+                BinOp::Sub => "sub",
+                BinOp::Mul => "mul",
+                BinOp::Div => "div",
+                BinOp::Mod => "rem",
+                BinOp::Eq => "eq",
+                BinOp::NotEq => "ne",
+                BinOp::Lt => "lt",
+                BinOp::LtEq => "le",
+                BinOp::Gt => "gt",
+                BinOp::GtEq => "ge",
+                BinOp::LogicalAnd | BinOp::LogicalOr => unreachable!("lowered to branches"),
+            };
+            write!(out, "{name}")?;
+            if ty == Ty::Int {
+                write!(out, ".checked")?;
+            }
+            if ty != Ty::Bool {
+                write!(out, ".{}", suffix(ty))?;
+            }
+            write!(out, " r{a}, r{b}")
+        }
+        Op::Call {
+            target,
+            callee,
+            args,
+        } => {
+            write!(out, "call @{target} via r{callee}")?;
+            registers(out, args)
+        }
+    }
+}
+
+pub(super) fn write(
+    plan: &Checked<'_>,
+    module: &Module<'_>,
+    out: &mut impl Write,
+) -> io::Result<()> {
+    for (id, f) in module {
+        let name = f
+            .definition
+            .map_or("entry", |def| plan.definitions[def].name);
+        write!(out, "func @{id} {name}(")?;
+        for (i, ty) in f.parameters.iter().enumerate() {
+            if i > 0 {
+                write!(out, ", ")?;
+            }
+            write!(out, "s{}.{i}: {ty}", f.root)?;
+        }
+        write!(out, ") -> {}", f.result)?;
+        if let Some(def) = f.definition {
+            write!(out, "  # fn#{def}")?;
+        }
+        writeln!(out)?;
+        for (index, b) in f.blocks.iter().enumerate() {
+            write!(out, "bb{index}")?;
+            if let Some(r) = b.parameter {
+                write!(out, "(r{r}: {})", f.registers[r])?;
+            }
+            writeln!(out, ":")?;
+            for inst in &b.instructions {
+                write!(out, "    ")?;
+                match inst {
+                    Instruction::Let(r, op) => {
+                        let ty = f.registers[*r];
+                        write!(out, "r{r}: {ty} = ")?;
+                        operation(out, op, ty)?;
+                    }
+                    Instruction::Store(p, r) => write!(out, "store s{}.{}, r{r}", p.scope, p.slot)?,
+                    Instruction::Show(args) => {
+                        write!(out, "show")?;
+                        registers(out, args)?;
+                    }
+                }
+                writeln!(out)?;
+            }
+            match b.end.as_ref().expect("verified terminator") {
+                End::Jump(e) => {
+                    write!(out, "    jump ")?;
+                    edge(out, e)?;
+                }
+                End::Branch(r, yes, no) => {
+                    write!(out, "    branch r{r}, ")?;
+                    edge(out, yes)?;
+                    write!(out, ", ")?;
+                    edge(out, no)?;
+                }
+                End::Return(Some(r)) => write!(out, "    return r{r}")?,
+                End::Return(None) => write!(out, "    return")?,
+            }
+            writeln!(out)?;
+        }
+        writeln!(out, "end")?;
+    }
+    out.flush()
+}

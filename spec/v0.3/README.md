@@ -43,3 +43,31 @@ E5001 reports an internal compiler inconsistency. This verifier checks the
 compiler's own IR. It is not a loader for external bytecode. Normal
 execution shares the static checker, then runs the AST interpreter without
 allocating IR blocks.
+
+## Reading a dump
+
+Run `cargo run --locked -- ir examples/functions_test.tara` to print the
+verified module without executing it. The text format may evolve. IDs
+are deterministic for an input but can have gaps from generic templates.
+
+| Notation | Meaning |
+| --- | --- |
+| `fn#3` | A function definition and its captured environment |
+| `@7` | A concrete instance with a particular parameter and return signature |
+| `s2.0` | First lexical slot in scope 2 |
+| `r4: int` | A temporary defined once in this function |
+| `branch r0, bb1, bb2(r0)` | On true enter block 1. On false pass r0 to block 2. |
+| `call @7 via r3(r4)` | Invoke instance 7 with the environment from r3 and argument r4 |
+
+For `func int square(n:int){return n*n}`, inspect the checked signed multiply.
+The same body can be inspected even if the file never calls square.
+
+```text
+func @1 square(s1.0: int) -> int  # fn#0
+bb0:
+    r0: int = load s1.0
+    r1: int = load s1.0
+    r2: int = mul.checked.i64 r0, r1
+    return r2
+end
+```

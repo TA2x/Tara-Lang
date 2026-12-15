@@ -15,11 +15,11 @@ use std::{env, fs, process};
 fn main() {
     let args: Vec<String> = env::args().collect();
 
-    let (path, check_only) = match &args[1..] {
-        [path] if path != "check" => (path, false),
-        [command, path] if command == "check" => (path, true),
+    let (path, mode) = match &args[1..] {
+        [path] if !matches!(path.as_str(), "check" | "ir") => (path, "run"),
+        [command, path] if matches!(command.as_str(), "check" | "ir") => (path, command.as_str()),
         _ => {
-            eprintln!("Usage: {} [check] <file.tara>", args[0]);
+            eprintln!("Usage: {} [check|ir] <file.tara>", args[0]);
             process::exit(1);
         }
     };
@@ -59,9 +59,9 @@ fn main() {
             process::exit(1);
         }
     };
-    if check_only {
-        if let Err(message) = types::ir::verify(&checked) {
-            eprintln!("{path}: E5001 internal IR error: {message}");
+    if mode != "run" {
+        if let Err(message) = types::ir::verify(&checked, mode == "ir") {
+            eprintln!("{path}: {message}");
             process::exit(1);
         }
         return;

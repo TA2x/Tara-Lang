@@ -21,8 +21,13 @@ cargo run --locked -- examples/demo.tara
 ```
 
 Use `cargo run --locked -- check examples/demo.tara` to parse, resolve names
-and check types without running the file. Success is silent with exit code 0.
+and check types and control flow without running the file. Success is silent
+with exit code 0.
 Execution failures such as division by zero are outside this check.
+
+Use `cargo run --locked -- ir examples/functions_test.tara` to inspect the
+[typed intermediate representation](spec/v0.3/README.md#reading-a-dump).
+Look for two versions of `identity`, one for integers and one for strings.
 
 To build once, run `cargo build --release --locked`. The binary is
 `target/release/Tara` (`Tara.exe` on Windows). Pass one file path.
@@ -44,12 +49,13 @@ and the [showcase](examples/showcase.tara) for complete programs.
 
 ## Current behavior
 
-See the [0.1 baseline](spec/v0.1/README.md) and [0.2 changes](spec/v0.2/README.md).
+See the [0.1 baseline](spec/v0.1/README.md), [0.2 changes](spec/v0.2/README.md)
+and [0.3 static semantics](spec/v0.3/README.md).
 
 - `#` starts a line comment. Braces delimit blocks. Statement semicolons are
   optional. The two separators in a `for` header are required.
 - Use `if` / `else`, `while` and `for`. Logical operators `and` / `&&` and
-  `or` / `||` short-circuit. Conditions and evaluated logical
+  `or` / `||` short-circuit. Conditions and both logical
   operands must be Boolean. Use `n != 0` for integers and `f != 0.0` for floats.
 - `make` declares a new name. For updates write `n = n + 1`. A repeated
   declaration in the same function or script, including a nested loop

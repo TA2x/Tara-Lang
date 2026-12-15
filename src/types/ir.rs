@@ -1,6 +1,7 @@
 //! Typed, register-based control flow. Locals live in lexical slots and
 //! temporaries are single-assignment registers. Only concrete instances
 //! reached from declarations or calls in emitted code are materialized.
+mod dump;
 mod validate;
 
 use super::*;
@@ -74,8 +75,13 @@ struct Builder<'p, 'a> {
     at: BlockId,
 }
 
-pub fn verify(plan: &Checked<'_>) -> Result<(), String> {
-    compile(plan).map(|_| ())
+pub fn verify(plan: &Checked<'_>, dump: bool) -> Result<(), String> {
+    let module = compile(plan).map_err(|err| format!("E5001 internal IR error: {err}"))?;
+    if dump {
+        let mut out = std::io::BufWriter::new(std::io::stdout().lock());
+        dump::write(plan, &module, &mut out).map_err(|err| format!("could not write IR: {err}"))?;
+    }
+    Ok(())
 }
 
 fn compile<'a>(plan: &Checked<'a>) -> Result<Module<'a>, String> {

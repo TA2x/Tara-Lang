@@ -54,7 +54,50 @@
         "language": "tara",
         "path": "./snippets/tara.json"
       }
-    ]
+    ],
+    "commands": [
+      {
+        "command": "tara.check",
+        "title": "Check File",
+        "category": "Tara",
+        "enablement": "editorLangId == tara && isWorkspaceTrusted"
+      }
+    ],
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "tara.check",
+          "when": "editorLangId == tara"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Tara",
+      "properties": {
+        "tara.compilerPath": {
+          "type": "string",
+          "default": "Tara",
+          "scope": "machine-overridable",
+          "description": "Tara 0.5 executable on PATH or an absolute path. Supports ${workspaceFolder}."
+        },
+        "tara.checkOn": {
+          "type": "string",
+          "default": "change",
+          "scope": "resource",
+          "enum": [
+            "change",
+            "save",
+            "off"
+          ],
+          "enumDescriptions": [
+            "Check on open, after edits and on save.",
+            "Check on open and save.",
+            "Check only with Tara: Check File."
+          ],
+          "description": "Choose when to run the compiler on a temporary copy of the current document."
+        }
+      }
+    }
   },
   "devDependencies": {
     "vscode-oniguruma": "^2.0.1",
@@ -66,7 +109,11 @@
   ],
   "capabilities": {
     "untrustedWorkspaces": {
-      "supported": true
+      "supported": "limited",
+      "description": "Compiler checks, Run and Build require a trusted workspace.",
+      "restrictedConfigurations": [
+        "tara.compilerPath"
+      ]
     }
   }
 }

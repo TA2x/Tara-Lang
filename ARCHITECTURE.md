@@ -1,8 +1,8 @@
 # Tara language and runtime architecture
 
-**Proposal for review.** The [README](README.md) describes the running
-interpreter. Everything below the baseline describes future work. Examples
-marked proposed are design sketches. No bytecode ABI or new syntax is frozen.
+The [README](README.md) describes the current implementation. The
+versioned specifications record shipped behavior. Examples marked proposed
+are design sketches for later work.
 
 ## 1. Baseline and goals
 
@@ -19,9 +19,10 @@ retains the source for diagnostic excerpts and resolves names into indexed
 slots before evaluation. The [0.3 development revision](spec/v0.3/README.md)
 checks types and can lower concrete function instances to validated basic
 blocks. The [0.4 implementation](spec/v0.4/README.md) adds portable bytecode,
-an independent verifier and a standalone scalar TVM. The AST remains the
-reference executor. Native builds, ownership analysis and the broader
-host interface below remain future work.
+an independent verifier and a standalone scalar TVM. The
+[0.5 implementation](spec/v0.5/README.md) extends TVM with checked owners
+and frame-local views. The AST remains the scalar reference executor.
+Native builds and the broader host interface remain future work.
 
 | Goal | Design choice | How we will judge it |
 | --- | --- | --- |
@@ -190,35 +191,31 @@ also depend on layout, lifetimes, sharing and workload.
 | Shared immutable object | Opt-in reference-counted handle | Retain and release. Weak links for cycles |
 | Many short-lived objects | Optional arena with a region lifetime | Bulk release. Long-lived references cannot escape the region |
 
-Treat ordinary read-only parameters as borrowed where the signature permits.
-Make consumption and exclusive mutation visible in a public signature.
-Infer local loan lifetimes from last use. Avoid lifetime syntax on routine
-calls. Require an explicit relationship or an owned result if the origin of
-a returned view is ambiguous.
+Tara 0.5 consumes owner arguments. Explicitly borrowed parameters and
+returned views with declared lifetime relationships remain future work.
+Local loans end at the last use and conservatively cover the entire owner.
 
-**Proposed syntax sketch** for ownership review only.
-
-```text
-make data = read_bytes(path)?     # owns the buffer
-make head = data.view(0, 4)?     # borrows a range
-show(head)                       # last read ends the loan
-data.push(0)                     # may now reallocate
-consume(move data)               # transfers the buffer
-show(data)                       # compile error, moved above
+```tara
+make data = array(1, 2, 3, 4)
+make head = view(data, 0, 2)
+show(head)
+push(data, 0)
+make result = move(data)
+show(result)
 ```
 
-Moving `data.push(0)` before the final read of `head` must fail. The error
-should point to the borrow, mutation and later use. A compiler must never
-insert a deep clone just to make this program type-check.
+Moving `push(data, 0)` before the read of `head` invalidates that view.
+Reading `data` after the transfer is also a compile error. Only `clone`
+duplicates an existing collection.
 
 ### Checking and releasing memory
 
 1. Lower each function into basic blocks of reads, writes, moves, borrows,
    calls, branches and exits. A place identifies a local plus field or index
    projections. Initially treat unknown indices as overlapping.
-2. Compute definite initialization at joins by intersection. Compute live
-   loans backward from uses and propagate conflicts across loops to a fixed
-   point. Allow many readers or one writer. Reject incompatible access,
+2. Compute definite initialization at joins by intersection. The 0.5
+   verifier clears view availability on conflicting accesses and rechecks
+   loop back edges to a fixed point. Allow many readers or one writer. Reject incompatible access,
    use after move, returning a local view and partial moves the checker
    cannot yet prove safe.
 3. Insert cleanup on fallthrough, early return, error propagation and loop

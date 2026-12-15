@@ -5,7 +5,7 @@ Each milestone ends with a working program or a testable specification.
 Keep the interpreter usable throughout. Avoid assigning completion percentages
 until a milestone has measurable acceptance criteria.
 
-## Development status for 0.4
+## Development status for 0.5
 
 The [baseline grammar](spec/v0.1/README.md), [0.2 migration notes](spec/v0.2/README.md)
 and complete example output snapshots cover milestone 1. A GitHub Actions
@@ -24,28 +24,34 @@ Linux builds artifacts from each bundled example. Windows and macOS test
 the identical files using only their native runner and bytecode. Interpreter
 comparisons and malformed input checks run in both build profiles.
 
-### Reviewing milestone 4
+Milestones 3 and 4 reached master at `b787b94`. Milestone 5 adds
+[ownership and collections](spec/v0.5/README.md) to the portable backend.
 
-The 0.4 integration branch is based on `integration/tara-0.3` at `4f2c6c9`.
-Merge 0.3 first for separate reviews, or merge `integration/tara-0.4` once
-to include both milestones. These feature branches build on each other.
+### Reviewing milestone 5
+
+The branches below form a single chain from `b787b94`. Review each against
+its predecessor or merge `integration/tara-0.5` once for the complete set.
 
 | Order | Branch | Change |
 | --- | --- | --- |
-| 1 | `feature/bytecode-format` | Versioned encoder and bounded decoder |
-| 2 | `feature/bytecode-verifier` | Verification independent of compiler metadata |
-| 3 | `feature/bytecode-emitter` | Specialization mapping, constants and slot allocation |
-| 4 | `feature/tvm-runtime` | Iterative execution and standalone runner |
-| 5 | `feature/portable-ci` | Source-free portability checks |
-| 6 | `feature/bytecode-disassembly` | Verified instruction listings |
-| 7 | `feature/tvm-optimization` | Eliminate redundant copies |
-| 8 | `feature/tbc-artifact-checks` | Safe output replacement and mutation tests |
+| 1 | `feature/owned-buffers` | Owned integer arrays, UTF-8 text and verified transfers |
+| 2 | `feature/borrowed-slices` | Shared and exclusive loans, allocator checks |
+| 3 | `feature/collection-language` | Source operations, typed IR, cleanup and negative fixtures |
+| 4 | `feature/ownership-diagnostics` | Source locations for ownership errors |
+| 5 | `feature/buffer-slot-reuse` | Recycle temporaries and remove redundant transfers |
+| 6 | `feature/collection-conformance` | Portable TBC 1.1 fixture and bytecode mutation tests |
+
+On the [collections fixture](spec/v0.5/collections.tara), `82803b8` reduced
+the entry frame from 21 to 17 slots and the artifact from 664 to 632 bytes
+relative to `c0834fb`. The allocator tests measure moves, borrows, copies
+and cleanup separately. See the [test method](spec/v0.5/README.md#reproducing-the-checks).
 
 ### Next deliverable
 
-Milestone 5 starts with ownership and lifetime rules for buffers and
-views. Specify moves, borrows and cleanup on all control-flow paths before
-expanding the set of values accepted by the portable verifier.
+Start milestone 6 with offline local imports, explicit exports and a
+deterministic module graph. Compile two source files into one artifact
+and test missing imports, private names and cycles before adding package
+resolution and host capabilities.
 
 ### Identifier storage measurement
 

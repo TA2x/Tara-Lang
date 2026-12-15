@@ -7,10 +7,10 @@ make everyday code concise while giving programmers control over allocation,
 ownership and performance.
 
 **Today** Tara supports a reference interpreter and a portable register
-VM. Compile the [supported scalar subset](spec/v0.4/README.md) once and
-run the same bytecode with a standalone TVM on another host. The
-[architecture](ARCHITECTURE.md) and [roadmap](ROADMAP.md) cover the
-future native backend and ownership model.
+VM. Compile [scalar programs](spec/v0.4/README.md) and
+[owned collections](spec/v0.5/README.md) once and run the same bytecode
+with a standalone TVM on another host. The [architecture](ARCHITECTURE.md)
+and [roadmap](ROADMAP.md) cover the implementation and future native backend.
 
 ## Run Tara
 
@@ -42,9 +42,27 @@ target/release/tvm target/demo.tbc
 
 Use `.exe` on Windows. For in-memory TVM execution use
 `cargo run --locked -- run examples/demo.tara`. The original invocation
-without a subcommand uses the interpreter, including support for captured
-variables and higher-order functions. See the [TBC 1.0 specification](spec/v0.4/README.md)
-for the format, runtime budgets and portability limits.
+without a subcommand uses the interpreter for programs without collection
+operations. It supports captured variables and higher-order functions.
+Programs using collections run on TVM and inherit its
+[portability limits](spec/v0.4/README.md#supported-programs).
+
+## Ownership and collections
+
+```tara
+make values = array(10, 20, 30)
+make first = view_mut(values, 0, 2)
+set(first, 1, 22)
+push(values, 40)
+make result = move(values)
+show(result)  # [10, 22, 30, 40]
+```
+
+The exclusive borrow ends after the last use of `first`. Assignment moves
+an owner by default. Use `clone` for an independent copy. Try
+`cargo run --locked -- spec/v0.5/collections.tara` for arrays and UTF-8
+text. See [0.5 operations and costs](spec/v0.5/README.md#views-and-costs)
+for the supported types and borrowing rules.
 
 ## Example
 
@@ -106,7 +124,9 @@ The CLI tests run all bundled examples and check the function test output.
 
 Errors include a path, one-based line and Unicode scalar column, a stable
 code and a marked source excerpt. E1001 indicates a syntax error and E3001
-an execution error. Source text stays available until execution finishes.
+an interpreter execution error. E4100–E4102 cover collection operations
+and ownership. TVM traps use function, block and instruction numbers from
+the bytecode disassembly.
 
 Tara resolves names before running any statements, even in unused functions.
 Declare a name before referring to it. A function may call itself. E2001

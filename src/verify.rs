@@ -1,0 +1,352 @@
+//! The only way into the executor is through a verified, immutable module.
+use crate::format::*;
+use std::collections::VecDeque;
+
+pub struct Verified(Module);
+impl Verified {
+    pub fn module(&self) -> &Module {
+        &self.0
+    }
+}
+
+pub fn verify(module: Module) -> Result<Verified, String> {
+    let entry = module.functions.first().ok_or("missing entry")?;
+    if entry.arity != 0 || entry.result != Kind::Nil {
+        return Err("invalid entry signature".into());
+    }
+    for f in &module.functions {
+        if f.arity as usize > f.slots.len()
+            || f.slots.len() > NONE as usize
+            || f.blocks.is_empty()
+            || f.blocks[0].param != NONE
+        {
+            return Err("invalid frame layout".into());
+        }
+        if f.lists
+            .iter()
+            .flatten()
+            .any(|&r| r as usize >= f.slots.len())
+        {
+            return Err("invalid argument list slot".into());
+        }
+    }
+    let mut budget = 32_000_000;
+    for (index, f) in module.functions.iter().enumerate() {
+        check_function(&module, f, &mut budget).map_err(|e| format!("function {index}: {e}"))?;
+    }
+    Ok(Verified(module))
+}
+
+fn charge(budget: &mut usize, n: usize) -> Result<(), String> {
+    *budget = budget
+        .checked_sub(n)
+        .ok_or("verification work limit exceeded")?;
+    Ok(())
+}
+fn mark(bits: &mut [u64], r: Id) {
+    bits[r as usize / 64] |= 1u64 << (r % 64);
+}
+fn kind(f: &Function, r: Id) -> Result<Kind, String> {
+    f.slots
+        .get(r as usize)
+        .copied()
+        .ok_or_else(|| format!("invalid slot {r}"))
+}
+fn read(f: &Function, bits: &[u64], r: Id) -> Result<Kind, String> {
+    let k = kind(f, r)?;
+    if bits[r as usize / 64] & (1u64 << (r % 64)) == 0 {
+        return Err(format!("uninitialized slot {r}"));
+    }
+    Ok(k)
+}
+fn expect(actual: Kind, expected: Kind) -> Result<(), String> {
+    if actual == expected {
+        Ok(())
+    } else {
+        Err(format!("expected {expected:?}, got {actual:?}"))
+    }
+}
+
+fn instruction(
+    m: &Module,
+    f: &Function,
+    op: Op,
+    bits: &mut [u64],
+    budget: &mut usize,
+) -> Result<(), String> {
+    use Code::*;
+    use Kind::*;
+    let Op { code, a, b, c } = op;
+    let get = |r| read(f, bits, r);
+    let list = |n: Id| f.lists.get(n as usize).ok_or("invalid argument list");
+    let result = match code {
+        Show => {
+            if b != 0 || c != 0 {
+                return Err("reserved show operands".into());
+            }
+            let args = list(a)?;
+            charge(budget, args.len())?;
+            for &r in args {
+                get(r)?;
+            }
+            return Ok(());
+        }
+        Call => {
+            let callee = m
+                .functions
+                .get(b as usize)
+                .filter(|_| b != 0)
+                .ok_or("invalid call target")?;
+            let args = list(c)?;
+            if args.len() != callee.arity as usize {
+                return Err("call arity mismatch".into());
+            }
+            charge(budget, args.len())?;
+            for (&r, &k) in args.iter().zip(&callee.slots) {
+                expect(get(r)?, k)?;
+            }
+            callee.result
+        }
+        Const | Move | ToFloat | NegI | NegF | Not => {
+            if c != 0 {
+                return Err("reserved unary operand".into());
+            }
+            match code {
+                Const => m
+                    .constants
+                    .get(b as usize)
+                    .ok_or("invalid constant")?
+                    .kind(),
+                Move => get(b)?,
+                ToFloat => {
+                    expect(get(b)?, Int)?;
+                    Float
+                }
+                NegI => {
+                    expect(get(b)?, Int)?;
+                    Int
+                }
+                NegF => {
+                    expect(get(b)?, Float)?;
+                    Float
+                }
+                Not => {
+                    expect(get(b)?, Bool)?;
+                    Bool
+                }
+                _ => unreachable!(),
+            }
+        }
+        Eq | Ne => {
+            get(b)?;
+            get(c)?;
+            Bool
+        }
+        _ => {
+            let (input, output) = match code {
+                AddI | SubI | MulI | DivI | RemI => (Int, Int),
+                AddF | SubF | MulF | DivF | RemF => (Float, Float),
+                Concat => (Str, Str),
+                LtI | LeI | GtI | GeI => (Int, Bool),
+                LtF | LeF | GtF | GeF => (Float, Bool),
+                _ => return Err("unsupported binary instruction".into()),
+            };
+            expect(get(b)?, input)?;
+            expect(get(c)?, input)?;
+            output
+        }
+    };
+    expect(kind(f, a)?, result)?;
+    mark(bits, a);
+    Ok(())
+}
+
+// Entry contains only parameters. A join keeps the intersection of its
+// predecessors. Sets only shrink after first discovery. Recheck loops
+// whenever a back edge removes a definitely initialized slot.
+fn check_function(m: &Module, f: &Function, budget: &mut usize) -> Result<(), String> {
+    let n = f.blocks.len();
+    let words = f.slots.len().div_ceil(64);
+    if words * n > 2_000_000 {
+        return Err("verification state limit exceeded".into());
+    }
+    let mut inputs = vec![None; n];
+    let mut initial = vec![0; words];
+    for r in 0..f.arity {
+        mark(&mut initial, r);
+    }
+    inputs[0] = Some(initial);
+    let mut queue = VecDeque::from([0usize]);
+    let mut queued = vec![false; n];
+    let mut bits = Vec::new();
+    while let Some(index) = queue.pop_front() {
+        queued[index] = false;
+        let block = &f.blocks[index];
+        charge(budget, block.ops.len() + 3 * words + 1)?;
+        bits.clone_from(inputs[index].as_ref().unwrap());
+        if block.param != NONE {
+            kind(f, block.param)?;
+            mark(&mut bits, block.param);
+        }
+        for &op in &block.ops {
+            instruction(m, f, op, &mut bits, budget)?;
+        }
+        let edges = match block.end {
+            End::Return(r) => {
+                let ty = if r == NONE {
+                    Kind::Nil
+                } else {
+                    read(f, &bits, r)?
+                };
+                expect(ty, f.result)?;
+                continue;
+            }
+            End::Jump(e) => [Some(e), None],
+            End::Branch(r, y, n) => {
+                expect(read(f, &bits, r)?, Kind::Bool)?;
+                [Some(y), Some(n)]
+            }
+        };
+        for e in edges.into_iter().flatten() {
+            let target = e.target as usize;
+            let next = f
+                .blocks
+                .get(target)
+                .filter(|_| target != 0)
+                .ok_or("bad jump target")?;
+            match (next.param, e.value) {
+                (NONE, NONE) => {}
+                (NONE, _) | (_, NONE) => return Err("missing or unexpected edge argument".into()),
+                (dst, src) => expect(read(f, &bits, src)?, kind(f, dst)?)?,
+            }
+            let mut changed = false;
+            if let Some(old) = &mut inputs[target] {
+                for (word, &new) in old.iter_mut().zip(&bits) {
+                    changed |= *word & !new != 0;
+                    *word &= new;
+                }
+            } else {
+                inputs[target] = Some(bits.clone());
+                changed = true;
+            }
+            if changed && !queued[target] {
+                queued[target] = true;
+                queue.push_back(target);
+            }
+        }
+    }
+    if inputs.contains(&None) {
+        return Err("unreachable bytecode block".into());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn block(ops: Vec<Op>, end: End) -> Block {
+        Block {
+            param: NONE,
+            ops,
+            end,
+        }
+    }
+    fn edge(target: Id) -> Edge {
+        Edge {
+            target,
+            value: NONE,
+        }
+    }
+    fn fixture() -> Module {
+        Module {
+            constants: vec![Value::Bool(true), Value::Int(1)],
+            functions: vec![Function {
+                name: "entry".into(),
+                arity: 0,
+                result: Kind::Nil,
+                slots: vec![Kind::Bool, Kind::Int, Kind::Nil],
+                lists: vec![vec![1]],
+                blocks: vec![
+                    block(
+                        vec![Op {
+                            code: Code::Const,
+                            a: 0,
+                            b: 0,
+                            c: 0,
+                        }],
+                        End::Branch(0, edge(1), edge(2)),
+                    ),
+                    block(
+                        vec![Op {
+                            code: Code::Const,
+                            a: 1,
+                            b: 1,
+                            c: 0,
+                        }],
+                        End::Jump(edge(3)),
+                    ),
+                    block(
+                        vec![Op {
+                            code: Code::Const,
+                            a: 1,
+                            b: 1,
+                            c: 0,
+                        }],
+                        End::Jump(edge(3)),
+                    ),
+                    block(
+                        vec![Op {
+                            code: Code::Show,
+                            a: 0,
+                            b: 0,
+                            c: 0,
+                        }],
+                        End::Return(NONE),
+                    ),
+                ],
+            }],
+        }
+    }
+    fn invalid(m: Module, reason: &str) {
+        let bytes = encode(&m).unwrap();
+        let err = verify(decode(&bytes).unwrap())
+            .err()
+            .expect("accepted invalid code");
+        assert!(err.contains(reason), "{err}");
+    }
+    #[test]
+    fn checks_both_paths() {
+        verify(fixture()).unwrap();
+        let mut m = fixture();
+        m.functions[0].blocks[2].ops.clear();
+        invalid(m, "uninitialized");
+        let mut m = fixture();
+        m.functions[0].blocks[2].end = End::Jump(edge(99));
+        invalid(m, "bad jump");
+    }
+    #[test]
+    fn checks_slots_and_signatures() {
+        let mut m = fixture();
+        m.functions[0].blocks[0].ops[0].a = NONE;
+        invalid(m, "invalid slot");
+        let mut m = fixture();
+        m.functions.push(Function {
+            name: "f".into(),
+            arity: 1,
+            result: Kind::Nil,
+            slots: vec![Kind::Bool],
+            lists: vec![],
+            blocks: vec![block(vec![], End::Return(NONE))],
+        });
+        m.functions[0].blocks[3].ops[0] = Op {
+            code: Code::Call,
+            a: 2,
+            b: 1,
+            c: 0,
+        };
+        invalid(m, "expected Bool");
+        let mut m = fixture();
+        m.functions[0].blocks[3].end = End::Return(1);
+        invalid(m, "expected Nil");
+    }
+}

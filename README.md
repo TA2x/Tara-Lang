@@ -2,69 +2,77 @@
 
 # Tara Programming Language
 
-**Tara is a strict, multi-paradigm, general purpose programming language focused on explicit structure, predictable semantics, and deterministic execution.**  
-Tara programs run on the **Tara Virtual Machine (TVM)**, a portable bytecode runtime designed for clarity, control, and extensibility.
+Tara is a general-purpose language under development in Rust. The goal is to
+make everyday code concise while giving programmers control over allocation,
+ownership and performance.
 
-Tara’s design philosophy emphasizes:
+**Today** the CLI runs a single UTF-8 `.tara` file through a tree-walking
+interpreter. The [architecture proposal](ARCHITECTURE.md) describes a future
+portable Tara Virtual Machine (TVM) and an ahead-of-time native compiler.
+See the [roadmap](ROADMAP.md) for the order of work and acceptance tests.
 
-- Explicit behavior over implicit magic  
-- Deterministic execution semantics  
-- Strict type rules  
-- Structured state and action composition  
-- Diagnostic clarity as a first-class concern  
+## Run Tara
 
-Tara is currently in active development.
+Install current stable Rust and Cargo. The interpreter has no external crate
+dependencies. From the repository root, run
 
----
+```sh
+cargo run --locked -- examples/demo.tara
+```
 
-# Progress
+To build once, run `cargo build --release --locked`. The binary is
+`target/release/Tara` (`Tara.exe` on Windows). Pass one file path.
 
-The Tara project is being developed incrementally, starting from core language infrastructure and runtime systems.
+```tara
+func int square(n: int) {
+    return n * n
+}
 
-| Component | Progress |
-|----------|----------|
-| Lexer | 95% |
-| Parser | 99% will get modified later on* |
-| Abstract Syntax Tree (AST) | 100% will get modified later on* |
-| Interpreter | 0% |
-| Bytecode Format | 0% |
-| Tara Virtual Machine (TVM) | 0% |
-| Compiler | 0% |
-| Standard Library | 0% |
-| Module System | 0% |
-| Type System | 0% |
-| Error Diagnostics | 0% |
-| Optimizer | 0% |
-| JIT Compilation | 0% |
-| Tooling (CLI / Formatter / LSP) | 0% |
+make total = 0
+for (make i = 1; i <= 3; i = i + 1) {
+    total = total + square(i)
+}
+show("Total = ", total)
+```
 
----
+This prints `Total = 14`. See [function checks](examples/functions_test.tara)
+and the [showcase](examples/showcase.tara) for complete programs.
 
-# Project Status
+## Current behavior
 
-Tara uses an Iterated development plan, thus it's being actively developed and refined.  
-Core language specifications, architecture decisions, and runtime models are actively being defined.
+- `#` starts a line comment. Braces delimit blocks. Statement semicolons are
+  optional. The two separators in a `for` header are required.
+- Use `if` / `else`, `while` and `for`. Logical operators `and` / `&&` and
+  `or` / `||` short-circuit. False, zero and `nil` are falsey.
+- `make` creates a binding or updates a visible binding within the same
+  function or top-level code. A `for` initializer using `make` creates its own
+  loop binding. Assignment with `=` requires an existing binding and can
+  update a lexical parent. Prefer `=` for updates.
+- Integers use checked signed 64-bit arithmetic. Integer division truncates
+  toward zero. Mixed arithmetic promotes to 64-bit float. Equality distinguishes
+  integer and float values. Strings concatenate with `+`. `show` joins its
+  arguments without spaces and writes a newline.
+- Functions can recurse. Optional annotations use `int`, `float`, `bool` and
+  `String`. The interpreter checks parameter and return types at runtime,
+  including assignments to typed parameters. A missing return yields `nil`.
+  Only `nil` satisfies `void`, which is valid only as a return annotation.
+- Functions see their defining scope. Calling a nested function after that
+  scope exits reports an error. The interpreter limits syntax and execution
+  depth to protect the host stack. These limits count nested operations,
+  so the maximum number of recursive calls depends on the function body.
 
----
+## Development
 
-# Vision
+```sh
+cargo test --locked
+cargo test --release --locked
+cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
+```
 
-Tara aims to explore alternative design choices in:
+Install missing development tools with `rustup component add rustfmt clippy`.
+The CLI tests run all bundled examples and check the function test output.
 
-- Language strictness and predictability  
-- Execution semantics  
-- Runtime architecture  
-- Resource and memory management strategies  
-- Structured program composition  
+## License
 
----
-
-# Contributing
-
-Contribution guidelines and development documentation will be added as the project infrastructure stabilizes.
-
----
-
-# License
-
-GNU General Public License v3.0
+[GNU General Public License version 3](LICENSE.txt)

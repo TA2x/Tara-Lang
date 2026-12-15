@@ -17,3 +17,35 @@ jobs:
       - run: cargo +stable clippy --locked --all-targets -- -D warnings
       - run: cargo +stable test --locked
       - run: cargo +stable test --locked --release
+      - run: cargo +stable build --locked --release --bin Tara
+      - run: python ci/portable.py build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-tbc
+          path: portable/
+          if-no-files-found: error
+          retention-days: 1
+
+  portable:
+    needs: rust
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            src
+            ci
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-tbc
+          path: portable
+      - run: cargo +stable build --locked --release --bin tvm
+      - run: python ci/portable.py test

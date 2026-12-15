@@ -1,3 +1,4 @@
+use crate::diagnostic::Span;
 use std::fmt;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -126,12 +127,5 @@ impl fmt::Display for TokenKind {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Token {
     pub kind: TokenKind,
-    pub line: usize,
-    pub col: usize,
-}
-
-impl Token {
-    pub fn new(kind: TokenKind, line: usize, col: usize) -> Self {
-        Self { kind, line, col }
-    }
+    pub span: Span,
 }

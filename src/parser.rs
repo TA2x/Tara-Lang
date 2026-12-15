@@ -1,33 +1,7 @@
-use crate::ast::{BinOp, Expr, Parameter, Program, Stmt, TypeAnnotation, UnOp};
+use crate::ast::{BinOp, Expr, ExprKind, Parameter, Program, Stmt, StmtKind, TypeAnnotation, UnOp};
+use crate::diagnostic::Diagnostic;
 use crate::lexer::Lexer;
 use crate::token::{Token, TokenKind};
-
-#[derive(Debug)]
-pub struct ParseError {
-    pub message: String,
-    pub line: usize,
-    pub col: usize,
-}
-
-impl ParseError {
-    fn new(message: impl Into<String>, line: usize, col: usize) -> Self {
-        Self {
-            message: message.into(),
-            line,
-            col,
-        }
-    }
-}
-
-impl std::fmt::Display for ParseError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "[ParseError line {}, col {}] {}",
-            self.line, self.col, self.message
-        )
-    }
-}
 
 pub struct Parser<'src> {
     lexer: Lexer<'src>,
@@ -46,7 +20,7 @@ impl<'src> Parser<'src> {
         }
     }
 
-    pub fn parse_program(&mut self) -> Result<Program, ParseError> {
+    pub fn parse_program(&mut self) -> Result<Program, Diagnostic> {
         let mut program = Program::new();
         while !self.at_end() {
             if self.check(&TokenKind::Semicolon) {
@@ -58,7 +32,8 @@ impl<'src> Parser<'src> {
         Ok(program)
     }
 
-    fn parse_stmt(&mut self) -> Result<Stmt, ParseError> {
+    fn parse_stmt(&mut self) -> Result<Stmt, Diagnostic> {
+        let span = self.current.span;
         let stmt = match self.peek_kind() {
             TokenKind::Make => self.parse_make()?,
             TokenKind::Show => self.parse_show()?,
@@ -74,26 +49,26 @@ impl<'src> Parser<'src> {
             self.advance();
         }
 
-        Ok(stmt)
+        Ok(Stmt::new(span, stmt))
     }
 
-    fn parse_make(&mut self) -> Result<Stmt, ParseError> {
+    fn parse_make(&mut self) -> Result<StmtKind, Diagnostic> {
         self.expect(TokenKind::Make)?;
         let name = self.expect_ident()?;
         self.expect(TokenKind::Equal)?;
         let init = self.parse_expr()?;
-        Ok(Stmt::Make { name, init })
+        Ok(StmtKind::Make { name, init })
     }
 
-    fn parse_show(&mut self) -> Result<Stmt, ParseError> {
+    fn parse_show(&mut self) -> Result<StmtKind, Diagnostic> {
         self.expect(TokenKind::Show)?;
         self.expect(TokenKind::LeftParen)?;
         let args = self.parse_expr_list(TokenKind::RightParen)?;
         self.expect(TokenKind::RightParen)?;
-        Ok(Stmt::Show { args })
+        Ok(StmtKind::Show { args })
     }
 
-    fn parse_return(&mut self) -> Result<Stmt, ParseError> {
+    fn parse_return(&mut self) -> Result<StmtKind, Diagnostic> {
         if !self.in_function {
             return Err(self.error("return outside a function"));
         }
@@ -106,10 +81,10 @@ impl<'src> Parser<'src> {
         } else {
             Some(self.parse_expr()?)
         };
-        Ok(Stmt::Return { value })
+        Ok(StmtKind::Return { value })
     }
 
-    fn parse_if(&mut self) -> Result<Stmt, ParseError> {
+    fn parse_if(&mut self) -> Result<StmtKind, Diagnostic> {
         self.expect(TokenKind::If)?;
         self.expect(TokenKind::LeftParen)?;
         let condition = self.parse_expr()?;
@@ -121,28 +96,29 @@ impl<'src> Parser<'src> {
         } else {
             None
         };
-        Ok(Stmt::If {
+        Ok(StmtKind::If {
             condition,
             then_body,
             else_body,
         })
     }
 
-    fn parse_while(&mut self) -> Result<Stmt, ParseError> {
+    fn parse_while(&mut self) -> Result<StmtKind, Diagnostic> {
         self.expect(TokenKind::While)?;
         self.expect(TokenKind::LeftParen)?;
         let condition = self.parse_expr()?;
         self.expect(TokenKind::RightParen)?;
         let body = self.parse_block()?;
-        Ok(Stmt::While { condition, body })
+        Ok(StmtKind::While { condition, body })
     }
 
-    fn parse_for(&mut self) -> Result<Stmt, ParseError> {
+    fn parse_for(&mut self) -> Result<StmtKind, Diagnostic> {
         self.expect(TokenKind::For)?;
         self.expect(TokenKind::LeftParen)?;
 
         let init = if self.check(&TokenKind::Make) {
-            let decl = self.parse_make()?;
+            let span = self.current.span;
+            let decl = Stmt::new(span, self.parse_make()?);
             self.expect(TokenKind::Semicolon)?;
             Some(Box::new(decl))
         } else if self.check(&TokenKind::Semicolon) {
@@ -151,7 +127,7 @@ impl<'src> Parser<'src> {
         } else {
             let expr = self.parse_expr()?;
             self.expect(TokenKind::Semicolon)?;
-            Some(Box::new(Stmt::Expression(expr)))
+            Some(Box::new(Stmt::new(expr.span, StmtKind::Expression(expr))))
         };
 
         let condition = if self.check(&TokenKind::Semicolon) {
@@ -169,7 +145,7 @@ impl<'src> Parser<'src> {
         self.expect(TokenKind::RightParen)?;
 
         let body = self.parse_block()?;
-        Ok(Stmt::For {
+        Ok(StmtKind::For {
             init,
             condition,
             update,
@@ -177,7 +153,7 @@ impl<'src> Parser<'src> {
         })
     }
 
-    fn parse_func_def(&mut self) -> Result<Stmt, ParseError> {
+    fn parse_func_def(&mut self) -> Result<StmtKind, Diagnostic> {
         self.expect(TokenKind::Func)?;
 
         let return_type = if self.peek_is_type() {
@@ -210,7 +186,7 @@ impl<'src> Parser<'src> {
         self.in_function = true;
         let body = self.parse_block()?;
         self.in_function = outer;
-        Ok(Stmt::FuncDef {
+        Ok(StmtKind::FuncDef {
             name,
             return_type,
             params,
@@ -218,7 +194,7 @@ impl<'src> Parser<'src> {
         })
     }
 
-    fn parse_parameter(&mut self) -> Result<Parameter, ParseError> {
+    fn parse_parameter(&mut self) -> Result<Parameter, Diagnostic> {
         let name = self.expect_ident()?;
         let annotation = if self.check(&TokenKind::Colon) {
             self.advance();
@@ -232,7 +208,7 @@ impl<'src> Parser<'src> {
         Ok(Parameter { name, annotation })
     }
 
-    fn parse_type_annotation(&mut self) -> Result<TypeAnnotation, ParseError> {
+    fn parse_type_annotation(&mut self) -> Result<TypeAnnotation, Diagnostic> {
         let annotation = match self.peek_kind() {
             TokenKind::TypeInt => TypeAnnotation::Int,
             TokenKind::TypeFloat => TypeAnnotation::Float,
@@ -241,10 +217,10 @@ impl<'src> Parser<'src> {
             TokenKind::TypeVoid => TypeAnnotation::Void,
             _ => {
                 let tok = &self.current;
-                return Err(ParseError::new(
+                return Err(Diagnostic::new(
+                    "E1001",
+                    tok.span,
                     format!("expected a type but found '{}'", tok.kind),
-                    tok.line,
-                    tok.col,
                 ));
             }
         };
@@ -252,15 +228,15 @@ impl<'src> Parser<'src> {
         Ok(annotation)
     }
 
-    fn parse_expr_stmt(&mut self) -> Result<Stmt, ParseError> {
-        Ok(Stmt::Expression(self.parse_expr()?))
+    fn parse_expr_stmt(&mut self) -> Result<StmtKind, Diagnostic> {
+        Ok(StmtKind::Expression(self.parse_expr()?))
     }
 
     // Recursive descent uses the host stack. Fail before exhausting it.
     fn nested<T>(
         &mut self,
-        parse: fn(&mut Self) -> Result<T, ParseError>,
-    ) -> Result<T, ParseError> {
+        parse: fn(&mut Self) -> Result<T, Diagnostic>,
+    ) -> Result<T, Diagnostic> {
         if self.depth >= 96 {
             return Err(self.error("syntax nesting limit exceeded"));
         }
@@ -270,11 +246,11 @@ impl<'src> Parser<'src> {
         result
     }
 
-    fn parse_block(&mut self) -> Result<Vec<Stmt>, ParseError> {
+    fn parse_block(&mut self) -> Result<Vec<Stmt>, Diagnostic> {
         self.nested(Self::parse_block_inner)
     }
 
-    fn parse_block_inner(&mut self) -> Result<Vec<Stmt>, ParseError> {
+    fn parse_block_inner(&mut self) -> Result<Vec<Stmt>, Diagnostic> {
         self.expect(TokenKind::LeftBrace)?;
         let mut stmts = Vec::new();
         while !self.check(&TokenKind::RightBrace) && !self.at_end() {
@@ -288,33 +264,33 @@ impl<'src> Parser<'src> {
         Ok(stmts)
     }
 
-    fn parse_expr(&mut self) -> Result<Expr, ParseError> {
+    fn parse_expr(&mut self) -> Result<Expr, Diagnostic> {
         self.parse_assignment()
     }
 
-    fn parse_assignment(&mut self) -> Result<Expr, ParseError> {
+    fn parse_assignment(&mut self) -> Result<Expr, Diagnostic> {
         self.nested(Self::parse_assignment_inner)
     }
 
-    fn parse_assignment_inner(&mut self) -> Result<Expr, ParseError> {
+    fn parse_assignment_inner(&mut self) -> Result<Expr, Diagnostic> {
         let lhs = self.parse_binary(1)?;
 
         if self.check(&TokenKind::Equal) {
             self.advance();
             let rhs = self.parse_assignment()?;
-            match lhs {
-                Expr::Identifier(name) => Ok(Expr::Assignment {
-                    name,
-                    value: Box::new(rhs),
-                }),
-                _ => {
-                    let tok = &self.current;
-                    Err(ParseError::new(
-                        "invalid assignment target",
-                        tok.line,
-                        tok.col,
-                    ))
-                }
+            match lhs.kind {
+                ExprKind::Identifier(name) => Ok(Expr::new(
+                    lhs.span,
+                    ExprKind::Assignment {
+                        name,
+                        value: Box::new(rhs),
+                    },
+                )),
+                _ => Err(Diagnostic::new(
+                    "E1001",
+                    lhs.span,
+                    "invalid assignment target",
+                )),
             }
         } else {
             Ok(lhs)
@@ -323,7 +299,7 @@ impl<'src> Parser<'src> {
 
     // Higher precedence binds more tightly. Parsing the right operand
     // one level higher keeps operators of equal precedence left associative.
-    fn parse_binary(&mut self, minimum: u8) -> Result<Expr, ParseError> {
+    fn parse_binary(&mut self, minimum: u8) -> Result<Expr, Diagnostic> {
         let mut left = self.parse_unary()?;
         let mut chain = 0;
         loop {
@@ -351,22 +327,25 @@ impl<'src> Parser<'src> {
             if chain > 128 {
                 return Err(self.error("binary expression too long"));
             }
-            self.advance();
+            let span = self.advance().span;
             let right = self.parse_binary(precedence + 1)?;
-            left = Expr::BinaryOp {
-                left: Box::new(left),
-                op,
-                right: Box::new(right),
-            };
+            left = Expr::new(
+                span,
+                ExprKind::BinaryOp {
+                    left: Box::new(left),
+                    op,
+                    right: Box::new(right),
+                },
+            );
         }
         Ok(left)
     }
 
-    fn parse_unary(&mut self) -> Result<Expr, ParseError> {
+    fn parse_unary(&mut self) -> Result<Expr, Diagnostic> {
         self.nested(Self::parse_unary_inner)
     }
 
-    fn parse_unary_inner(&mut self) -> Result<Expr, ParseError> {
+    fn parse_unary_inner(&mut self) -> Result<Expr, Diagnostic> {
         let op = match self.peek_kind() {
             TokenKind::Minus => Some(UnOp::Neg),
             TokenKind::Not => Some(UnOp::Not),
@@ -374,49 +353,53 @@ impl<'src> Parser<'src> {
         };
 
         if let Some(op) = op {
-            self.advance();
+            let span = self.advance().span;
             // The magnitude of i64::MIN is one larger than i64::MAX.
             if op == UnOp::Neg && self.peek_kind() == &TokenKind::Integer(i64::MIN.unsigned_abs()) {
                 self.advance();
-                return Ok(Expr::Integer(i64::MIN));
+                return Ok(Expr::new(span, ExprKind::Integer(i64::MIN)));
             }
             let operand = self.parse_unary()?;
-            Ok(Expr::UnaryOp {
-                op,
-                operand: Box::new(operand),
-            })
+            Ok(Expr::new(
+                span,
+                ExprKind::UnaryOp {
+                    op,
+                    operand: Box::new(operand),
+                },
+            ))
         } else {
-            self.parse_primary()
+            let span = self.current.span;
+            Ok(Expr::new(span, self.parse_primary()?))
         }
     }
 
-    fn parse_primary(&mut self) -> Result<Expr, ParseError> {
+    fn parse_primary(&mut self) -> Result<ExprKind, Diagnostic> {
         match self.peek_kind() {
             TokenKind::Invalid(message) => Err(self.error(*message)),
             TokenKind::Integer(n) => {
                 let value =
                     i64::try_from(*n).map_err(|_| self.error("integer literal out of range"))?;
                 self.advance();
-                Ok(Expr::Integer(value))
+                Ok(ExprKind::Integer(value))
             }
             TokenKind::Float(n) => {
                 let value = *n;
                 self.advance();
-                Ok(Expr::Float(value))
+                Ok(ExprKind::Float(value))
             }
             TokenKind::Boolean(b) => {
                 let value = *b;
                 self.advance();
-                Ok(Expr::Boolean(value))
+                Ok(ExprKind::Boolean(value))
             }
             TokenKind::Nil => {
                 self.advance();
-                Ok(Expr::Nil)
+                Ok(ExprKind::Nil)
             }
             TokenKind::StringLit(_) => {
                 let tok = self.advance();
                 match tok.kind {
-                    TokenKind::StringLit(s) => Ok(Expr::StringLit(s)),
+                    TokenKind::StringLit(s) => Ok(ExprKind::StringLit(s)),
                     _ => unreachable!(),
                 }
             }
@@ -430,40 +413,40 @@ impl<'src> Parser<'src> {
                     self.advance();
                     let args = self.parse_expr_list(TokenKind::RightParen)?;
                     self.expect(TokenKind::RightParen)?;
-                    Ok(Expr::Call { callee: name, args })
+                    Ok(ExprKind::Call { callee: name, args })
                 } else {
-                    Ok(Expr::Identifier(name))
+                    Ok(ExprKind::Identifier(name))
                 }
             }
             TokenKind::LeftParen => {
                 self.advance();
                 let inner = self.parse_expr()?;
                 self.expect(TokenKind::RightParen)?;
-                Ok(Expr::Grouped(Box::new(inner)))
+                Ok(ExprKind::Grouped(Box::new(inner)))
             }
             TokenKind::Unknown(ch) => {
                 let tok = &self.current;
-                Err(ParseError::new(
+                Err(Diagnostic::new(
+                    "E1001",
+                    tok.span,
                     format!("unknown character '{}'", ch),
-                    tok.line,
-                    tok.col,
                 ))
             }
             _ => {
                 let tok = &self.current;
-                Err(ParseError::new(
+                Err(Diagnostic::new(
+                    "E1001",
+                    tok.span,
                     format!(
                         "unexpected '{}' — expected a literal, identifier, or '('",
                         tok.kind
                     ),
-                    tok.line,
-                    tok.col,
                 ))
             }
         }
     }
 
-    fn parse_expr_list(&mut self, terminator: TokenKind) -> Result<Vec<Expr>, ParseError> {
+    fn parse_expr_list(&mut self, terminator: TokenKind) -> Result<Vec<Expr>, Diagnostic> {
         let mut exprs = Vec::new();
         if !self.check(&terminator) {
             exprs.push(self.parse_expr()?);
@@ -475,9 +458,9 @@ impl<'src> Parser<'src> {
         Ok(exprs)
     }
 
-    fn error(&self, message: impl Into<String>) -> ParseError {
+    fn error(&self, message: impl Into<String>) -> Diagnostic {
         let tok = &self.current;
-        ParseError::new(message, tok.line, tok.col)
+        Diagnostic::new("E1001", tok.span, message)
     }
 
     fn peek_kind(&self) -> &TokenKind {
@@ -503,20 +486,20 @@ impl<'src> Parser<'src> {
         std::mem::replace(&mut self.current, self.lexer.next_token())
     }
 
-    fn expect(&mut self, expected: TokenKind) -> Result<Token, ParseError> {
+    fn expect(&mut self, expected: TokenKind) -> Result<Token, Diagnostic> {
         if self.check(&expected) {
             Ok(self.advance())
         } else {
             let tok = &self.current;
-            Err(ParseError::new(
+            Err(Diagnostic::new(
+                "E1001",
+                tok.span,
                 format!("expected '{}' but found '{}'", expected.display(), tok.kind),
-                tok.line,
-                tok.col,
             ))
         }
     }
 
-    fn expect_ident(&mut self) -> Result<String, ParseError> {
+    fn expect_ident(&mut self) -> Result<String, Diagnostic> {
         if matches!(self.peek_kind(), TokenKind::Identifier(_)) {
             let tok = self.advance();
             match tok.kind {
@@ -525,10 +508,10 @@ impl<'src> Parser<'src> {
             }
         } else {
             let tok = &self.current;
-            Err(ParseError::new(
+            Err(Diagnostic::new(
+                "E1001",
+                tok.span,
                 format!("expected identifier but found '{}'", tok.kind),
-                tok.line,
-                tok.col,
             ))
         }
     }

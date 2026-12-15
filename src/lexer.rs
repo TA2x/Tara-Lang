@@ -1,28 +1,21 @@
+use crate::diagnostic::Span;
 use crate::token::{Token, TokenKind};
 
 pub struct Lexer<'src> {
     source: &'src str,
     cursor: usize,
-    line: usize,
-    col: usize,
 }
 
 impl<'src> Lexer<'src> {
     pub fn new(source: &'src str) -> Self {
-        Self {
-            source,
-            cursor: 0,
-            line: 1,
-            col: 1,
-        }
+        Self { source, cursor: 0 }
     }
 
     pub fn next_token(&mut self) -> Token {
         loop {
             self.skip_whitespace();
 
-            let tok_line = self.line;
-            let tok_col = self.col;
+            let start = self.cursor as u32;
 
             let kind = match self.peek() {
                 None => TokenKind::Eof,
@@ -143,7 +136,13 @@ impl<'src> Lexer<'src> {
                 }
             };
 
-            return Token::new(kind, tok_line, tok_col);
+            return Token {
+                kind,
+                span: Span {
+                    start,
+                    end: self.cursor as u32,
+                },
+            };
         }
     }
 
@@ -273,12 +272,6 @@ impl<'src> Lexer<'src> {
     fn advance(&mut self) -> Option<char> {
         let ch = self.source[self.cursor..].chars().next()?;
         self.cursor += ch.len_utf8();
-        if ch == '\n' {
-            self.line += 1;
-            self.col = 1;
-        } else {
-            self.col += 1;
-        }
         Some(ch)
     }
 

@@ -1,4 +1,5 @@
-use crate::ast::{BinOp, Expr, Parameter, Program, Stmt, TypeAnnotation, UnOp};
+use crate::ast::{BinOp, Expr, ExprKind, Parameter, Program, Stmt, StmtKind, TypeAnnotation, UnOp};
+use crate::diagnostic::{Diagnostic, Span};
 use std::{collections::HashMap, io::Write, rc::Rc};
 
 // A call consumes at least a statement and an expression frame. Leave
@@ -96,6 +97,7 @@ pub struct Interpreter<'a> {
     scopes: Vec<Scope<'a>>,
     generation: u64,
     depth: usize,
+    failure: Option<Span>,
 }
 
 impl<'a> Interpreter<'a> {
@@ -104,6 +106,7 @@ impl<'a> Interpreter<'a> {
             scopes: vec![Scope::default()],
             generation: 0,
             depth: 0,
+            failure: None,
         }
     }
 
@@ -168,29 +171,42 @@ impl<'a> Interpreter<'a> {
         Ok(())
     }
 
-    pub fn run(&mut self, program: &'a Program) -> Result<(), String> {
-        self.exec_statements(&program.stmts).map(|_| ())
+    pub fn run(&mut self, program: &'a Program) -> Result<(), Diagnostic> {
+        self.failure = None;
+        self.exec_statements(&program.stmts)
+            .map(|_| ())
+            .map_err(|message| {
+                Diagnostic::new(
+                    "E3001",
+                    self.failure.expect("error originates at an AST node"),
+                    message,
+                )
+            })
     }
 
     fn exec(&mut self, stmt: &'a Stmt) -> Result<Signal<'a>, String> {
         if self.depth >= MAX_DEPTH {
+            self.failure = Some(stmt.span);
             return Err("execution nesting limit exceeded".into());
         }
         self.depth += 1;
         let result = self.exec_inner(stmt);
         self.depth -= 1;
+        if result.is_err() {
+            self.failure.get_or_insert(stmt.span);
+        }
         result
     }
 
     fn exec_inner(&mut self, stmt: &'a Stmt) -> Result<Signal<'a>, String> {
-        match stmt {
-            Stmt::Make { name, init } => {
+        match &stmt.kind {
+            StmtKind::Make { name, init } => {
                 let val = self.eval(init)?;
                 self.store(name, val, true)?;
                 Ok(Signal::Continue)
             }
 
-            Stmt::Show { args } => {
+            StmtKind::Show { args } => {
                 let mut line = String::new();
                 for arg in args {
                     use std::fmt::Write as _;
@@ -201,7 +217,7 @@ impl<'a> Interpreter<'a> {
                 Ok(Signal::Continue)
             }
 
-            Stmt::Return { value } => {
+            StmtKind::Return { value } => {
                 let val = match value {
                     Some(expr) => self.eval(expr)?,
                     None => Value::Nil,
@@ -209,7 +225,7 @@ impl<'a> Interpreter<'a> {
                 Ok(Signal::Return(val))
             }
 
-            Stmt::If {
+            StmtKind::If {
                 condition,
                 then_body,
                 else_body,
@@ -223,7 +239,7 @@ impl<'a> Interpreter<'a> {
                 }
             }
 
-            Stmt::While { condition, body } => {
+            StmtKind::While { condition, body } => {
                 while self.eval(condition)?.is_truthy() {
                     match self.exec_block(body)? {
                         Signal::Return(v) => return Ok(Signal::Return(v)),
@@ -233,14 +249,17 @@ impl<'a> Interpreter<'a> {
                 Ok(Signal::Continue)
             }
 
-            Stmt::For {
+            StmtKind::For {
                 init,
                 condition,
                 update,
                 body,
             } => self.scoped(self.current(), false, |this| {
                 match init.as_deref() {
-                    Some(Stmt::Make { name, init }) => {
+                    Some(Stmt {
+                        kind: StmtKind::Make { name, init },
+                        ..
+                    }) => {
                         let value = this.eval(init)?;
                         let index = this.current();
                         this.scopes[index].bindings.insert(name, (value, None));
@@ -266,7 +285,7 @@ impl<'a> Interpreter<'a> {
                 Ok(Signal::Continue)
             }),
 
-            Stmt::FuncDef {
+            StmtKind::FuncDef {
                 name,
                 params,
                 body,
@@ -286,7 +305,7 @@ impl<'a> Interpreter<'a> {
                 Ok(Signal::Continue)
             }
 
-            Stmt::Expression(expr) => {
+            StmtKind::Expression(expr) => {
                 self.eval(expr)?;
                 Ok(Signal::Continue)
             }
@@ -308,33 +327,37 @@ impl<'a> Interpreter<'a> {
 
     fn eval(&mut self, expr: &'a Expr) -> Result<Value<'a>, String> {
         if self.depth >= MAX_DEPTH {
+            self.failure = Some(expr.span);
             return Err("execution nesting limit exceeded".into());
         }
         self.depth += 1;
         let result = self.eval_inner(expr);
         self.depth -= 1;
+        if result.is_err() {
+            self.failure.get_or_insert(expr.span);
+        }
         result
     }
 
     fn eval_inner(&mut self, expr: &'a Expr) -> Result<Value<'a>, String> {
-        match expr {
-            Expr::Integer(n) => Ok(Value::Integer(*n)),
-            Expr::Float(f) => Ok(Value::Float(*f)),
-            Expr::StringLit(s) => Ok(Value::Str(Rc::from(s.as_str()))),
-            Expr::Boolean(b) => Ok(Value::Bool(*b)),
-            Expr::Nil => Ok(Value::Nil),
+        match &expr.kind {
+            ExprKind::Integer(n) => Ok(Value::Integer(*n)),
+            ExprKind::Float(f) => Ok(Value::Float(*f)),
+            ExprKind::StringLit(s) => Ok(Value::Str(Rc::from(s.as_str()))),
+            ExprKind::Boolean(b) => Ok(Value::Bool(*b)),
+            ExprKind::Nil => Ok(Value::Nil),
 
-            Expr::Identifier(name) => self
+            ExprKind::Identifier(name) => self
                 .get(name)
                 .ok_or_else(|| format!("undefined variable '{}'", name)),
 
-            Expr::Assignment { name, value } => {
+            ExprKind::Assignment { name, value } => {
                 let val = self.eval(value)?;
                 self.store(name, val.clone(), false)?;
                 Ok(val)
             }
 
-            Expr::BinaryOp { left, op, right } => {
+            ExprKind::BinaryOp { left, op, right } => {
                 let lhs = self.eval(left)?;
                 match op {
                     BinOp::LogicalAnd => {
@@ -360,7 +383,7 @@ impl<'a> Interpreter<'a> {
                 }
             }
 
-            Expr::UnaryOp { op, operand } => {
+            ExprKind::UnaryOp { op, operand } => {
                 let val = self.eval(operand)?;
                 match op {
                     UnOp::Neg => match val {
@@ -372,9 +395,9 @@ impl<'a> Interpreter<'a> {
                 }
             }
 
-            Expr::Grouped(inner) => self.eval(inner),
+            ExprKind::Grouped(inner) => self.eval(inner),
 
-            Expr::Call { callee, args } => self.call_function(callee, args),
+            ExprKind::Call { callee, args } => self.call_function(callee, args),
         }
     }
 

@@ -78,3 +78,9 @@ The CLI tests run all bundled examples and check the function test output.
 ## License
 
 [GNU General Public License version 3](LICENSE.txt)
+
+## Diagnostics
+
+Errors include a path, one-based line and Unicode scalar column, a stable
+code and a marked source excerpt. E1001 indicates a syntax error and E3001
+an execution error. Source text stays available until execution finishes.

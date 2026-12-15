@@ -1,4 +1,5 @@
 mod ast;
+mod diagnostic;
 mod interpreter;
 mod lexer;
 mod parser;
@@ -32,17 +33,20 @@ fn main() {
         }
     };
 
+    if source.len() > u32::MAX as usize {
+        eprintln!("Source exceeds the 4 GiB span limit");
+        process::exit(1);
+    }
     let program = match Parser::new(Lexer::new(&source)).parse_program() {
         Ok(p) => p,
         Err(err) => {
-            eprintln!("{}", err);
+            eprintln!("{}", err.render(path, &source));
             process::exit(1);
         }
     };
 
-    drop(source);
     if let Err(err) = Interpreter::new().run(&program) {
-        eprintln!("[RuntimeError] {}", err);
+        eprintln!("{}", err.render(path, &source));
         process::exit(1);
     }
 }

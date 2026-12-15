@@ -1,3 +1,22 @@
+use crate::diagnostic::Span;
+
+// Focus on the token introducing the operation, so a nested error
+// highlights the exact operator or name even across multiple lines.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Node<T> {
+    pub span: Span,
+    pub kind: T,
+}
+
+impl<T> Node<T> {
+    pub fn new(span: Span, kind: T) -> Self {
+        Self { span, kind }
+    }
+}
+
+pub type Expr = Node<ExprKind>;
+pub type Stmt = Node<StmtKind>;
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum TypeAnnotation {
     Int,
@@ -8,7 +27,7 @@ pub enum TypeAnnotation {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub enum Expr {
+pub enum ExprKind {
     Integer(i64),
     Float(f64),
     StringLit(String),
@@ -70,7 +89,7 @@ pub struct Parameter {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub enum Stmt {
+pub enum StmtKind {
     Make {
         name: String,
         init: Expr,

@@ -177,3 +177,16 @@ fn v0_1_expression_boundaries() {
         assert!(String::from_utf8(out.stderr).unwrap().contains(diagnostic));
     }
 }
+
+#[test]
+fn diagnostics_locate_nested_failures_and_eof() {
+    let out = run("func f(){\r\n  show(\"π\", 3 / 0)\r\n}\r\nf()");
+    let error = String::from_utf8(out.stderr).unwrap();
+    assert!(error.contains(".tara:2:15: E3001"), "{error}");
+    assert!(
+        error.ends_with("  show(\"π\", 3 / 0)\n              ^\n"),
+        "{error}"
+    );
+    rejects("show(\n", ".tara:2:1: E1001");
+    rejects("1 = 3", ".tara:1:1: E1001");
+}

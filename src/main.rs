@@ -10,7 +10,26 @@ mod types;
 use interpreter::Interpreter;
 use lexer::Lexer;
 use parser::Parser;
-use std::{env, fs, path::Path, process};
+use std::{
+    env, fs,
+    io::{self, Write},
+    path::Path,
+    process,
+};
+
+// Publish only complete artifacts. Never follow an output symlink or
+// truncate a previous build before a successful write.
+fn save(destination: &Path, bytes: &[u8]) -> io::Result<()> {
+    let temp = destination.with_extension(format!("tbc.{}.tmp", process::id()));
+    let mut file = fs::File::create_new(&temp)?;
+    let written = file.write_all(bytes);
+    drop(file);
+    let result = written.and_then(|()| fs::rename(&temp, destination));
+    if result.is_err() {
+        let _ = fs::remove_file(temp);
+    }
+    result
+}
 
 fn main() {
     let args: Vec<String> = env::args().collect();
@@ -97,8 +116,7 @@ fn main() {
         let result = types::ir::bytecode(&checked)
             .and_then(|verified| tara::format::encode(verified.module()))
             .and_then(|bytes| {
-                fs::write(&destination, bytes)
-                    .map_err(|e| format!("{}: {e}", destination.display()))
+                save(&destination, &bytes).map_err(|e| format!("{}: {e}", destination.display()))
             });
         if let Err(message) = result {
             eprintln!("{path}: build failed: {message}");

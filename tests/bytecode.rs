@@ -240,3 +240,56 @@ fn copies_survive_mutations_and_control_flow_joins() {
         success(&Case::new(source).compare());
     }
 }
+
+#[test]
+fn rebuilding_preserves_last_good_file_and_never_truncates_linked_input() {
+    let case = Case::new("show(1)");
+    let path = case.build();
+    let good = fs::read(&path).unwrap();
+    let input = case.0.join("input.tara");
+    fs::write(&input, "show(unknown)").unwrap();
+    failure(&case.invoke(TARA, &["build", "input.tara"]), "E2001");
+    assert_eq!(fs::read(path).unwrap(), good);
+    fs::write(&input, "show(2)").unwrap();
+    fs::hard_link(&input, case.0.join("linked.tbc")).unwrap();
+    success(&case.invoke(TARA, &["build", "input.tara", "-o", "linked.tbc"]));
+    assert_eq!(fs::read_to_string(input).unwrap(), "show(2)");
+    assert_eq!(case.invoke(TVM, &["linked.tbc"]).stdout, b"2\n");
+    case.build();
+    assert_eq!(case.invoke(TVM, &["input.tbc"]).stdout, b"2\n");
+}
+
+#[test]
+fn single_bit_changes_are_rejected_or_safely_executable_with_limits() {
+    let case = Case::new(
+        "func int f(x:int){return x*2} for(make i=0;i<3;i=i+1){if(i==0 || i>1){show(f(i))}}",
+    );
+    let mut bytes = fs::read(case.build()).unwrap();
+    let limits = Limits {
+        frames: 10,
+        slots: 1024,
+        fuel: 500,
+        output_bytes: 1024,
+        string_bytes: 1024,
+    };
+    let mut rejected = 0;
+    let mut accepted = 0;
+    for i in 0..bytes.len() {
+        for bit in 0..8 {
+            bytes[i] ^= 1 << bit;
+            match format::decode(&bytes).and_then(verify) {
+                Ok(m) => {
+                    // A changed literal can still form a valid program. Execution
+                    // may trap but must stay within limits and never panic.
+                    let mut out = Vec::new();
+                    let _ = execute(&m, limits, &mut out);
+                    assert!(out.len() <= limits.output_bytes);
+                    accepted += 1;
+                }
+                Err(_) => rejected += 1,
+            }
+            bytes[i] ^= 1 << bit;
+        }
+    }
+    assert!(rejected > 0 && accepted > 0);
+}

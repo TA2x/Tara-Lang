@@ -5,7 +5,7 @@ Each milestone ends with a working program or a testable specification.
 Keep the interpreter usable throughout. Avoid assigning completion percentages
 until a milestone has measurable acceptance criteria.
 
-## Development status for 0.3
+## Development status for 0.4
 
 The [baseline grammar](spec/v0.1/README.md), [0.2 migration notes](spec/v0.2/README.md)
 and complete example output snapshots cover milestone 1. A GitHub Actions
@@ -19,24 +19,33 @@ The normal execution path checks types and runs the interpreter. The
 `check` and `ir` commands also build and validate typed control flow.
 Use the interpreter as the execution reference for the portable backend.
 
-### Reviewing milestone 3
+Milestone 4 implements the [TBC 1.0 format and TVM](spec/v0.4/README.md).
+Linux builds artifacts from each bundled example. Windows and macOS test
+the identical files using only their native runner and bytecode. Interpreter
+comparisons and malformed input checks run in both build profiles.
 
-The following branches build on each other. Compare each with its base,
-or review and merge `integration/tara-0.3` once for the full batch.
+### Reviewing milestone 4
 
-| Branch | Base | Review focus |
+The 0.4 integration branch is based on `integration/tara-0.3` at `4f2c6c9`.
+Merge 0.3 first for separate reviews, or merge `integration/tara-0.4` once
+to include both milestones. These feature branches build on each other.
+
+| Order | Branch | Change |
 | --- | --- | --- |
-| `feature/static-types` | `master` at `9da98d6` | Local inference, function signatures, generic specialization and return paths |
-| `feature/typed-blocks` | `feature/static-types` | Typed control flow, calls, lexical slots, lazy operators and validation |
-| `feature/ir-dump` | `feature/typed-blocks` | Deterministic, human-readable IR output |
+| 1 | `feature/bytecode-format` | Versioned encoder and bounded decoder |
+| 2 | `feature/bytecode-verifier` | Verification independent of compiler metadata |
+| 3 | `feature/bytecode-emitter` | Specialization mapping, constants and slot allocation |
+| 4 | `feature/tvm-runtime` | Iterative execution and standalone runner |
+| 5 | `feature/portable-ci` | Source-free portability checks |
+| 6 | `feature/bytecode-disassembly` | Verified instruction listings |
+| 7 | `feature/tvm-optimization` | Eliminate redundant copies |
+| 8 | `feature/tbc-artifact-checks` | Safe output replacement and mutation tests |
 
 ### Next deliverable
 
-For milestone 4, define an owned, versioned scalar bytecode format. The
-current IR borrows AST literals and uses compiler-local IDs. Encode values
-and remap IDs before crossing the compiler boundary. Start with the square
-example and compare output with the interpreter. Require bounded decoding
-and independent verification before TVM executes an external artifact.
+Milestone 5 starts with ownership and lifetime rules for buffers and
+views. Specify moves, borrows and cleanup on all control-flow paths before
+expanding the set of values accepted by the portable verifier.
 
 ### Identifier storage measurement
 

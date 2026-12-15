@@ -6,10 +6,11 @@ Tara is a general-purpose language under development in Rust. The goal is to
 make everyday code concise while giving programmers control over allocation,
 ownership and performance.
 
-**Today** the CLI runs a single UTF-8 `.tara` file through a tree-walking
-interpreter. The [architecture proposal](ARCHITECTURE.md) describes a future
-portable Tara Virtual Machine (TVM) and an ahead-of-time native compiler.
-See the [roadmap](ROADMAP.md) for the order of work and acceptance tests.
+**Today** Tara supports a reference interpreter and a portable register
+VM. Compile the [supported scalar subset](spec/v0.4/README.md) once and
+run the same bytecode with a standalone TVM on another host. The
+[architecture](ARCHITECTURE.md) and [roadmap](ROADMAP.md) cover the
+future native backend and ownership model.
 
 ## Run Tara
 
@@ -29,8 +30,23 @@ Use `cargo run --locked -- ir examples/functions_test.tara` to inspect the
 [typed intermediate representation](spec/v0.3/README.md#reading-a-dump).
 Look for two versions of `identity`, one for integers and one for strings.
 
-To build once, run `cargo build --release --locked`. The binary is
-`target/release/Tara` (`Tara.exe` on Windows). Pass one file path.
+## Compile and run portable bytecode
+
+```sh
+cargo build --locked --release
+target/release/Tara build examples/demo.tara -o target/demo.tbc
+target/release/Tara verify target/demo.tbc
+target/release/Tara disassemble target/demo.tbc
+target/release/tvm target/demo.tbc
+```
+
+Use `.exe` on Windows. For in-memory TVM execution use
+`cargo run --locked -- run examples/demo.tara`. The original invocation
+without a subcommand uses the interpreter, including support for captured
+variables and higher-order functions. See the [TBC 1.0 specification](spec/v0.4/README.md)
+for the format, runtime budgets and portability limits.
+
+## Example
 
 ```tara
 func int square(n: int) {

@@ -18,8 +18,10 @@ The [0.2 development revision](spec/v0.2/README.md) shares identifier storage,
 retains the source for diagnostic excerpts and resolves names into indexed
 slots before evaluation. The [0.3 development revision](spec/v0.3/README.md)
 checks types and can lower concrete function instances to validated basic
-blocks. Execution still uses the AST. The portable and native backends in
-the following pipeline remain future work.
+blocks. The [0.4 implementation](spec/v0.4/README.md) adds portable bytecode,
+an independent verifier and a standalone scalar TVM. The AST remains the
+reference executor. Native builds, ownership analysis and the broader
+host interface below remain future work.
 
 | Goal | Design choice | How we will judge it |
 | --- | --- | --- |

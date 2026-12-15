@@ -24,7 +24,7 @@ fn edge(out: &mut impl Write, e: Edge) -> io::Result<()> {
 /// numbers reported by the execution loop.
 pub fn disassemble(program: &Verified, out: &mut impl Write) -> io::Result<()> {
     let m = program.module();
-    writeln!(out, "TBC 1.0  entry @0")?;
+    writeln!(out, "TBC 1.{}  entry @0", m.minor())?;
     for (i, v) in m.constants.iter().enumerate() {
         writeln!(out, "#{i} = {v:?}")?;
     }
@@ -45,7 +45,12 @@ pub fn disassemble(program: &Verified, out: &mut impl Write) -> io::Result<()> {
                 write!(out, "  {ip:04}  {code:?} ")?;
                 match code {
                     Const => write!(out, "r{a}, #{b}")?,
-                    Move | ToFloat | NegI | NegF | Not => write!(out, "r{a}, r{b}")?,
+                    Drop => write!(out, "r{a}")?,
+                    NewArray | NewText | CopyBuffer | Len | Get | Set | Push => {
+                        write!(out, "r{a}, ")?;
+                        args(out, &f.lists[b as usize])?;
+                    }
+                    Take | Move | ToFloat | NegI | NegF | Not => write!(out, "r{a}, r{b}")?,
                     Show => args(out, &f.lists[a as usize])?,
                     Call => {
                         write!(out, "r{a}, @{b}")?;

@@ -1,5 +1,6 @@
 //! Iterative execution with a single slot stack. No instruction holds a
 //! reference into the stack across a resize, and calls never recurse in Rust.
+mod buffer;
 use crate::{format::*, Verified};
 use std::{fmt::Write as _, io::Write};
 
@@ -10,6 +11,7 @@ pub struct Limits {
     pub fuel: u64,
     pub output_bytes: usize,
     pub string_bytes: usize,
+    pub buffer_bytes: usize,
 }
 impl Default for Limits {
     fn default() -> Self {
@@ -18,6 +20,7 @@ impl Default for Limits {
             slots: 1_048_576,
             fuel: 100_000_000,
             output_bytes: 16 * 1024 * 1024,
+            buffer_bytes: 64 * 1024 * 1024,
             string_bytes: 64 * 1024 * 1024,
         }
     }
@@ -46,6 +49,27 @@ fn show(
             Value::Int(v) => write!(line, "{v}").unwrap(),
             Value::Float(v) => write!(line, "{v}").unwrap(),
             Value::Bool(v) => line.push_str(if *v { "true" } else { "false" }),
+            Value::Owned(_) => match buffer::contents(slots, r) {
+                buffer::Contents::Array(values) => {
+                    line.push('[');
+                    for (i, n) in values.iter().enumerate() {
+                        if i > 0 {
+                            line.push_str(", ");
+                        }
+                        write!(line, "{n}").unwrap();
+                        if line.len() >= *remaining {
+                            return Err(error.into());
+                        }
+                    }
+                    line.push(']');
+                }
+                buffer::Contents::Text(s) => {
+                    if s.len() >= remaining.saturating_sub(line.len()) {
+                        return Err(error.into());
+                    }
+                    line.push_str(s);
+                }
+            },
             Value::Str(v) => {
                 if v.len() >= remaining.saturating_sub(line.len()) {
                     return Err(error.into());
@@ -134,6 +158,16 @@ fn dispatch(
             let value = match code {
                 Const => m.constants[b as usize].clone(),
                 Move => left().clone(),
+                Take => buffer::transfer(&mut frame[b as usize]),
+                Drop => Nil,
+                NewArray | NewText | CopyBuffer | Len | Get | Set | Push => {
+                    let args = &f.lists[b as usize];
+                    limits.fuel = limits
+                        .fuel
+                        .checked_sub(args.len() as u64)
+                        .ok_or("instruction limit exceeded")?;
+                    buffer::operate(code, frame, args, limits)?
+                }
                 ToFloat => Float(integer(left()) as f64),
                 NegI => checked(integer(left()).checked_neg())?,
                 NegF => Float(-float(left())),
@@ -220,7 +254,8 @@ fn dispatch(
                         .ok_or("instruction limit exceeded")?;
                     slots.reserve(size);
                     for &arg in &f.lists[c as usize] {
-                        slots.push(slots[pc.base + arg as usize].clone());
+                        let value = buffer::transfer(&mut slots[pc.base + arg as usize]);
+                        slots.push(value);
                     }
                     slots.resize(base + size, Nil);
                     callers.push((*pc, a));

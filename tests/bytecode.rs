@@ -271,6 +271,7 @@ fn single_bit_changes_are_rejected_or_safely_executable_with_limits() {
         fuel: 500,
         output_bytes: 1024,
         string_bytes: 1024,
+        buffer_bytes: 1024,
     };
     let mut rejected = 0;
     let mut accepted = 0;

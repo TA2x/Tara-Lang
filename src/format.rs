@@ -1,4 +1,4 @@
-//! TBC 1.0. Every wire tag and width is explicit. Never transmute Rust layouts.
+//! TBC 1.0 and 1.1. Every wire tag and width is explicit. Never transmute Rust layouts.
 use std::{io::Read, path::Path, rc::Rc};
 
 pub type Id = u16;
@@ -24,14 +24,30 @@ macro_rules! tags {
     };
 }
 
-tags!(Kind { Nil=0, Int=1, Float=2, Bool=3, Str=4 });
+tags!(Kind { Nil=0, Int=1, Float=2, Bool=3, Str=4, Array=5, Text=6 });
+impl Kind {
+    pub fn owned(self) -> bool {
+        matches!(self, Self::Array | Self::Text)
+    }
+    pub fn scalar(self) -> bool {
+        self as u8 <= Self::Str as u8
+    }
+}
 tags!(Code {
     Const=0, Move=1, ToFloat=2, NegI=3, NegF=4, Not=5,
     AddI=10, SubI=11, MulI=12, DivI=13, RemI=14,
     AddF=20, SubF=21, MulF=22, DivF=23, RemF=24,
     Concat=25, Eq=30, Ne=31, LtI=32, LeI=33, GtI=34, GeI=35,
     LtF=36, LeF=37, GtF=38, GeF=39, Call=40, Show=41,
+    Take=42, Drop=43, NewArray=44, NewText=45, CopyBuffer=46, Len=47,
+    Get=48, Set=49, Push=50,
 });
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Buffer {
+    Array(Vec<i64>),
+    Text(String),
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Value {
@@ -40,6 +56,7 @@ pub enum Value {
     Float(f64),
     Bool(bool),
     Str(Rc<str>),
+    Owned(Box<Buffer>),
 }
 impl Value {
     pub fn kind(&self) -> Kind {
@@ -49,6 +66,10 @@ impl Value {
             Self::Float(_) => Kind::Float,
             Self::Bool(_) => Kind::Bool,
             Self::Str(_) => Kind::Str,
+            Self::Owned(buffer) => match **buffer {
+                Buffer::Array(_) => Kind::Array,
+                Buffer::Text(_) => Kind::Text,
+            },
         }
     }
 }
@@ -97,6 +118,19 @@ pub struct Module {
     pub functions: Vec<Function>,
 }
 
+impl Module {
+    pub fn minor(&self) -> u16 {
+        u16::from(self.functions.iter().any(|f| {
+            !f.result.scalar()
+                || f.slots.iter().any(|k| !k.scalar())
+                || f.blocks
+                    .iter()
+                    .flat_map(|b| &b.ops)
+                    .any(|op| op.code as u8 >= Code::Take as u8)
+        }))
+    }
+}
+
 fn short(n: usize) -> Result<Id, String> {
     Id::try_from(n).map_err(|_| "too many bytecode items".into())
 }
@@ -134,7 +168,7 @@ impl Writer {
 pub fn encode(module: &Module) -> Result<Vec<u8>, String> {
     let mut w = Writer(MAGIC.to_vec());
     w.id(VERSION);
-    w.id(0);
+    w.id(module.minor());
     w.id(0);
     w.id(0); // major, minor, flags, entry
     w.word(0)?;
@@ -149,6 +183,7 @@ pub fn encode(module: &Module) -> Result<Vec<u8>, String> {
             Value::Float(f) => w.0.extend(f.to_le_bytes()),
             Value::Bool(b) => w.byte(u8::from(*b)),
             Value::Str(s) => w.string(s)?,
+            _ => return Err("non-scalar constant".into()),
         }
     }
     let mid = w.0.len();
@@ -274,6 +309,7 @@ impl<'a> Reader<'a> {
                 _ => return Err("invalid bool".into()),
             }),
             Kind::Str => Value::Str(self.string()?.into()),
+            _ => return Err("non-scalar constant".into()),
         })
     }
     fn function(&mut self, remaining: &mut usize) -> Result<Function, String> {
@@ -356,7 +392,9 @@ pub fn decode(bytes: &[u8]) -> Result<Module, String> {
     if r.take(4)? != MAGIC {
         return Err("bad TBC magic".into());
     }
-    if r.id()? != VERSION || r.id()? != 0 {
+    let major = r.id()?;
+    let minor = r.id()?;
+    if major != VERSION || minor > 1 {
         return Err("unsupported TBC version".into());
     }
     if r.id()? != 0 || r.id()? != 0 {
@@ -381,6 +419,9 @@ pub fn decode(bytes: &[u8]) -> Result<Module, String> {
         module.functions.push(code.function(&mut remaining)?);
     }
     code.done()?;
+    if minor < module.minor() {
+        return Err("collection operations require TBC 1.1".into());
+    }
     Ok(module)
 }
 

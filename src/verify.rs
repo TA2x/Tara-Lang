@@ -10,6 +10,9 @@ impl Verified {
 }
 
 pub fn verify(module: Module) -> Result<Verified, String> {
+    if module.constants.iter().any(|v| !v.kind().scalar()) {
+        return Err("non-scalar constant".into());
+    }
     let entry = module.functions.first().ok_or("missing entry")?;
     if entry.arity != 0 || entry.result != Kind::Nil {
         return Err("invalid entry signature".into());
@@ -46,6 +49,9 @@ fn charge(budget: &mut usize, n: usize) -> Result<(), String> {
 fn mark(bits: &mut [u64], r: Id) {
     bits[r as usize / 64] |= 1u64 << (r % 64);
 }
+fn clear(bits: &mut [u64], r: Id) {
+    bits[r as usize / 64] &= !(1u64 << (r % 64));
+}
 fn kind(f: &Function, r: Id) -> Result<Kind, String> {
     f.slots
         .get(r as usize)
@@ -55,7 +61,12 @@ fn kind(f: &Function, r: Id) -> Result<Kind, String> {
 fn read(f: &Function, bits: &[u64], r: Id) -> Result<Kind, String> {
     let k = kind(f, r)?;
     if bits[r as usize / 64] & (1u64 << (r % 64)) == 0 {
-        return Err(format!("uninitialized slot {r}"));
+        let reason = if k.owned() {
+            "use after move or uninitialized owner"
+        } else {
+            "uninitialized slot"
+        };
+        return Err(format!("{reason} {r}"));
     }
     Ok(k)
 }
@@ -80,6 +91,43 @@ fn instruction(
     let get = |r| read(f, bits, r);
     let list = |n: Id| f.lists.get(n as usize).ok_or("invalid argument list");
     let result = match code {
+        Drop => {
+            if b != 0 || c != 0 || !kind(f, a)?.owned() {
+                return Err("invalid drop".into());
+            }
+            // Conditional cleanup is safe even on a path that moved out.
+            clear(bits, a);
+            return Ok(());
+        }
+        Take => {
+            let k = get(b)?;
+            if c != 0 || !k.owned() {
+                return Err("invalid take".into());
+            }
+            clear(bits, b);
+            k
+        }
+        NewArray | NewText | CopyBuffer | Len | Get | Set | Push => {
+            if c != 0 {
+                return Err("reserved buffer operand".into());
+            }
+            let args = list(b)?;
+            charge(budget, args.len())?;
+            for &r in args {
+                get(r)?;
+            }
+            let ty = |i: usize| f.slots[args[i] as usize];
+            match (code, args.len()) {
+                (NewArray, _) if args.iter().all(|&r| f.slots[r as usize] == Int) => Array,
+                (NewText, 1) if ty(0) == Str => Text,
+                (CopyBuffer, 1) if ty(0).owned() => ty(0),
+                (Len, 1) if ty(0).owned() => Int,
+                (Get, 2) if ty(0) == Array && ty(1) == Int => Int,
+                (Set, 3) if ty(0) == Array && ty(1) == Int && ty(2) == Int => Nil,
+                (Push, 2) if matches!((ty(0), ty(1)), (Array, Int) | (Text, Str)) => Nil,
+                _ => return Err(format!("invalid {code:?} operands")),
+            }
+        }
         Show => {
             if b != 0 || c != 0 {
                 return Err("reserved show operands".into());
@@ -103,7 +151,10 @@ fn instruction(
             }
             charge(budget, args.len())?;
             for (&r, &k) in args.iter().zip(&callee.slots) {
-                expect(get(r)?, k)?;
+                expect(read(f, bits, r)?, k)?;
+                if k.owned() {
+                    clear(bits, r);
+                }
             }
             callee.result
         }
@@ -117,7 +168,8 @@ fn instruction(
                     .get(b as usize)
                     .ok_or("invalid constant")?
                     .kind(),
-                Move => get(b)?,
+                Move if get(b)?.scalar() => get(b)?,
+                Move => return Err("cannot copy a collection with Move".into()),
                 ToFloat => {
                     expect(get(b)?, Int)?;
                     Float
@@ -138,8 +190,9 @@ fn instruction(
             }
         }
         Eq | Ne => {
-            get(b)?;
-            get(c)?;
+            if !get(b)?.scalar() || !get(c)?.scalar() {
+                return Err("cannot compare collections".into());
+            }
             Bool
         }
         _ => {
@@ -185,11 +238,14 @@ fn check_function(m: &Module, f: &Function, budget: &mut usize) -> Result<(), St
         charge(budget, block.ops.len() + 3 * words + 1)?;
         bits.clone_from(inputs[index].as_ref().unwrap());
         if block.param != NONE {
-            kind(f, block.param)?;
+            if !kind(f, block.param)?.scalar() {
+                return Err("collection block argument".into());
+            }
             mark(&mut bits, block.param);
         }
-        for &op in &block.ops {
-            instruction(m, f, op, &mut bits, budget)?;
+        for (ip, &op) in block.ops.iter().enumerate() {
+            instruction(m, f, op, &mut bits, budget)
+                .map_err(|e| format!("block {index} instruction {ip}: {e}"))?;
         }
         let edges = match block.end {
             End::Return(r) => {

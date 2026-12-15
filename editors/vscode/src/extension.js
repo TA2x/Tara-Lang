@@ -1,0 +1,59 @@
+'use strict';
+
+const vscode = require('vscode');
+const { builtins, contextAt, format, keywords, types } = require('./editing');
+
+function help(signature, explanation) {
+  return new vscode.MarkdownString().appendCodeblock(signature, 'tara').appendText(explanation);
+}
+
+function activate(context) {
+  const kinds = vscode.CompletionItemKind;
+  context.subscriptions.push(
+    vscode.languages.registerCompletionItemProvider('tara', {
+      provideCompletionItems(document, position) {
+        const names = contextAt(document.getText().slice(0, document.offsetAt(position)));
+        if (!names) return [];
+        const items = [];
+        for (const [label, kind] of names) {
+          items.push(new vscode.CompletionItem(label, kinds[kind]));
+        }
+        for (const word of keywords) {
+          items.push(new vscode.CompletionItem(word, types.has(word) ? kinds.TypeParameter : kinds.Keyword));
+        }
+        for (const [name, [signature, explanation]] of Object.entries(builtins)) {
+          if (names.has(name)) continue;
+          const item = new vscode.CompletionItem(name, kinds.Function);
+          item.detail = signature;
+          item.documentation = explanation;
+          if (!/^\s*\(/.test(document.lineAt(position.line).text.slice(position.character))) {
+            item.insertText = new vscode.SnippetString(name + '($0)');
+          }
+          items.push(item);
+        }
+        return items;
+      },
+    }),
+    vscode.languages.registerHoverProvider('tara', {
+      provideHover(document, position) {
+        const range = document.getWordRangeAtPosition(position);
+        if (!range) return;
+        const name = document.getText(range);
+        if (!Object.hasOwn(builtins, name)) return;
+        const names = contextAt(document.getText().slice(0, document.offsetAt(range.start)));
+        if (names && !names.has(name)) return new vscode.Hover(help(...builtins[name]), range);
+      },
+    }),
+    vscode.languages.registerDocumentFormattingEditProvider('tara', {
+      provideDocumentFormattingEdits(document, options) {
+        const source = document.getText();
+        const formatted = format(source, options.insertSpaces ? ' '.repeat(options.tabSize) : '\t');
+        if (formatted === source) return [];
+        const range = new vscode.Range(document.positionAt(0), document.positionAt(source.length));
+        return [vscode.TextEdit.replace(range, formatted)];
+      },
+    }),
+  );
+}
+
+module.exports = { activate };

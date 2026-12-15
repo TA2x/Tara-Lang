@@ -1,0 +1,29 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { contextAt, format } = require('../src/editing');
+
+test('completion follows function, loop and branch scopes', () => {
+  const source = 'make n=3\nfunc int sum(a, b: int) {\nfor(make i=0;i<n;i=i+1){\nmake x=1\n';
+  assert.deepEqual([...contextAt(source).keys()], ['n','sum','a','b','i','x']);
+  assert.deepEqual([...contextAt(source+'}').keys()], ['n','sum','a','b']);
+  assert.deepEqual([...contextAt(source+'}}').keys()], ['n','sum']);
+  assert.equal(contextAt('func len(x){return x} le').get('len'), 'Function');
+  assert.deepEqual([...contextAt('make x=1 if(true){make y=1}else{').keys()], ['x']);
+});
+
+test('quotes, comments, and multiline contents never introduce completions', () => {
+  assert.equal(contextAt('make x=1 # make bad'), undefined);
+  assert.equal(contextAt('show("a\\"\\n\nmake bad'), undefined);
+  assert.deepEqual([...contextAt('make x = "hello\nmake bad\n}" # make bad\n').keys()], ['x']);
+});
+
+test('formatting preserves comments, newlines and strings and is idempotent', () => {
+  const before = 'func int f(x:int){\r\nif(x!=0){\r\nreturn -x*2 # }\r\n}\r\nreturn 0\r\n}\r\n';
+  const after = 'func int f(x: int) {\r\n  if (x != 0) {\r\n    return -x * 2  # }\r\n  }\r\n  return 0\r\n}\r\n';
+  assert.equal(format(before, '  '), after);
+  assert.equal(format(after, '  '), after);
+  assert.equal(format('if(true){\nshow(" a  # {} ")\n}', '\t'), 'if (true) {\n\tshow(" a  # {} ")\n}');
+  const multiline = 'show("a\n    #   { \n}\n  end")\nshow(3)';
+  assert.equal(format(multiline,'  '), multiline);
+  assert.equal(format('make a=-1- -2\nfor(;;){}','  '), 'make a = -1 - -2\nfor (;;) {}');
+});

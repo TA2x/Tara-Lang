@@ -6,13 +6,17 @@ marked proposed are design sketches. No bytecode ABI or new syntax is frozen.
 
 ## 1. Baseline and goals
 
-The current Rust binary reads one source file. The lexer scans UTF-8 with
+The 0.1 baseline at `3224531` reads one source file. The lexer scans UTF-8 with
 a byte cursor. The parser consumes one token at a time, builds an owned
 abstract syntax tree (AST) and releases the source before evaluation. The
 interpreter walks that tree using maps of names to tagged values. It borrows
 function bodies, shares immutable runtime strings and checks annotations at
 runtime. It still pays for tree allocation, name lookup, host recursion and
 dynamic operator dispatch.
+
+The [0.2 development revision](spec/v0.2/README.md) shares identifier storage,
+retains the source for diagnostic excerpts and resolves names into indexed
+slots before evaluation. The pipeline below remains the proposed destination.
 
 | Goal | Design choice | How we will judge it |
 | --- | --- | --- |

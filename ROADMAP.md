@@ -5,13 +5,55 @@ Each milestone ends with a working program or a testable specification.
 Keep the interpreter usable throughout. Avoid assigning completion percentages
 until a milestone has measurable acceptance criteria.
 
-## Starting point
+## Development status for 0.2
 
-The current CLI streams tokens, builds an AST and interprets it. The parser
-unit test and CLI integration suite exercise the seven example files, all
-19 function checks, malformed programs, integer limits, scope isolation,
-recursion limits and runtime contracts. The tests exercise selected behavior.
-They do not establish complete language conformance.
+The [baseline grammar](spec/v0.1/README.md), [0.2 migration notes](spec/v0.2/README.md)
+and complete example output snapshots cover milestone 1. A GitHub Actions
+workflow runs the local checks. Milestone 2 now resolves lexical slots
+before execution, checks declaration order and reports source locations.
+The `check` command performs syntax and name validation without side effects.
+Single-file diagnostics use byte ranges with an on-demand line lookup.
+
+**Next deliverable** — milestone 3 should start with a typed representation
+of scalar literals, local slots and direct function signatures. Add negative
+fixtures where a mismatched argument must prevent earlier output. Runtime
+checks remain necessary for now. Keep the interpreter as the reference for
+valid programs while lowering control flow.
+
+### Reviewing this batch
+
+The integration branch `integration/tara-0.2` includes all changes below.
+It can be merged once. For individual reviews, compare each language branch
+against its predecessor and merge in order, preserving commit ancestry.
+The independent CI branch can land at any point.
+
+| Order | Branch | Review focus |
+| --- | --- | --- |
+| Independent | `feature/rust-ci` | Read-only GitHub Actions checks |
+| 1 | `feature/language-spec` | Grammar, migration decisions and example output |
+| 2 | `feature/source-diagnostics` | File locations and compact source spans |
+| 3 | `feature/explicit-assignment` | Declaration rules and example migrations |
+| 4 | `feature/lexical-resolution` | Static name lookup and indexed runtime slots |
+| 5 | `feature/check-command` | Validation without execution |
+| 6 | `feature/boolean-conditions` | Explicit Boolean tests |
+| 7 | `feature/shared-identifiers` | Share immutable name storage per source file |
+
+### Identifier storage measurement
+
+Using the Linux method below on the same machine, compare `c55739d` with
+`59f888d`. Both use source spans, retain source text for diagnostics and
+resolve names before execution. The second shares identifier storage. The
+table reports median peak resident memory for five runs per binary per input.
+
+| Source workload | Before (KiB) | After (KiB) | Expected output |
+| --- | ---: | ---: | ---: |
+| Repeated assignments as generated below | 38,048 | 31,780 | 100000 |
+| Distinct declarations | 30,000 | 27,244 | 99999 |
+
+Generate the second input with one line `make xN=N` for each decimal N from
+0 through 99999, then `show(x99999)`. These measurements include the
+temporary identifier table. Its lifetime ends after parsing. Further work
+should measure throughput separately, since interning adds hashing.
 
 ### First memory measurement
 

@@ -50,7 +50,7 @@ See the [0.1 baseline](spec/v0.1/README.md) and [0.2 changes](spec/v0.2/README.m
   optional. The two separators in a `for` header are required.
 - Use `if` / `else`, `while` and `for`. Logical operators `and` / `&&` and
   `or` / `||` short-circuit. Conditions and evaluated logical
-  operands must be Boolean. Use `n != 0` for a numeric test.
+  operands must be Boolean. Use `n != 0` for integers and `f != 0.0` for floats.
 - `make` declares a new name. For updates write `n = n + 1`. A repeated
   declaration in the same function or script, including a nested loop
   body, is an error. Function locals and `for` header declarations can
@@ -80,10 +80,6 @@ cargo clippy --locked --all-targets -- -D warnings
 Install missing development tools with `rustup component add rustfmt clippy`.
 The CLI tests run all bundled examples and check the function test output.
 
-## License
-
-[GNU General Public License version 3](LICENSE.txt)
-
 ## Diagnostics
 
 Errors include a path, one-based line and Unicode scalar column, a stable
@@ -94,3 +90,7 @@ Tara resolves names before running any statements, even in unused functions.
 Declare a name before referring to it. A function may call itself. E2001
 marks an unknown name, E2002 a duplicate declaration and E2003 an overly
 deep expression tree.
+
+## License
+
+[GNU General Public License version 3](LICENSE.txt)

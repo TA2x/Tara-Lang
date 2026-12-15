@@ -43,12 +43,12 @@ Create `hello.tara` in the repository root. Save it as UTF-8 with the
 an extra `.txt` extension.
 
 ```tara
-make name = "Taha"
+make name = "World"
 show("Hello, ", name, "!")
 ```
 
 ```text
-Hello, Taha!
+Hello, World!
 ```
 
 Run the program in PowerShell with

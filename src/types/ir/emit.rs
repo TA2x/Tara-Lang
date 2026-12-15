@@ -83,8 +83,9 @@ impl Layout {
         Ok(r)
     }
 
-    // Pin values live across edges. Inside a block, recycle scalar slots
-    // of the same kind immediately after their final use.
+    // Pin values live across edges and every view definition. Inside a
+    // block, recycle scalar and owner temporaries after their last use.
+    // Views borrow only lexical owners, never these temporary slots.
     fn new(plan: &Checked, f: &Function<'_>) -> Result<Self, String> {
         let mut layout = Self {
             slots: vec![],
@@ -187,7 +188,7 @@ impl Layout {
                         next_write.insert(*p, pos);
                     }
                     Instruction::Let(r, op)
-                        if !f.registers[*r].collection()
+                        if !f.registers[*r].view()
                             && ranges[*r].0 == block
                             && !matches!(f.registers[*r], Ty::Function(_)) =>
                     {
@@ -213,7 +214,7 @@ impl Layout {
         let mut order: Vec<_> = (0..ranges.len()).collect();
         order.sort_unstable_by_key(|&r| (ranges[r].1, r));
         let mut live = std::collections::BinaryHeap::<std::cmp::Reverse<(usize, usize, Id)>>::new();
-        let mut free: [Vec<Id>; 5] = Default::default();
+        let mut free: [Vec<Id>; Kind::Text as usize + 1] = Default::default();
         for r in order {
             if layout.regs[r] != NONE || matches!(f.registers[r], Ty::Function(_)) {
                 continue;
@@ -227,7 +228,7 @@ impl Layout {
                 live.pop();
                 free[tag].push(slot);
             }
-            let slot = if !k.scalar() || block >= f.blocks.len() {
+            let slot = if k.view() || block >= f.blocks.len() {
                 layout.allocate(k)?
             } else {
                 let slot = match free[k as usize].pop() {
@@ -538,6 +539,15 @@ mod tests {
         let bytes = bc::encode(m).unwrap();
         assert_eq!(bc::decode(&bytes).unwrap(), *m);
         assert_eq!(bytes, bc::encode(build(&source).unwrap().module()).unwrap());
+    }
+
+    #[test]
+    fn owner_temporaries_are_bounded_and_stores_are_fused() {
+        let repeated = "a=clone(a) clone(a) ".repeat(1000);
+        let module = build(&format!("make a=array(1) {repeated} show(a)")).unwrap();
+        let f = &module.module().functions[0];
+        assert_eq!(f.slots.iter().filter(|&&k| k == Kind::Array).count(), 2);
+        assert!(!f.blocks[0].ops.iter().any(|op| op.code == Code::Take));
     }
 
     #[test]

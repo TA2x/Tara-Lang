@@ -97,7 +97,12 @@ fn expect(actual: Kind, expected: Kind) -> Result<(), String> {
 // availability bit. A conflict matters only if a later path reads that
 // view, so the last use ends the loan without explicit lifetime syntax.
 #[derive(Default)]
-struct Loans(std::collections::HashMap<Id, Vec<(Id, bool)>>);
+struct Loans(std::collections::HashMap<Id, Borrowers>);
+#[derive(Default)]
+struct Borrowers {
+    shared: Vec<Id>,
+    exclusive: Vec<Id>,
+}
 impl Loans {
     fn collect(f: &Function) -> Result<Self, String> {
         let mut loans = Self::default();
@@ -117,11 +122,11 @@ impl Loans {
             if !kind(f, op.a)?.view() || std::mem::replace(&mut defined[op.a as usize], true) {
                 return Err("invalid or duplicate view definition".into());
             }
-            loans
-                .0
-                .entry(owner)
-                .or_default()
-                .push((op.a, op.code == Code::BorrowMut));
+            let borrowers = loans.0.entry(owner).or_default();
+            match op.code {
+                Code::Borrow => borrowers.shared.push(op.a),
+                _ => borrowers.exclusive.push(op.a),
+            }
         }
         Ok(loans)
     }
@@ -134,11 +139,11 @@ impl Loans {
         budget: &mut usize,
     ) -> Result<(), String> {
         if let Some(views) = self.0.get(&owner) {
-            charge(budget, views.len())?;
-            for &(view, exclusive) in views {
-                if write || exclusive {
-                    clear(bits, view);
-                }
+            // A shared read never needs to scan the other readers.
+            let shared = if write { views.shared.as_slice() } else { &[] };
+            charge(budget, views.exclusive.len() + shared.len())?;
+            for &view in views.exclusive.iter().chain(shared) {
+                clear(bits, view);
             }
         }
         Ok(())

@@ -20,7 +20,7 @@ const types = new Set(['int', 'float', 'bool', 'String', 'void']);
 const identifier = /^[A-Za-z_][A-Za-z_0-9]*$/;
 const token = /[a-zA-Z_][a-zA-Z_0-9]*|\d+(?:\.\d+)?|&&|\|\||[=!<>]=?|\S/y;
 
-function scan(line, inString) {
+function scan(line, inString, visit) {
   const tokens = [];
   let i = 0;
   while (i < line.length) {
@@ -30,11 +30,13 @@ function scan(line, inString) {
       inString = true;
       while (i < line.length) {
         const c = line[i++];
-        if (c === '\\') i++;
+        if (c === '\\' && i < line.length) i++;
         if (c === '"') { inString = false; break; }
       }
+      visit?.('"', start, i);
       tokens.push(line[start] === '"' ? line.slice(start, i) : '"');
     } else if (line[i] === '#') {
+      visit?.('#', start, line.length);
       return { tokens, inString, comment: line.slice(i) };
     } else if (/\s/.test(line[i])) {
       i++;
@@ -42,6 +44,7 @@ function scan(line, inString) {
       token.lastIndex = i;
       tokens.push(token.exec(line)[0]);
       i = token.lastIndex;
+      visit?.(tokens.at(-1), start, i);
     }
   }
   return { tokens, inString, comment: '' };
@@ -135,4 +138,4 @@ function format(source, indent) {
   }).join('');
 }
 
-module.exports = { builtins, contextAt, format, keywords, types };
+module.exports = { builtins, contextAt, format, keywords, scan, types };

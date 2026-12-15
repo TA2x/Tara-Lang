@@ -2,7 +2,7 @@
   "name": "tara-language",
   "displayName": "Tara Language",
   "description": "Tara 0.5 syntax highlighting, code completion, formatting, compiler diagnostics, and Run and Build actions.",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "publisher": "TA2x",
   "license": "GPL-3.0-only",
   "repository": {
@@ -158,6 +158,12 @@
             "Check only with Tara: Check File."
           ],
           "description": "Choose when to run the compiler on a temporary copy of the current document."
+        },
+        "tara.syntaxColors": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "description": "Apply Tara text colors to Tara code using the light or dark palette for your current theme. Turn off to use the theme’s native syntax colors."
         }
       }
     },

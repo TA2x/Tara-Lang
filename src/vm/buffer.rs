@@ -25,6 +25,16 @@ impl Contents<'_> {
 }
 
 pub(super) fn contents(frame: &[Value], r: Id) -> Contents<'_> {
+    if let Value::Slice(v) = &frame[r as usize] {
+        let range = v.start as usize..v.end as usize;
+        let Value::Owned(buf) = &frame[v.owner as usize] else {
+            unreachable!("verified loan")
+        };
+        return match &**buf {
+            Buffer::Array(a) => Contents::Array(&a[range]),
+            Buffer::Text(s) => Contents::Text(&s[range]),
+        };
+    }
     let Value::Owned(buf) = &frame[r as usize] else {
         unreachable!("verified owner")
     };
@@ -72,6 +82,33 @@ pub(super) fn operate(
             charge(limits, s.len())?;
             Buffer::Text(s.to_string())
         }
+        Borrow | BorrowMut => {
+            let source = contents(frame, args[0]);
+            let (start, end) = if args.len() == 1 {
+                (0, source.len())
+            } else {
+                (index(arg(1))?, index(arg(2))?)
+            };
+            if start > end || end > source.len() {
+                return Err("slice out of bounds".into());
+            }
+            let kind = match source {
+                Contents::Text(s) => {
+                    if !s.is_char_boundary(start) || !s.is_char_boundary(end) {
+                        return Err("invalid UTF-8 boundary".into());
+                    }
+                    Kind::TextSlice
+                }
+                Contents::Array(_) if code == BorrowMut => Kind::MutSlice,
+                Contents::Array(_) => Kind::Slice,
+            };
+            return Ok(Slice(View {
+                owner: args[0],
+                start: start as u32,
+                end: u32::try_from(end).map_err(|_| "slice too large")?,
+                kind,
+            }));
+        }
         CopyBuffer => match contents(frame, args[0]) {
             Contents::Array(v) => {
                 charge(limits, v.len() * 8)?;
@@ -92,7 +129,16 @@ pub(super) fn operate(
         Set => {
             let i = index(arg(1))?;
             let value = integer(arg(2));
-            let Buffer::Array(v) = owner(frame, args[0]) else {
+            let (r, i) = match arg(0) {
+                Slice(v) => {
+                    if i >= (v.end - v.start) as usize {
+                        return Err("index out of bounds".into());
+                    }
+                    (v.owner, v.start as usize + i)
+                }
+                _ => (args[0], i),
+            };
+            let Buffer::Array(v) = owner(frame, r) else {
                 unreachable!()
             };
             *v.get_mut(i).ok_or("index out of bounds")? = value;

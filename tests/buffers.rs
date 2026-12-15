@@ -98,3 +98,42 @@ fn rejects_illegal_copies_and_invalid_reads() {
     assert!(encode(&m).is_err());
     assert!(verify(m).is_err());
 }
+
+#[test]
+fn bytecode_cannot_forge_or_reuse_loans() {
+    use Code::*;
+    for (exclusive, conflict) in [
+        (false, op(Drop, 1, 0)),
+        (false, op(NewArray, 1, 0)),
+        (false, op(Take, 2, 1)),
+        (false, op(Push, 3, 8)),
+        (false, op(BorrowMut, 7, 1)),
+        (true, op(Borrow, 8, 1)),
+        (true, op(Len, 0, 1)),
+        (true, op(Show, 1, 0)),
+    ] {
+        let borrow = if exclusive { BorrowMut } else { Borrow };
+        let mut m = program(vec![
+            op(Const, 0, 0),
+            op(NewArray, 1, 0),
+            op(borrow, 6, 1),
+            conflict,
+            op(Show, 7, 0),
+        ]);
+        let f = &mut m.functions[0];
+        f.slots.extend([
+            if exclusive {
+                Kind::MutSlice
+            } else {
+                Kind::Slice
+            },
+            Kind::MutSlice,
+            Kind::Slice,
+        ]);
+        f.lists.extend([vec![6], vec![1, 0]]);
+        let err = verify(decode(&encode(&m).unwrap()).unwrap()).err().unwrap();
+        assert!(err.contains("invalidated"), "{err}");
+        m.functions[0].blocks[0].ops.pop();
+        verify(m).unwrap();
+    }
+}

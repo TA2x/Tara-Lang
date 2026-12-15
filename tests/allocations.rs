@@ -1,0 +1,101 @@
+//! Count real allocator calls only during execution, on the test thread.
+//! The allocator adapter is confined to this test binary.
+use std::{
+    alloc::{GlobalAlloc, Layout, System},
+    cell::Cell,
+};
+use tara::{execute, format::*, verify, Limits};
+
+const ELEMENTS: usize = 1024;
+#[derive(Clone, Copy, Default, Debug, PartialEq)]
+struct Counts {
+    allocations: usize,
+    buffers: usize,
+    released: usize,
+}
+
+thread_local! { static COUNTS:Cell<Option<Counts>> = const {Cell::new(None)}; }
+struct Meter;
+#[global_allocator]
+static GLOBAL: Meter = Meter;
+
+// SAFETY: every request passes through to System with the original
+// pointer and layout. The thread-local counter performs no allocation.
+unsafe impl GlobalAlloc for Meter {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        COUNTS.with(|c| {
+            if let Some(mut n) = c.get() {
+                n.allocations += 1;
+                n.buffers += usize::from(layout.size() == ELEMENTS * 8);
+                c.set(Some(n));
+            }
+        });
+        unsafe { System.alloc(layout) }
+    }
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        COUNTS.with(|c| {
+            if let Some(mut n) = c.get() {
+                n.released += usize::from(layout.size() == ELEMENTS * 8);
+                c.set(Some(n));
+            }
+        });
+        unsafe { System.dealloc(ptr, layout) }
+    }
+}
+
+fn measure(rounds: usize, tail: &[(Code, Id, Id)], trap: bool) -> Counts {
+    use Code::*;
+    let mut ops = vec![];
+    let mut emit = |code, a, b| ops.push(Op { code, a, b, c: 0 });
+    emit(Const, 0, 0);
+    emit(NewArray, 1, 0);
+    let mut slots = vec![Kind::Int, Kind::Array, Kind::Array];
+    for _ in 0..rounds {
+        emit(Take, 2, 1);
+        emit(Take, 1, 2);
+        emit(Borrow, slots.len() as Id, 1);
+        slots.push(Kind::Slice);
+    }
+    for &(code, a, b) in tail {
+        emit(code, a, b);
+    }
+    let module = verify(Module {
+        constants: vec![Value::Int(0)],
+        functions: vec![Function {
+            name: "entry".into(),
+            arity: 0,
+            result: Kind::Nil,
+            slots,
+            lists: vec![vec![0; ELEMENTS], vec![1, 0, 0], vec![1]],
+            blocks: vec![Block {
+                param: NONE,
+                ops,
+                end: End::Return(NONE),
+            }],
+        }],
+    })
+    .unwrap();
+    COUNTS.with(|c| c.set(Some(Counts::default())));
+    let result = execute(&module, Limits::default(), &mut std::io::sink());
+    let measured = COUNTS.with(|c| c.take().unwrap());
+    assert_eq!(result.is_err(), trap);
+    assert_eq!(measured.buffers, measured.released);
+    measured
+}
+
+#[test]
+fn transfers_and_loans_do_not_allocate_and_every_buffer_is_freed() {
+    use Code::*;
+    let baseline = measure(0, &[], false);
+    assert_eq!(baseline.buffers, 1);
+    assert_eq!(measure(1000, &[], false), baseline);
+    assert_eq!(measure(1, &[(Drop, 1, 0)], false), baseline);
+    assert_eq!(
+        measure(1, &[(CopyBuffer, 2, 2), (Take, 1, 2)], false).buffers,
+        2
+    );
+    assert_eq!(
+        measure(1, &[(CopyBuffer, 2, 2), (DivI, 0, 0)], true).buffers,
+        2
+    );
+}

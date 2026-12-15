@@ -24,10 +24,13 @@ macro_rules! tags {
     };
 }
 
-tags!(Kind { Nil=0, Int=1, Float=2, Bool=3, Str=4, Array=5, Text=6 });
+tags!(Kind { Nil=0, Int=1, Float=2, Bool=3, Str=4, Array=5, Text=6, Slice=7, TextSlice=8, MutSlice=9 });
 impl Kind {
     pub fn owned(self) -> bool {
         matches!(self, Self::Array | Self::Text)
+    }
+    pub fn view(self) -> bool {
+        matches!(self, Self::Slice | Self::TextSlice | Self::MutSlice)
     }
     pub fn scalar(self) -> bool {
         self as u8 <= Self::Str as u8
@@ -40,13 +43,21 @@ tags!(Code {
     Concat=25, Eq=30, Ne=31, LtI=32, LeI=33, GtI=34, GeI=35,
     LtF=36, LeF=37, GtF=38, GeF=39, Call=40, Show=41,
     Take=42, Drop=43, NewArray=44, NewText=45, CopyBuffer=46, Len=47,
-    Get=48, Set=49, Push=50,
+    Get=48, Set=49, Push=50, Borrow=51, BorrowMut=52,
 });
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Buffer {
     Array(Vec<i64>),
     Text(String),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct View {
+    pub(crate) owner: Id,
+    pub(crate) start: u32,
+    pub(crate) end: u32,
+    pub(crate) kind: Kind,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -57,6 +68,7 @@ pub enum Value {
     Bool(bool),
     Str(Rc<str>),
     Owned(Box<Buffer>),
+    Slice(View),
 }
 impl Value {
     pub fn kind(&self) -> Kind {
@@ -66,6 +78,7 @@ impl Value {
             Self::Float(_) => Kind::Float,
             Self::Bool(_) => Kind::Bool,
             Self::Str(_) => Kind::Str,
+            Self::Slice(v) => v.kind,
             Self::Owned(buffer) => match **buffer {
                 Buffer::Array(_) => Kind::Array,
                 Buffer::Text(_) => Kind::Text,

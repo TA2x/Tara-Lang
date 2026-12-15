@@ -25,6 +25,9 @@ pub fn verify(module: Module) -> Result<Verified, String> {
         {
             return Err("invalid frame layout".into());
         }
+        if f.result.view() || f.slots[..f.arity as usize].iter().any(|k| k.view()) {
+            return Err("view cannot escape its frame".into());
+        }
         if f.lists
             .iter()
             .flatten()
@@ -63,6 +66,8 @@ fn read(f: &Function, bits: &[u64], r: Id) -> Result<Kind, String> {
     if bits[r as usize / 64] & (1u64 << (r % 64)) == 0 {
         let reason = if k.owned() {
             "use after move or uninitialized owner"
+        } else if k.view() {
+            "invalidated or uninitialized view (conflicting access) in slot"
         } else {
             "uninitialized slot"
         };
@@ -78,8 +83,61 @@ fn expect(actual: Kind, expected: Kind) -> Result<(), String> {
     }
 }
 
+// A view has a fixed owner slot. Conflicting accesses kill its
+// availability bit. A conflict matters only if a later path reads that
+// view, so the last use ends the loan without explicit lifetime syntax.
+#[derive(Default)]
+struct Loans(std::collections::HashMap<Id, Vec<(Id, bool)>>);
+impl Loans {
+    fn collect(f: &Function) -> Result<Self, String> {
+        let mut loans = Self::default();
+        if !f.slots.iter().any(|k| k.view()) {
+            return Ok(loans);
+        }
+        let mut defined = vec![false; f.slots.len()];
+        for op in f.blocks.iter().flat_map(|b| &b.ops) {
+            if !matches!(op.code, Code::Borrow | Code::BorrowMut) {
+                continue;
+            }
+            let owner = *f
+                .lists
+                .get(op.b as usize)
+                .and_then(|args| args.first())
+                .ok_or("missing loan source")?;
+            if !kind(f, op.a)?.view() || std::mem::replace(&mut defined[op.a as usize], true) {
+                return Err("invalid or duplicate view definition".into());
+            }
+            loans
+                .0
+                .entry(owner)
+                .or_default()
+                .push((op.a, op.code == Code::BorrowMut));
+        }
+        Ok(loans)
+    }
+
+    fn access(
+        &self,
+        bits: &mut [u64],
+        owner: Id,
+        write: bool,
+        budget: &mut usize,
+    ) -> Result<(), String> {
+        if let Some(views) = self.0.get(&owner) {
+            charge(budget, views.len())?;
+            for &(view, exclusive) in views {
+                if write || exclusive {
+                    clear(bits, view);
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 fn instruction(
     m: &Module,
+    loans: &Loans,
     f: &Function,
     op: Op,
     bits: &mut [u64],
@@ -96,6 +154,7 @@ fn instruction(
                 return Err("invalid drop".into());
             }
             // Conditional cleanup is safe even on a path that moved out.
+            loans.access(bits, a, true, budget)?;
             clear(bits, a);
             return Ok(());
         }
@@ -104,10 +163,11 @@ fn instruction(
             if c != 0 || !k.owned() {
                 return Err("invalid take".into());
             }
+            loans.access(bits, b, true, budget)?;
             clear(bits, b);
             k
         }
-        NewArray | NewText | CopyBuffer | Len | Get | Set | Push => {
+        NewArray | NewText | CopyBuffer | Len | Get | Set | Push | Borrow | BorrowMut => {
             if c != 0 {
                 return Err("reserved buffer operand".into());
             }
@@ -117,16 +177,38 @@ fn instruction(
                 get(r)?;
             }
             let ty = |i: usize| f.slots[args[i] as usize];
-            match (code, args.len()) {
+            let result = match (code, args.len()) {
                 (NewArray, _) if args.iter().all(|&r| f.slots[r as usize] == Int) => Array,
                 (NewText, 1) if ty(0) == Str => Text,
-                (CopyBuffer, 1) if ty(0).owned() => ty(0),
-                (Len, 1) if ty(0).owned() => Int,
-                (Get, 2) if ty(0) == Array && ty(1) == Int => Int,
-                (Set, 3) if ty(0) == Array && ty(1) == Int && ty(2) == Int => Nil,
+                (Borrow | BorrowMut, 1 | 3)
+                    if args.len() == 1 || (ty(1) == Int && ty(2) == Int) =>
+                {
+                    match (code, ty(0)) {
+                        (Borrow, Array) => Slice,
+                        (Borrow, Text) => TextSlice,
+                        (BorrowMut, Array) => MutSlice,
+                        _ => return Err("invalid view source".into()),
+                    }
+                }
+                (CopyBuffer, 1) if matches!(ty(0), Array | Slice | MutSlice) => Array,
+                (CopyBuffer, 1) if matches!(ty(0), Text | TextSlice) => Text,
+                (Len, 1) if !ty(0).scalar() => Int,
+                (Get, 2) if matches!(ty(0), Array | Slice | MutSlice) && ty(1) == Int => Int,
+                (Set, 3) if matches!(ty(0), Array | MutSlice) && ty(1) == Int && ty(2) == Int => {
+                    Nil
+                }
                 (Push, 2) if matches!((ty(0), ty(1)), (Array, Int) | (Text, Str)) => Nil,
                 _ => return Err(format!("invalid {code:?} operands")),
+            };
+            if !matches!(code, NewArray | NewText) && ty(0).owned() {
+                loans.access(
+                    bits,
+                    args[0],
+                    matches!(code, Set | Push | BorrowMut),
+                    budget,
+                )?;
             }
+            result
         }
         Show => {
             if b != 0 || c != 0 {
@@ -135,7 +217,12 @@ fn instruction(
             let args = list(a)?;
             charge(budget, args.len())?;
             for &r in args {
-                get(r)?;
+                if kind(f, r)?.owned() {
+                    loans.access(bits, r, false, budget)?;
+                }
+            }
+            for &r in args {
+                read(f, bits, r)?;
             }
             return Ok(());
         }
@@ -153,6 +240,7 @@ fn instruction(
             for (&r, &k) in args.iter().zip(&callee.slots) {
                 expect(read(f, bits, r)?, k)?;
                 if k.owned() {
+                    loans.access(bits, r, true, budget)?;
                     clear(bits, r);
                 }
             }
@@ -210,6 +298,9 @@ fn instruction(
         }
     };
     expect(kind(f, a)?, result)?;
+    if result.owned() {
+        loans.access(bits, a, true, budget)?;
+    }
     mark(bits, a);
     Ok(())
 }
@@ -223,6 +314,7 @@ fn check_function(m: &Module, f: &Function, budget: &mut usize) -> Result<(), St
     if words * n > 2_000_000 {
         return Err("verification state limit exceeded".into());
     }
+    let loans = Loans::collect(f)?;
     let mut inputs = vec![None; n];
     let mut initial = vec![0; words];
     for r in 0..f.arity {
@@ -244,7 +336,7 @@ fn check_function(m: &Module, f: &Function, budget: &mut usize) -> Result<(), St
             mark(&mut bits, block.param);
         }
         for (ip, &op) in block.ops.iter().enumerate() {
-            instruction(m, f, op, &mut bits, budget)
+            instruction(m, &loans, f, op, &mut bits, budget)
                 .map_err(|e| format!("block {index} instruction {ip}: {e}"))?;
         }
         let edges = match block.end {

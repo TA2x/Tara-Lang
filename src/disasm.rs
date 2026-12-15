@@ -46,7 +46,8 @@ pub fn disassemble(program: &Verified, out: &mut impl Write) -> io::Result<()> {
                 match code {
                     Const => write!(out, "r{a}, #{b}")?,
                     Drop => write!(out, "r{a}")?,
-                    NewArray | NewText | CopyBuffer | Len | Get | Set | Push => {
+                    NewArray | NewText | CopyBuffer | Len | Get | Set | Push | Borrow
+                    | BorrowMut => {
                         write!(out, "r{a}, ")?;
                         args(out, &f.lists[b as usize])?;
                     }

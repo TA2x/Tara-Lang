@@ -49,7 +49,7 @@ fn show(
             Value::Int(v) => write!(line, "{v}").unwrap(),
             Value::Float(v) => write!(line, "{v}").unwrap(),
             Value::Bool(v) => line.push_str(if *v { "true" } else { "false" }),
-            Value::Owned(_) => match buffer::contents(slots, r) {
+            Value::Owned(_) | Value::Slice(_) => match buffer::contents(slots, r) {
                 buffer::Contents::Array(values) => {
                     line.push('[');
                     for (i, n) in values.iter().enumerate() {
@@ -160,7 +160,7 @@ fn dispatch(
                 Move => left().clone(),
                 Take => buffer::transfer(&mut frame[b as usize]),
                 Drop => Nil,
-                NewArray | NewText | CopyBuffer | Len | Get | Set | Push => {
+                NewArray | NewText | CopyBuffer | Len | Get | Set | Push | Borrow | BorrowMut => {
                     let args = &f.lists[b as usize];
                     limits.fuel = limits
                         .fuel

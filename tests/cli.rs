@@ -71,7 +71,7 @@ fn malformed_source_fails_before_execution() {
 #[test]
 fn arithmetic_and_short_circuiting() {
     expect(
-        "show(10-2*3-1,\",\",10%3,\",\",2+1.5) show(true or 1/0) show(false && 1/0)",
+        "show(10-2*3-1,\",\",10%3,\",\",2+1.5) show(true or 1/0==0) show(false && 1/0==0)",
         "3,1,3.5\ntrue\nfalse\n",
     );
     expect("show(-9223372036854775808)", "-9223372036854775808\n");
@@ -132,7 +132,7 @@ fn loops_preserve_outer_bindings_and_unwind_on_return() {
 #[test]
 fn excessive_nesting_reports_an_error() {
     rejects(
-        "func recurse(){return recurse()} recurse()",
+        "func int recurse(){return recurse()} recurse()",
         "execution nesting limit",
     );
     rejects(&format!("{}0", "!".repeat(10000)), "syntax nesting limit");
@@ -279,5 +279,53 @@ fn v0_2_conditions_require_boolean_values() {
     expect(
         "make x=0 show(true or (x=1)==1) show(false && (x=2)==2) show(x)",
         "true\nfalse\n0\n",
+    );
+}
+
+#[test]
+fn static_errors_stop_all_output_in_both_modes() {
+    for (invalid, code) in [
+        ("func int f(x:int){return x} f(false)", "E4001"),
+        ("func int f(x:int){if(x>0){return 1}}", "E4001"),
+        ("func f(x){if(x){return 1} else{return false}}", "E4001"),
+        ("func void f(){return 1}", "E4001"),
+        ("make x=2 func update(){x=false}", "E4001"),
+        ("make x=1 x=1.0", "E4001"),
+        ("show(true or 1/0)", "E4001"),
+        ("func f(){return f()}", "E4004"),
+        ("func add(x,y){return x+y} if(false){add(1,true)}", "E4001"),
+        ("make x=1 x()", "E4002"),
+        ("func f(a){} make g=f g()", "E4002"),
+    ] {
+        for args in [&[][..], &["check"][..]] {
+            let out = invoke(args, &format!("show(42)\n{invalid}"));
+            let err = String::from_utf8(out.stderr).unwrap();
+            assert!(out.stdout.is_empty(), "{invalid}");
+            assert_eq!(out.status.code(), Some(1), "{invalid}: {err}");
+            assert!(err.contains(code), "{invalid}: {err}");
+        }
+    }
+}
+
+#[test]
+fn specialization_preserves_generic_and_captured_types() {
+    expect(
+        r#"func id(v){return v} func twice(x){return id(x)+id(x)}
+        func apply(f,x){return f(x)}
+        show(apply(twice,3),apply(twice,"ha"))"#,
+        "6haha\n",
+    );
+    expect(
+        "func outer(x){func get(){return x} return get()} show(outer(5),outer(true))",
+        "5true\n",
+    );
+    rejects(
+        "func id(v){return v} make n=id(1) n=id(false)",
+        "expected int",
+    );
+    rejects("func int pick(x){return x} pick(false)", "expected int");
+    expect(
+        "func int choose(x:bool){if(x){return 1}else{return 0}} show(choose(false))",
+        "0\n",
     );
 }

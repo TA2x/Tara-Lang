@@ -20,8 +20,8 @@ dependencies. From the repository root, run
 cargo run --locked -- examples/demo.tara
 ```
 
-Use `cargo run --locked -- check examples/demo.tara` to parse and resolve
-names without running the file. Success is silent with exit code 0.
+Use `cargo run --locked -- check examples/demo.tara` to parse, resolve names
+and check types without running the file. Success is silent with exit code 0.
 Execution failures such as division by zero are outside this check.
 
 To build once, run `cargo build --release --locked`. The binary is
@@ -60,8 +60,8 @@ See the [0.1 baseline](spec/v0.1/README.md) and [0.2 changes](spec/v0.2/README.m
   integer and float values. Strings concatenate with `+`. `show` joins its
   arguments without spaces and writes a newline.
 - Functions can recurse. Optional annotations use `int`, `float`, `bool` and
-  `String`. The interpreter checks parameter and return types at runtime,
-  including assignments to typed parameters. A missing return yields `nil`.
+  `String`. Before execution, Tara checks argument types, assignments,
+  return paths and operators. Local types are fixed by their initializers. A missing return yields `nil`.
   Only `nil` satisfies `void`, which is valid only as a return annotation.
 - Functions see their defining scope. Calling a nested function after that
   scope exits reports an error. The interpreter limits syntax and execution

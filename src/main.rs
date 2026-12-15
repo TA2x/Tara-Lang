@@ -5,6 +5,7 @@ mod lexer;
 mod parser;
 mod resolver;
 mod token;
+mod types;
 
 use interpreter::Interpreter;
 use lexer::Lexer;
@@ -51,6 +52,10 @@ fn main() {
         }
     };
 
+    if let Err(err) = types::check(&program) {
+        eprintln!("{}", err.render(path, &source));
+        process::exit(1);
+    }
     if check_only {
         return;
     }

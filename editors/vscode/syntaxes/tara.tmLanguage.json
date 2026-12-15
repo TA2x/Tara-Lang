@@ -1,0 +1,39 @@
+{
+  "name": "Tara",
+  "scopeName": "source.tara",
+  "patterns": [
+    { "name": "comment.line.number-sign.tara", "match": "#.*$" },
+    {
+      "name": "string.quoted.double.tara",
+      "begin": "\"",
+      "end": "\"",
+      "patterns": [
+        { "name": "constant.character.escape.tara", "match": "\\\\[nrt\"\\\\]" }
+      ]
+    },
+    {
+      "match": "\\b(func)\\s+(?:(int|float|bool|String|void)\\s+)?([A-Za-z_][A-Za-z_0-9]*)\\b",
+      "captures": {
+        "1": { "name": "storage.type.function.tara" },
+        "2": { "name": "storage.type.tara" },
+        "3": { "name": "entity.name.function.tara" }
+      }
+    },
+    {
+      "match": "\\b(make)\\s+([A-Za-z_][A-Za-z_0-9]*)\\b",
+      "captures": {
+        "1": { "name": "storage.type.variable.tara" },
+        "2": { "name": "variable.other.definition.tara" }
+      }
+    },
+    { "name": "storage.type.tara", "match": "\\b(?:make|func|int|float|bool|String|void)\\b" },
+    { "name": "keyword.control.tara", "match": "\\b(?:if|else|for|while|return)\\b" },
+    { "name": "constant.language.tara", "match": "\\b(?:true|false|nil)\\b" },
+    { "name": "constant.numeric.tara", "match": "\\b[0-9]+(?:\\.[0-9]+)?\\b" },
+    { "name": "keyword.operator.tara", "match": "\\b(?:and|or)\\b|&&|\\|\\||[=!<>]=?|[-+*/%]" },
+    { "name": "support.function.builtin.tara", "match": "\\b(?:show|array|text|move|clone|view_mut|view|len|get|set|push)\\b(?=\\s*\\()" },
+    { "name": "entity.name.function.call.tara", "match": "\\b[A-Za-z_][A-Za-z_0-9]*(?=\\s*\\()" },
+    { "name": "variable.parameter.tara", "match": "\\b[A-Za-z_][A-Za-z_0-9]*(?=\\s*:)" },
+    { "name": "punctuation.separator.tara", "match": "[,;:]" }
+  ]
+}

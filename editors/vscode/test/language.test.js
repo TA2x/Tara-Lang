@@ -1,0 +1,44 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const tm = require('vscode-textmate');
+const onig = require('vscode-oniguruma');
+
+test('TextMate recognizes Tara types, functions, comments, and multiline strings', async () => {
+  const wasm = fs.readFileSync(require.resolve('vscode-oniguruma/release/onig.wasm'));
+  await onig.loadWASM(wasm);
+  const registry = new tm.Registry({
+    onigLib: Promise.resolve(onig),
+    loadGrammar: async () => require('../syntaxes/tara.tmLanguage.json'),
+  });
+  const grammar = await registry.loadGrammar('source.tara');
+  let state = tm.INITIAL;
+  function lex(line) {
+    const result = grammar.tokenizeLine(line, state);
+    state = result.ruleStack;
+    return result.tokens.map(t => [line.slice(t.startIndex, t.endIndex), t.scopes.at(-1)]);
+  }
+  const names = Object.fromEntries(lex('func int square(n: int) { # note'));
+  assert.equal(names.square, 'entity.name.function.tara');
+  assert.equal(names.n, 'variable.parameter.tara');
+  assert.equal(names['# note'], 'comment.line.number-sign.tara');
+  const tokens = Object.fromEntries(lex('make v = view_mut(a, 0, 2)'));
+  assert.equal(tokens.view_mut, 'support.function.builtin.tara');
+  assert.equal(tokens.v, 'variable.other.definition.tara');
+  assert.equal(tokens['2'], 'constant.numeric.tara');
+  assert.equal(Object.fromEntries(lex('show("a\\"#b'))['\\"'], 'constant.character.escape.tara');
+  assert.equal(lex('make # still text")')[0][1], 'string.quoted.double.tara');
+  for (const name of ['when', 'otherwise', 'during']) {
+    assert.equal(lex(name)[0][1], 'source.tara');
+  }
+  registry.dispose();
+});
+
+test('indentation ignores braces inside comments and strings', () => {
+  const config = require('../language-configuration.json');
+  const increase = new RegExp(config.indentationRules.increaseIndentPattern);
+  assert.ok(increase.test('if (text == "a") { # ok'));
+  assert.ok(!increase.test('show("a{") # {'));
+  assert.ok(!increase.test('make x = "{'));
+  assert.ok(new RegExp(config.indentationRules.decreaseIndentPattern).test('   } else {'));
+});

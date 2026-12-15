@@ -1,0 +1,63 @@
+{
+  "name": "tara-language",
+  "displayName": "Tara Language",
+  "description": "Language support for Tara 0.5",
+  "version": "0.1.0",
+  "publisher": "TA2x",
+  "license": "GPL-3.0-only",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/TA2x/Tara-Lang.git",
+    "directory": "editors/vscode"
+  },
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Snippets"
+  ],
+  "keywords": [
+    "tara",
+    "tvm"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "contributes": {
+    "languages": [
+      {
+        "id": "tara",
+        "aliases": [
+          "Tara",
+          "tara"
+        ],
+        "extensions": [
+          ".tara"
+        ],
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./icons/tara.svg",
+          "dark": "./icons/tara.svg"
+        }
+      }
+    ],
+    "grammars": [
+      {
+        "language": "tara",
+        "scopeName": "source.tara",
+        "path": "./syntaxes/tara.tmLanguage.json"
+      }
+    ],
+    "snippets": [
+      {
+        "language": "tara",
+        "path": "./snippets/tara.json"
+      }
+    ]
+  },
+  "devDependencies": {
+    "vscode-oniguruma": "^2.0.1",
+    "vscode-textmate": "^9.4.1"
+  }
+}

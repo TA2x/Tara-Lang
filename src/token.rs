@@ -1,5 +1,6 @@
 use crate::diagnostic::Span;
 use std::fmt;
+use std::rc::Rc;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum TokenKind {
@@ -9,7 +10,7 @@ pub enum TokenKind {
     Boolean(bool),
     Nil,
     StringLit(String),
-    Identifier(String),
+    Identifier(Rc<str>),
 
     // Keywords
     Make,
@@ -73,7 +74,7 @@ impl TokenKind {
             TokenKind::Boolean(b) => b.to_string(),
             TokenKind::Nil => "nil".into(),
             TokenKind::StringLit(s) => format!("\"{}\"", s),
-            TokenKind::Identifier(s) => s.clone(),
+            TokenKind::Identifier(s) => s.to_string(),
             TokenKind::Make => "make".into(),
             TokenKind::Show => "show".into(),
             TokenKind::If => "if".into(),

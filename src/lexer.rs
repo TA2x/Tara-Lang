@@ -1,14 +1,23 @@
 use crate::diagnostic::Span;
 use crate::token::{Token, TokenKind};
+use std::collections::HashSet;
+use std::rc::Rc;
 
 pub struct Lexer<'src> {
     source: &'src str,
     cursor: usize,
+    // Only keep the interning table through parsing. The AST owns the
+    // remaining references, one backing allocation per distinct name.
+    names: HashSet<Rc<str>>,
 }
 
 impl<'src> Lexer<'src> {
     pub fn new(source: &'src str) -> Self {
-        Self { source, cursor: 0 }
+        Self {
+            source,
+            cursor: 0,
+            names: HashSet::new(),
+        }
     }
 
     pub fn next_token(&mut self) -> Token {
@@ -206,7 +215,15 @@ impl<'src> Lexer<'src> {
             "bool" => TokenKind::TypeBool,
             "String" => TokenKind::TypeString,
             "void" => TokenKind::TypeVoid,
-            _ => TokenKind::Identifier(word.to_owned()),
+            _ => {
+                if let Some(existing) = self.names.get(word) {
+                    TokenKind::Identifier(Rc::clone(existing))
+                } else {
+                    let name: Rc<str> = word.into();
+                    self.names.insert(Rc::clone(&name));
+                    TokenKind::Identifier(name)
+                }
+            }
         }
     }
 
@@ -285,5 +302,26 @@ impl<'src> Lexer<'src> {
         while self.peek().is_some_and(|c| c != '\n') {
             self.advance();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn repeated_names_share_storage_after_parsing() {
+        let mut lexer = Lexer::new("counter other counter");
+        let mut next_name = || match lexer.next_token().kind {
+            TokenKind::Identifier(name) => name,
+            _ => panic!("expected an identifier"),
+        };
+        let first = next_name();
+        let other = next_name();
+        let last = next_name();
+        drop(lexer);
+        assert!(Rc::ptr_eq(&first, &last));
+        assert!(!Rc::ptr_eq(&first, &other));
+        assert_eq!(Rc::strong_count(&first), 2);
     }
 }

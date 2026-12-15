@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/tara.svg" width="200" alt="Tara logo">
+  <img src="docs/assets/tara.svg" width="400" alt="Tara logo">
 </p>
 
 # Tara

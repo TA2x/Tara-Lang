@@ -1,0 +1,429 @@
+//! Translate verified IR into owned, densely numbered bytecode.
+use super::*;
+use tara::format::{self as bc, Code, Id, Kind, Value, NONE};
+
+#[derive(Hash, Eq, PartialEq)]
+enum Key<'a> {
+    Int(i64),
+    Float(u64),
+    Bool(bool),
+    Str(&'a str),
+    Nil,
+}
+
+#[derive(Default)]
+struct Pool<'a> {
+    ids: HashMap<Key<'a>, Id>,
+    values: Vec<Value>,
+}
+
+fn id(n: usize) -> Result<Id, String> {
+    if n >= NONE as usize {
+        return Err("TBC index limit exceeded".into());
+    }
+    Ok(n as Id)
+}
+
+impl<'a> Pool<'a> {
+    fn constant(&mut self, expr: &'a ExprKind) -> Result<Id, String> {
+        let key = match expr {
+            ExprKind::Integer(i) => Key::Int(*i),
+            ExprKind::Float(f) => Key::Float(f.to_bits()),
+            ExprKind::Boolean(b) => Key::Bool(*b),
+            ExprKind::StringLit(s) => Key::Str(s),
+            ExprKind::Nil => Key::Nil,
+            _ => return Err("expected literal".into()),
+        };
+        if let Some(&n) = self.ids.get(&key) {
+            return Ok(n);
+        }
+        let n = id(self.values.len())?;
+        self.values.push(match key {
+            Key::Int(i) => Value::Int(i),
+            Key::Float(bits) => Value::Float(f64::from_bits(bits)),
+            Key::Bool(b) => Value::Bool(b),
+            Key::Str(s) => Value::Str(s.into()),
+            Key::Nil => Value::Nil,
+        });
+        self.ids.insert(key, n);
+        Ok(n)
+    }
+}
+
+fn kind(ty: Ty) -> Result<Kind, String> {
+    Ok(match ty {
+        Ty::Int => Kind::Int,
+        Ty::Float => Kind::Float,
+        Ty::Bool => Kind::Bool,
+        Ty::Str => Kind::Str,
+        Ty::Nil => Kind::Nil,
+        Ty::Function(_) => {
+            return Err("function values at scalar boundaries require the AST interpreter".into())
+        }
+        Ty::Unknown => return Err("unresolved type".into()),
+    })
+}
+
+struct Layout {
+    slots: Vec<Kind>,
+    regs: Vec<Id>,
+    locals: HashMap<Place, Id>,
+    conversion: Option<Id>,
+}
+
+impl Layout {
+    fn allocate(&mut self, k: Kind) -> Result<Id, String> {
+        let r = id(self.slots.len())?;
+        self.slots.push(k);
+        Ok(r)
+    }
+
+    // Pin values live across edges. Inside a block, recycle scalar slots
+    // of the same kind immediately after their final use.
+    fn new(f: &Function<'_>) -> Result<Self, String> {
+        let mut layout = Self {
+            slots: vec![],
+            regs: vec![NONE; f.registers.len()],
+            locals: HashMap::new(),
+            conversion: None,
+        };
+        for (slot, &ty) in f.parameters.iter().enumerate() {
+            let r = layout.allocate(kind(ty)?)?;
+            layout.locals.insert(
+                Place {
+                    scope: f.root,
+                    slot,
+                },
+                r,
+            );
+        }
+        let mut ranges = vec![(usize::MAX, 0, 0); f.registers.len()];
+        let mut pos = 0usize;
+        for (block, b) in f.blocks.iter().enumerate() {
+            let mut touch = |r: Reg, at: usize| {
+                let range = &mut ranges[r];
+                if range.0 == usize::MAX {
+                    *range = (block, at, at);
+                }
+                if range.0 != block {
+                    range.0 = usize::MAX - 1;
+                }
+                range.2 = at;
+            };
+            if let Some(r) = b.parameter {
+                touch(r, pos);
+            }
+            for inst in &b.instructions {
+                pos += 1;
+                match inst {
+                    Instruction::Store(_, r) => touch(*r, pos),
+                    Instruction::Show(args) => {
+                        for &r in args {
+                            touch(r, pos);
+                        }
+                    }
+                    Instruction::Let(r, op) => {
+                        touch(*r, pos);
+                        match op {
+                            Op::Unary(_, a) => touch(*a, pos),
+                            Op::Binary(_, a, b) => {
+                                touch(*a, pos);
+                                touch(*b, pos);
+                            }
+                            Op::Call { args, .. } => {
+                                for &a in args {
+                                    touch(a, pos);
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+            }
+            pos += 1;
+            match b.end.as_ref().unwrap() {
+                End::Return(Some(r)) => touch(*r, pos),
+                End::Jump(e) => {
+                    if let Some(r) = e.argument {
+                        touch(r, pos);
+                    }
+                }
+                End::Branch(r, y, n) => {
+                    touch(*r, pos);
+                    for v in [y.argument, n.argument].into_iter().flatten() {
+                        touch(v, pos);
+                    }
+                }
+                End::Return(None) => {}
+            }
+            pos += 1;
+        }
+        let mut order: Vec<_> = (0..ranges.len()).collect();
+        order.sort_unstable_by_key(|&r| (ranges[r].1, r));
+        let mut live = std::collections::BinaryHeap::<std::cmp::Reverse<(usize, usize, Id)>>::new();
+        let mut free: [Vec<Id>; 5] = Default::default();
+        for r in order {
+            if matches!(f.registers[r], Ty::Function(_)) {
+                continue;
+            }
+            let (block, start, end) = ranges[r];
+            let k = kind(f.registers[r])?;
+            while let Some(&std::cmp::Reverse((last, tag, slot))) = live.peek() {
+                if last >= start {
+                    break;
+                }
+                live.pop();
+                free[tag].push(slot);
+            }
+            let slot = if block >= f.blocks.len() {
+                layout.allocate(k)?
+            } else {
+                let slot = match free[k as usize].pop() {
+                    Some(slot) => slot,
+                    None => layout.allocate(k)?,
+                };
+                live.push(std::cmp::Reverse((end, k as usize, slot)));
+                slot
+            };
+            layout.regs[r] = slot;
+        }
+        Ok(layout)
+    }
+
+    fn local(&mut self, plan: &Checked<'_>, root: usize, p: Place) -> Result<Id, String> {
+        if let Some(&r) = self.locals.get(&p) {
+            return Ok(r);
+        }
+        let mut scope = p.scope;
+        while scope != root {
+            scope = plan.scopes[scope]
+                .parent
+                .ok_or("captured variables require the AST interpreter")?;
+        }
+        let r = self.allocate(kind(plan.scopes[p.scope].slots[p.slot])?)?;
+        self.locals.insert(p, r);
+        Ok(r)
+    }
+    fn optional(&self, r: Option<Reg>) -> Id {
+        r.map_or(NONE, |r| self.regs[r])
+    }
+    fn edge(&self, e: &Edge) -> Result<bc::Edge, String> {
+        Ok(bc::Edge {
+            target: id(e.target)?,
+            value: self.optional(e.argument),
+        })
+    }
+
+    fn binary(
+        &mut self,
+        ops: &mut Vec<bc::Op>,
+        op: &BinOp,
+        dst: Reg,
+        x: Reg,
+        y: Reg,
+        f: &Function<'_>,
+    ) -> Result<(), String> {
+        use BinOp::*;
+        let (mut b, mut c) = (self.regs[x], self.regs[y]);
+        let (left, right) = (kind(f.registers[x])?, kind(f.registers[y])?);
+        let float = left == Kind::Float || right == Kind::Float;
+        if float && left != right && !matches!(op, Eq | NotEq) {
+            let tmp = match self.conversion {
+                Some(slot) => slot,
+                None => {
+                    let slot = self.allocate(Kind::Float)?;
+                    self.conversion = Some(slot);
+                    slot
+                }
+            };
+            let src = if left == Kind::Int { &mut b } else { &mut c };
+            ops.push(bc::Op {
+                code: Code::ToFloat,
+                a: tmp,
+                b: *src,
+                c: 0,
+            });
+            *src = tmp;
+        }
+        let code = match op {
+            Eq => Code::Eq,
+            NotEq => Code::Ne,
+            Add if left == Kind::Str => Code::Concat,
+            Add if float => Code::AddF,
+            Sub if float => Code::SubF,
+            Mul if float => Code::MulF,
+            Div if float => Code::DivF,
+            Mod if float => Code::RemF,
+            Lt if float => Code::LtF,
+            LtEq if float => Code::LeF,
+            Gt if float => Code::GtF,
+            GtEq if float => Code::GeF,
+            Add => Code::AddI,
+            Sub => Code::SubI,
+            Mul => Code::MulI,
+            Div => Code::DivI,
+            Mod => Code::RemI,
+            Lt => Code::LtI,
+            LtEq => Code::LeI,
+            Gt => Code::GtI,
+            GtEq => Code::GeI,
+            LogicalAnd | LogicalOr => return Err("unlowered logical operator".into()),
+        };
+        ops.push(bc::Op {
+            code,
+            a: self.regs[dst],
+            b,
+            c,
+        });
+        Ok(())
+    }
+}
+
+fn list(layout: &Layout, lists: &mut Vec<Vec<Id>>, args: &[Reg]) -> Result<Id, String> {
+    let index = id(lists.len())?;
+    let values: Vec<_> = args.iter().map(|&r| layout.regs[r]).collect();
+    if values.contains(&NONE) {
+        return Err("passing function values requires the AST interpreter".into());
+    }
+    lists.push(values);
+    Ok(index)
+}
+
+fn function<'a>(
+    plan: &Checked<'a>,
+    f: &Function<'a>,
+    pool: &mut Pool<'a>,
+    ids: &HashMap<usize, Id>,
+) -> Result<bc::Function, String> {
+    let mut layout = Layout::new(f)?;
+    let mut lists = vec![];
+    let mut blocks = vec![];
+    let result = kind(f.result)?;
+    for block in &f.blocks {
+        let mut ops = Vec::with_capacity(block.instructions.len());
+        for inst in &block.instructions {
+            match inst {
+                Instruction::Store(p, r) => {
+                    // Function identity was resolved statically. Calls refer to
+                    // the concrete specialization directly, without a handle.
+                    if matches!(f.registers[*r], Ty::Function(_)) {
+                        continue;
+                    }
+                    let a = layout.local(plan, f.root, *p)?;
+                    ops.push(bc::Op {
+                        code: Code::Move,
+                        a,
+                        b: layout.regs[*r],
+                        c: 0,
+                    });
+                }
+                Instruction::Show(args) => {
+                    let a = list(&layout, &mut lists, args)?;
+                    ops.push(bc::Op {
+                        code: Code::Show,
+                        a,
+                        b: 0,
+                        c: 0,
+                    });
+                }
+                Instruction::Let(r, op) => {
+                    let a = layout.regs[*r];
+                    let (code, b, c) = match op {
+                        Op::Constant(lit) => (Code::Const, pool.constant(lit)?, 0),
+                        Op::Closure(_) => continue,
+                        Op::Load(_) if a == NONE => continue,
+                        Op::Load(p) => (Code::Move, layout.local(plan, f.root, *p)?, 0),
+                        Op::Unary(op, src) => {
+                            let code = match op {
+                                UnOp::Not => Code::Not,
+                                UnOp::Neg if f.registers[*r] == Ty::Int => Code::NegI,
+                                UnOp::Neg => Code::NegF,
+                            };
+                            (code, layout.regs[*src], 0)
+                        }
+                        Op::Binary(op, x, y) => {
+                            layout.binary(&mut ops, op, *r, *x, *y, f)?;
+                            continue;
+                        }
+                        Op::Call { target, args, .. } => {
+                            (Code::Call, ids[target], list(&layout, &mut lists, args)?)
+                        }
+                    };
+                    ops.push(bc::Op { code, a, b, c });
+                }
+            }
+        }
+        let end = match block.end.as_ref().unwrap() {
+            End::Jump(e) => bc::End::Jump(layout.edge(e)?),
+            End::Branch(r, y, n) => {
+                bc::End::Branch(layout.regs[*r], layout.edge(y)?, layout.edge(n)?)
+            }
+            End::Return(r) => bc::End::Return(layout.optional(*r)),
+        };
+        blocks.push(bc::Block {
+            param: layout.optional(block.parameter),
+            ops,
+            end,
+        });
+    }
+    let name = f
+        .definition
+        .map_or("entry", |def| plan.definitions[def].name);
+    Ok(bc::Function {
+        name: name.into(),
+        arity: id(f.parameters.len())?,
+        result,
+        slots: layout.slots,
+        lists,
+        blocks,
+    })
+}
+
+pub fn bytecode(plan: &Checked<'_>) -> Result<tara::Verified, String> {
+    let module = compile(plan)?;
+    let mut pool = Pool::default();
+    let ids = module
+        .keys()
+        .enumerate()
+        .map(|(i, &key)| Ok((key, id(i)?)))
+        .collect::<Result<HashMap<_, _>, String>>()?;
+    let functions = module
+        .values()
+        .map(|f| function(plan, f, &mut pool, &ids))
+        .collect::<Result<_, _>>()?;
+    tara::verify(bc::Module {
+        constants: pool.values,
+        functions,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{lexer::Lexer, parser::Parser, resolver::resolve, types::check};
+
+    fn build(source: &str) -> Result<tara::Verified, String> {
+        let program = resolve(Parser::new(Lexer::new(source)).parse_program().unwrap()).unwrap();
+        bytecode(&check(&program).unwrap())
+    }
+
+    #[test]
+    fn recycles_slots_and_pools_constants() {
+        let source = format!("make x=0 {} show(x)", "x=x+1 ".repeat(1000));
+        let verified = build(&source).unwrap();
+        let m = verified.module();
+        assert_eq!(m.constants.len(), 2);
+        assert_eq!(m.functions[0].slots.len(), 4);
+        let bytes = bc::encode(m).unwrap();
+        assert_eq!(bc::decode(&bytes).unwrap(), *m);
+        assert_eq!(bytes, bc::encode(build(&source).unwrap().module()).unwrap());
+    }
+
+    #[test]
+    fn never_silently_drops_captures() {
+        assert!(build("make x=1 func f(){return x} show(f())")
+            .err()
+            .unwrap()
+            .contains("captured"));
+    }
+}

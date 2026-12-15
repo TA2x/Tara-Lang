@@ -10,16 +10,24 @@ mod types;
 use interpreter::Interpreter;
 use lexer::Lexer;
 use parser::Parser;
-use std::{env, fs, process};
+use std::{env, fs, path::Path, process};
 
 fn main() {
     let args: Vec<String> = env::args().collect();
 
-    let (path, mode) = match &args[1..] {
-        [path] if !matches!(path.as_str(), "check" | "ir") => (path, "run"),
-        [command, path] if matches!(command.as_str(), "check" | "ir") => (path, command.as_str()),
+    let (path, mode, output) = match &args[1..] {
+        [path] if path.ends_with(".tara") => (path, "run", None),
+        [command, path] if matches!(command.as_str(), "check" | "ir" | "build") => {
+            (path, command.as_str(), None)
+        }
+        [command, path, flag, out] if command == "build" && flag == "-o" => {
+            (path, "build", Some(out))
+        }
         _ => {
-            eprintln!("Usage: {} [check|ir] <file.tara>", args[0]);
+            eprintln!(
+                "Usage: {} [check|ir|build] <file.tara> [-o file.tbc]",
+                args[0]
+            );
             process::exit(1);
         }
     };
@@ -59,6 +67,24 @@ fn main() {
             process::exit(1);
         }
     };
+    if mode == "build" {
+        let destination = output.map_or_else(|| Path::new(path).with_extension("tbc"), Into::into);
+        if destination.extension().is_none_or(|ext| ext != "tbc") {
+            eprintln!("Output must have a .tbc extension");
+            process::exit(1);
+        }
+        let result = types::ir::bytecode(&checked)
+            .and_then(|verified| tara::format::encode(verified.module()))
+            .and_then(|bytes| {
+                fs::write(&destination, bytes)
+                    .map_err(|e| format!("{}: {e}", destination.display()))
+            });
+        if let Err(message) = result {
+            eprintln!("{path}: build failed: {message}");
+            process::exit(1);
+        }
+        return;
+    }
     if mode != "run" {
         if let Err(message) = types::ir::verify(&checked, mode == "ir") {
             eprintln!("{path}: {message}");

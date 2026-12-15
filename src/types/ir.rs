@@ -2,6 +2,8 @@
 //! temporaries are single-assignment registers. Only concrete instances
 //! reached from declarations or calls in emitted code are materialized.
 mod dump;
+mod emit;
+pub use emit::bytecode;
 mod validate;
 
 use super::*;

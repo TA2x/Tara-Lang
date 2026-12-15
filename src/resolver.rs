@@ -6,6 +6,7 @@ use crate::{
     diagnostic::{Diagnostic, Span},
 };
 use std::collections::HashMap;
+use std::rc::Rc;
 
 pub struct ResolvedProgram(Program);
 
@@ -25,12 +26,12 @@ pub fn resolve(mut program: Program) -> Result<ResolvedProgram, Diagnostic> {
 }
 
 struct Resolver {
-    scopes: Vec<HashMap<String, (u32, Span)>>,
+    scopes: Vec<HashMap<Rc<str>, (u32, Span)>>,
     function_root: usize,
 }
 
 impl Resolver {
-    fn declare(&mut self, name: &str, span: Span, loop_header: bool) -> Result<(), Diagnostic> {
+    fn declare(&mut self, name: &Rc<str>, span: Span, loop_header: bool) -> Result<(), Diagnostic> {
         if !loop_header {
             for scope in self.scopes[self.function_root..].iter().rev() {
                 if let Some((_, previous)) = scope.get(name) {
@@ -44,7 +45,7 @@ impl Resolver {
             }
         }
         let scope = self.scopes.last_mut().unwrap();
-        scope.insert(name.to_owned(), (scope.len() as u32, span));
+        scope.insert(Rc::clone(name), (scope.len() as u32, span));
         Ok(())
     }
 

@@ -1,4 +1,5 @@
 use crate::diagnostic::Span;
+use std::rc::Rc;
 
 // Focus on the token introducing the operation, so a nested error
 // highlights the exact operator or name even across multiple lines.
@@ -29,15 +30,15 @@ pub enum TypeAnnotation {
 // Keep the spelling for diagnostics. Resolution fills both indices before execution.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Reference {
-    pub text: Box<str>,
+    pub text: Rc<str>,
     pub depth: u32,
     pub slot: u32,
 }
 
-impl From<String> for Reference {
-    fn from(text: String) -> Self {
+impl From<Rc<str>> for Reference {
+    fn from(text: Rc<str>) -> Self {
         Self {
-            text: text.into_boxed_str(),
+            text,
             depth: 0,
             slot: 0,
         }
@@ -103,14 +104,14 @@ pub enum UnOp {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Parameter {
     pub span: Span,
-    pub name: String,
+    pub name: Rc<str>,
     pub annotation: Option<TypeAnnotation>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum StmtKind {
     Make {
-        name: String,
+        name: Rc<str>,
         init: Expr,
     },
 
@@ -141,7 +142,7 @@ pub enum StmtKind {
     },
 
     FuncDef {
-        name: String,
+        name: Rc<str>,
         return_type: Option<TypeAnnotation>,
         params: Vec<Parameter>,
         body: Vec<Stmt>,

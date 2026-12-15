@@ -2,6 +2,7 @@ use crate::ast::{BinOp, Expr, ExprKind, Parameter, Program, Stmt, StmtKind, Type
 use crate::diagnostic::Diagnostic;
 use crate::lexer::Lexer;
 use crate::token::{Token, TokenKind};
+use std::rc::Rc;
 
 pub struct Parser<'src> {
     lexer: Lexer<'src>,
@@ -507,7 +508,7 @@ impl<'src> Parser<'src> {
         }
     }
 
-    fn expect_ident(&mut self) -> Result<String, Diagnostic> {
+    fn expect_ident(&mut self) -> Result<Rc<str>, Diagnostic> {
         if matches!(self.peek_kind(), TokenKind::Identifier(_)) {
             let tok = self.advance();
             match tok.kind {

@@ -7,7 +7,7 @@ for live error messages, ownership checks, execution and bytecode builds.
 
 ## Install
 
-1. Get `tara-language-0.1.0.vsix` from a successful
+1. Get `tara-language-0.1.1.vsix` from a successful
    [Tara for VS Code build](https://github.com/TA2x/Tara-Lang/actions/workflows/vscode.yml).
    Download the `tara-language-vsix` artifact and extract the ZIP. You can
    also [build the extension locally](#build-and-test).
@@ -15,6 +15,26 @@ for live error messages, ownership checks, execution and bytecode builds.
    on macOS. Choose **Extensions: Install from VSIX...** and select the file.
 3. Open a folder you trust and a file ending in `.tara`. Check that the
    language indicator in the status bar says **Tara**.
+
+### Choose your colors
+
+Use **Preferences: Color Theme** in the Command Palette (or press **Ctrl+K**
+then **Ctrl+T** on Windows and Linux). Preview **Tara Dark** and **Tara Light**
+with the arrow keys and press **Enter** to select one. Like other VS Code
+themes, this changes the whole editor. Keeping your current theme also works.
+Tara supplies highlighting for declarations, parameters and references
+automatically.
+
+| Code | Color |
+| --- | --- |
+| `make`, `func`, `return`, `if` | Bold purple |
+| Variables and parameters | Blue |
+| Types such as `int` | Teal |
+| Functions you define and call | Gold |
+| Built-ins such as `show` and `len` | Orange |
+| Strings | Green |
+| Numbers, booleans and `nil` | Pink |
+| Comments | Italic gray |
 
 ### Connect the compiler
 

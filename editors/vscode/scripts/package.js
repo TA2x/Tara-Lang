@@ -10,7 +10,7 @@ async function main() {
   const root = path.resolve(__dirname, '..');
   const stage = await fs.mkdtemp(path.join(os.tmpdir(), 'tara-package-'));
   try {
-    for (const item of ['package.json', 'language-configuration.json', 'README.md', 'icons', 'src', 'snippets', 'syntaxes']) {
+    for (const item of ['package.json', 'language-configuration.json', 'README.md', 'icons', 'src', 'snippets', 'syntaxes', 'themes']) {
       await fs.cp(path.join(root, item), path.join(stage, item), { recursive: true });
     }
     await fs.copyFile(path.resolve(root, '../../LICENSE.txt'), path.join(stage, 'LICENSE.txt'));

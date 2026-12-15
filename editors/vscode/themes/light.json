@@ -1,0 +1,87 @@
+{
+  "name": "Tara Light",
+  "type": "light",
+  "semanticHighlighting": true,
+  "colors": {
+    "editor.background": "#FBFCFF",
+    "editor.foreground": "#23354A",
+    "editor.lineHighlightBackground": "#EEF3FB",
+    "editor.selectionBackground": "#C7DEFA",
+    "editor.inactiveSelectionBackground": "#DAE6F6",
+    "editorLineNumber.foreground": "#68768A",
+    "editorLineNumber.activeForeground": "#234C7E",
+    "editorCursor.foreground": "#015BB1",
+    "editorIndentGuide.background1": "#DCE4EF",
+    "editorIndentGuide.activeBackground1": "#92A6BE",
+    "editorBracketMatch.background": "#DAE9FC",
+    "editorBracketMatch.border": "#45709C",
+    "editorBracketHighlight.foreground1": "#384B64",
+    "editorBracketHighlight.foreground2": "#485E7E",
+    "editorBracketHighlight.foreground3": "#425777",
+    "activityBar.background": "#EEF3FB",
+    "sideBar.background": "#F3F6FC",
+    "editorGroupHeader.tabsBackground": "#EEF3FB",
+    "tab.inactiveBackground": "#EEF3FB",
+    "tab.activeBorderTop": "#1768B3",
+    "statusBar.background": "#23496F",
+    "statusBar.foreground": "#FFFFFF",
+    "focusBorder": "#2267AE"
+  },
+  "tokenColors": [
+    {
+      "name": "Comments",
+      "scope": ["comment"],
+      "settings": { "foreground": "#4D5F76", "fontStyle": "italic" }
+    },
+    {
+      "name": "Keywords",
+      "scope": ["keyword", "storage"],
+      "settings": { "foreground": "#6D2FB1", "fontStyle": "bold" }
+    },
+    {
+      "name": "Operators",
+      "scope": ["keyword.operator", "punctuation"],
+      "settings": { "foreground": "#384B64", "fontStyle": "" }
+    },
+    {
+      "name": "Logical operators",
+      "scope": ["keyword.operator.logical.tara"],
+      "settings": { "foreground": "#6D2FB1", "fontStyle": "bold" }
+    },
+    {
+      "name": "Types",
+      "scope": ["support.type", "entity.name.type", "entity.name.class", "support.class"],
+      "settings": { "foreground": "#006C70", "fontStyle": "" }
+    },
+    {
+      "name": "Names",
+      "scope": ["variable", "entity.name.variable"],
+      "settings": { "foreground": "#115494", "fontStyle": "" }
+    },
+    {
+      "name": "Functions",
+      "scope": ["entity.name.function", "support.function"],
+      "settings": { "foreground": "#855000", "fontStyle": "" }
+    },
+    {
+      "name": "Built-ins",
+      "scope": ["support.function.builtin.tara"],
+      "settings": { "foreground": "#A33A0A", "fontStyle": "" }
+    },
+    {
+      "name": "Strings",
+      "scope": ["string"],
+      "settings": { "foreground": "#1A6B2C", "fontStyle": "" }
+    },
+    {
+      "name": "Literals",
+      "scope": ["constant"],
+      "settings": { "foreground": "#AA1653", "fontStyle": "" }
+    },
+    {
+      "name": "Escapes",
+      "scope": ["constant.character.escape"],
+      "settings": { "foreground": "#855000", "fontStyle": "bold" }
+    }
+  ]
+}

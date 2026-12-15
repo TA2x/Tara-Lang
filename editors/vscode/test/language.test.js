@@ -21,6 +21,17 @@ test('TextMate recognizes Tara types, functions, comments, and multiline strings
   const names = Object.fromEntries(lex('func int square(n: int) { # note'));
   assert.equal(names.square, 'entity.name.function.tara');
   assert.equal(names.n, 'variable.parameter.tara');
+  assert.equal(names.int, 'support.type.primitive.tara');
+  const params = Object.fromEntries(lex('func add(first, # left'));
+  assert.equal(params.first, 'variable.parameter.tara');
+  assert.equal(params['# left'], 'comment.line.number-sign.tara');
+  assert.equal(Object.fromEntries(lex('second: int) {')).second, 'variable.parameter.tara');
+  const refs = Object.fromEntries(lex('return add(first, second) != 0 and true'));
+  assert.equal(refs.first, 'variable.other.readwrite.tara');
+  assert.equal(refs.add, 'entity.name.function.call.tara');
+  assert.equal(refs.and, 'keyword.operator.logical.tara');
+  assert.equal(refs['!='], 'keyword.operator.tara');
+  assert.equal(refs.true, 'constant.language.tara');
   assert.equal(names['# note'], 'comment.line.number-sign.tara');
   const tokens = Object.fromEntries(lex('make v = view_mut(a, 0, 2)'));
   assert.equal(tokens.view_mut, 'support.function.builtin.tara');
@@ -29,7 +40,7 @@ test('TextMate recognizes Tara types, functions, comments, and multiline strings
   assert.equal(Object.fromEntries(lex('show("a\\"#b'))['\\"'], 'constant.character.escape.tara');
   assert.equal(lex('make # still text")')[0][1], 'string.quoted.double.tara');
   for (const name of ['when', 'otherwise', 'during']) {
-    assert.equal(lex(name)[0][1], 'source.tara');
+    assert.equal(lex(name)[0][1], 'variable.other.readwrite.tara');
   }
   registry.dispose();
 });

@@ -1,7 +1,7 @@
 {
   "name": "tara-language",
   "displayName": "Tara Language",
-  "description": "Language support for Tara 0.5",
+  "description": "Tara 0.5 syntax highlighting, code completion, formatting, compiler diagnostics, and Run and Build actions.",
   "version": "0.1.0",
   "publisher": "TA2x",
   "license": "GPL-3.0-only",
@@ -61,6 +61,38 @@
         "title": "Check File",
         "category": "Tara",
         "enablement": "editorLangId == tara && isWorkspaceTrusted"
+      },
+      {
+        "command": "tara.run",
+        "title": "Run File",
+        "category": "Tara",
+        "enablement": "editorLangId == tara && resourceScheme == file && isWorkspaceTrusted",
+        "icon": "$(play)"
+      },
+      {
+        "command": "tara.build",
+        "title": "Build Bytecode",
+        "category": "Tara",
+        "enablement": "editorLangId == tara && resourceScheme == file && isWorkspaceTrusted",
+        "icon": "$(tools)"
+      },
+      {
+        "command": "tara.runTvm",
+        "title": "Run File on TVM",
+        "category": "Tara",
+        "enablement": "editorLangId == tara && resourceScheme == file && isWorkspaceTrusted"
+      },
+      {
+        "command": "tara.ir",
+        "title": "Show Intermediate Representation",
+        "category": "Tara",
+        "enablement": "editorLangId == tara && resourceScheme == file && isWorkspaceTrusted"
+      },
+      {
+        "command": "tara.selectCompiler",
+        "title": "Select Compiler",
+        "category": "Tara",
+        "enablement": "isWorkspaceTrusted"
       }
     ],
     "menus": {
@@ -68,6 +100,34 @@
         {
           "command": "tara.check",
           "when": "editorLangId == tara"
+        },
+        {
+          "command": "tara.run",
+          "when": "editorLangId == tara"
+        },
+        {
+          "command": "tara.build",
+          "when": "editorLangId == tara"
+        },
+        {
+          "command": "tara.runTvm",
+          "when": "editorLangId == tara"
+        },
+        {
+          "command": "tara.ir",
+          "when": "editorLangId == tara"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "tara.run",
+          "when": "editorLangId == tara && resourceScheme == file",
+          "group": "navigation@1"
+        },
+        {
+          "command": "tara.build",
+          "when": "editorLangId == tara && resourceScheme == file",
+          "group": "navigation@2"
         }
       ]
     },

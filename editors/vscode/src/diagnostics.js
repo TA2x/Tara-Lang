@@ -77,9 +77,10 @@ function registerDiagnostics(context) {
         collection.delete(doc.uri);
         if (manual || latestWarning !== error.message) {
           latestWarning = error.message;
-          void window.showWarningMessage('Tara check failed. ' + error.message, 'Settings')
+          void window.showWarningMessage('Tara check failed. ' + error.message, 'Select Compiler', 'Settings')
             .then(choice => {
-              if (choice) return vscode.commands.executeCommand('workbench.action.openSettings', 'tara.compilerPath');
+              if (choice === 'Select Compiler') return vscode.commands.executeCommand('tara.selectCompiler');
+              if (choice === 'Settings') return vscode.commands.executeCommand('workbench.action.openSettings', 'tara.compilerPath');
             });
         }
       } finally {

@@ -8,7 +8,8 @@ function help(signature, explanation) {
 }
 
 function activate(context) {
-  require("./diagnostics").registerDiagnostics(context);
+  require('./diagnostics').registerDiagnostics(context);
+  require('./commands').registerCommands(context);
   const kinds = vscode.CompletionItemKind;
   context.subscriptions.push(
     vscode.languages.registerCompletionItemProvider('tara', {

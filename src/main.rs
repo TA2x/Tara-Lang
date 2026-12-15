@@ -8,7 +8,6 @@ use interpreter::Interpreter;
 use lexer::Lexer;
 use parser::Parser;
 use std::{env, fs, process};
-use token::TokenKind;
 
 fn main() {
     let args: Vec<String> = env::args().collect();
@@ -33,21 +32,7 @@ fn main() {
         }
     };
 
-    let tokens = {
-        let mut lexer = Lexer::new(&source);
-        let mut tokens = Vec::new();
-        loop {
-            let tok = lexer.next_token();
-            let eof = tok.kind == TokenKind::Eof;
-            tokens.push(tok);
-            if eof {
-                break;
-            }
-        }
-        tokens
-    };
-
-    let program = match Parser::new(tokens).parse_program() {
+    let program = match Parser::new(Lexer::new(&source)).parse_program() {
         Ok(p) => p,
         Err(err) => {
             eprintln!("{}", err);
@@ -55,6 +40,7 @@ fn main() {
         }
     };
 
+    drop(source);
     if let Err(err) = Interpreter::new().run(&program) {
         eprintln!("[RuntimeError] {}", err);
         process::exit(1);

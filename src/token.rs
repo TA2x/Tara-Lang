@@ -3,7 +3,7 @@ use std::fmt;
 #[derive(Debug, Clone, PartialEq)]
 pub enum TokenKind {
     // Literals
-    Integer(i64),
+    Integer(u64),
     Float(f64),
     Boolean(bool),
     Nil,
@@ -13,9 +13,9 @@ pub enum TokenKind {
     // Keywords
     Make,
     Show,
-    When,
-    Otherwise,
-    During,
+    If,
+    Else,
+    While,
     For,
     Return,
     Func,
@@ -61,6 +61,7 @@ pub enum TokenKind {
 
     Eof,
     Unknown(char),
+    Invalid(&'static str),
 }
 
 impl TokenKind {
@@ -74,9 +75,9 @@ impl TokenKind {
             TokenKind::Identifier(s) => s.clone(),
             TokenKind::Make => "make".into(),
             TokenKind::Show => "show".into(),
-            TokenKind::When => "if".into(),
-            TokenKind::Otherwise => "else".into(),
-            TokenKind::During => "while".into(),
+            TokenKind::If => "if".into(),
+            TokenKind::Else => "else".into(),
+            TokenKind::While => "while".into(),
             TokenKind::For => "for".into(),
             TokenKind::Return => "return".into(),
             TokenKind::Func => "func".into(),
@@ -110,6 +111,7 @@ impl TokenKind {
             TokenKind::Colon => ":".into(),
             TokenKind::Comma => ",".into(),
             TokenKind::Eof => "<EOF>".into(),
+            TokenKind::Invalid(message) => (*message).into(),
             TokenKind::Unknown(c) => c.to_string(),
         }
     }
@@ -124,18 +126,12 @@ impl fmt::Display for TokenKind {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Token {
     pub kind: TokenKind,
-    pub lexeme: String,
     pub line: usize,
     pub col: usize,
 }
 
 impl Token {
-    pub fn new(kind: TokenKind, lexeme: String, line: usize, col: usize) -> Self {
-        Self {
-            kind,
-            lexeme,
-            line,
-            col,
-        }
+    pub fn new(kind: TokenKind, line: usize, col: usize) -> Self {
+        Self { kind, line, col }
     }
 }

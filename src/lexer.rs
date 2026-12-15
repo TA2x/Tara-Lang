@@ -1,9 +1,7 @@
 use crate::token::{Token, TokenKind};
 
 pub struct Lexer<'src> {
-    #[allow(dead_code)]
     source: &'src str,
-    chars: Vec<char>,
     cursor: usize,
     line: usize,
     col: usize,
@@ -13,7 +11,6 @@ impl<'src> Lexer<'src> {
     pub fn new(source: &'src str) -> Self {
         Self {
             source,
-            chars: source.chars().collect(),
             cursor: 0,
             line: 1,
             col: 1,
@@ -146,8 +143,7 @@ impl<'src> Lexer<'src> {
                 }
             };
 
-            let lexeme = kind.display();
-            return Token::new(kind, lexeme, tok_line, tok_col);
+            return Token::new(kind, tok_line, tok_col);
         }
     }
 
@@ -166,11 +162,17 @@ impl<'src> Lexer<'src> {
             while self.peek().is_some_and(|c| c.is_ascii_digit()) {
                 self.advance();
             }
-            let text: String = self.chars[start..self.cursor].iter().collect();
-            TokenKind::Float(text.parse().unwrap_or(0.0))
+            let text = &self.source[start..self.cursor];
+            match text.parse::<f64>() {
+                Ok(n) if n.is_finite() => TokenKind::Float(n),
+                _ => TokenKind::Invalid("float literal out of range"),
+            }
         } else {
-            let text: String = self.chars[start..self.cursor].iter().collect();
-            TokenKind::Integer(text.parse().unwrap_or(0))
+            let text = &self.source[start..self.cursor];
+            match text.parse() {
+                Ok(n) => TokenKind::Integer(n),
+                Err(_) => TokenKind::Invalid("integer literal out of range"),
+            }
         }
     }
 
@@ -184,14 +186,14 @@ impl<'src> Lexer<'src> {
             self.advance();
         }
 
-        let word: String = self.chars[start..self.cursor].iter().collect();
+        let word = &self.source[start..self.cursor];
 
-        match word.as_str() {
+        match word {
             "make" => TokenKind::Make,
             "show" => TokenKind::Show,
-            "if" | "when" => TokenKind::When,
-            "else" | "otherwise" => TokenKind::Otherwise,
-            "while" | "during" => TokenKind::During,
+            "if" => TokenKind::If,
+            "else" => TokenKind::Else,
+            "while" => TokenKind::While,
             "for" => TokenKind::For,
             "return" => TokenKind::Return,
             "func" => TokenKind::Func,
@@ -205,7 +207,7 @@ impl<'src> Lexer<'src> {
             "bool" => TokenKind::TypeBool,
             "String" => TokenKind::TypeString,
             "void" => TokenKind::TypeVoid,
-            _ => TokenKind::Identifier(word),
+            _ => TokenKind::Identifier(word.to_owned()),
         }
     }
 
@@ -257,20 +259,20 @@ impl<'src> Lexer<'src> {
             }
         }
 
-        TokenKind::StringLit(buf)
+        TokenKind::Invalid("unterminated string literal")
     }
 
     fn peek(&self) -> Option<char> {
-        self.chars.get(self.cursor).copied()
+        self.source[self.cursor..].chars().next()
     }
 
     fn peek_next(&self) -> Option<char> {
-        self.chars.get(self.cursor + 1).copied()
+        self.source[self.cursor..].chars().nth(1)
     }
 
     fn advance(&mut self) -> Option<char> {
-        let ch = self.chars.get(self.cursor).copied()?;
-        self.cursor += 1;
+        let ch = self.source[self.cursor..].chars().next()?;
+        self.cursor += ch.len_utf8();
         if ch == '\n' {
             self.line += 1;
             self.col = 1;

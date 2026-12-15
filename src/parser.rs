@@ -1,4 +1,5 @@
-use crate::ast::{BinOp, Expr, Program, Stmt, TypeAnnotation, UnOp};
+use crate::ast::{BinOp, Expr, Parameter, Program, Stmt, TypeAnnotation, UnOp};
+use crate::lexer::Lexer;
 use crate::token::{Token, TokenKind};
 
 #[derive(Debug)]
@@ -28,14 +29,21 @@ impl std::fmt::Display for ParseError {
     }
 }
 
-pub struct Parser {
-    tokens: Vec<Token>,
-    cursor: usize,
+pub struct Parser<'src> {
+    lexer: Lexer<'src>,
+    current: Token,
+    in_function: bool,
+    depth: usize,
 }
 
-impl Parser {
-    pub fn new(tokens: Vec<Token>) -> Self {
-        Self { tokens, cursor: 0 }
+impl<'src> Parser<'src> {
+    pub fn new(mut lexer: Lexer<'src>) -> Self {
+        Self {
+            current: lexer.next_token(),
+            lexer,
+            in_function: false,
+            depth: 0,
+        }
     }
 
     pub fn parse_program(&mut self) -> Result<Program, ParseError> {
@@ -55,8 +63,8 @@ impl Parser {
             TokenKind::Make => self.parse_make()?,
             TokenKind::Show => self.parse_show()?,
             TokenKind::Return => self.parse_return()?,
-            TokenKind::When => self.parse_when()?,
-            TokenKind::During => self.parse_during()?,
+            TokenKind::If => self.parse_if()?,
+            TokenKind::While => self.parse_while()?,
             TokenKind::For => self.parse_for()?,
             TokenKind::Func => self.parse_func_def()?,
             _ => self.parse_expr_stmt()?,
@@ -86,6 +94,9 @@ impl Parser {
     }
 
     fn parse_return(&mut self) -> Result<Stmt, ParseError> {
+        if !self.in_function {
+            return Err(self.error("return outside a function"));
+        }
         self.expect(TokenKind::Return)?;
         let value = if self.check(&TokenKind::Semicolon)
             || self.check(&TokenKind::RightBrace)
@@ -98,32 +109,32 @@ impl Parser {
         Ok(Stmt::Return { value })
     }
 
-    fn parse_when(&mut self) -> Result<Stmt, ParseError> {
-        self.expect(TokenKind::When)?;
+    fn parse_if(&mut self) -> Result<Stmt, ParseError> {
+        self.expect(TokenKind::If)?;
         self.expect(TokenKind::LeftParen)?;
         let condition = self.parse_expr()?;
         self.expect(TokenKind::RightParen)?;
         let then_body = self.parse_block()?;
-        let else_body = if self.check(&TokenKind::Otherwise) {
+        let else_body = if self.check(&TokenKind::Else) {
             self.advance();
             Some(self.parse_block()?)
         } else {
             None
         };
-        Ok(Stmt::When {
+        Ok(Stmt::If {
             condition,
             then_body,
             else_body,
         })
     }
 
-    fn parse_during(&mut self) -> Result<Stmt, ParseError> {
-        self.expect(TokenKind::During)?;
+    fn parse_while(&mut self) -> Result<Stmt, ParseError> {
+        self.expect(TokenKind::While)?;
         self.expect(TokenKind::LeftParen)?;
         let condition = self.parse_expr()?;
         self.expect(TokenKind::RightParen)?;
         let body = self.parse_block()?;
-        Ok(Stmt::During { condition, body })
+        Ok(Stmt::While { condition, body })
     }
 
     fn parse_for(&mut self) -> Result<Stmt, ParseError> {
@@ -140,7 +151,7 @@ impl Parser {
         } else {
             let expr = self.parse_expr()?;
             self.expect(TokenKind::Semicolon)?;
-            Some(Box::new(Stmt::ExprStmt(expr)))
+            Some(Box::new(Stmt::Expression(expr)))
         };
 
         let condition = if self.check(&TokenKind::Semicolon) {
@@ -178,17 +189,27 @@ impl Parser {
         let name = self.expect_ident()?;
         self.expect(TokenKind::LeftParen)?;
 
-        let mut params = Vec::new();
+        let mut params: Vec<Parameter> = Vec::new();
         if !self.check(&TokenKind::RightParen) {
-            params.push(self.parse_parameter()?);
-            while self.check(&TokenKind::Comma) {
-                self.advance();
+            loop {
+                if let TokenKind::Identifier(name) = self.peek_kind() {
+                    if params.iter().any(|p| p.name == *name) {
+                        return Err(self.error(format!("duplicate parameter '{name}'")));
+                    }
+                }
                 params.push(self.parse_parameter()?);
+                if !self.check(&TokenKind::Comma) {
+                    break;
+                }
+                self.advance();
             }
         }
 
         self.expect(TokenKind::RightParen)?;
+        let outer = self.in_function;
+        self.in_function = true;
         let body = self.parse_block()?;
+        self.in_function = outer;
         Ok(Stmt::FuncDef {
             name,
             return_type,
@@ -197,13 +218,18 @@ impl Parser {
         })
     }
 
-    fn parse_parameter(&mut self) -> Result<String, ParseError> {
+    fn parse_parameter(&mut self) -> Result<Parameter, ParseError> {
         let name = self.expect_ident()?;
-        if self.check(&TokenKind::Colon) {
+        let annotation = if self.check(&TokenKind::Colon) {
             self.advance();
-            self.parse_type_annotation()?;
-        }
-        Ok(name)
+            if self.check(&TokenKind::TypeVoid) {
+                return Err(self.error("parameter cannot have type void"));
+            }
+            Some(self.parse_type_annotation()?)
+        } else {
+            None
+        };
+        Ok(Parameter { name, annotation })
     }
 
     fn parse_type_annotation(&mut self) -> Result<TypeAnnotation, ParseError> {
@@ -214,9 +240,9 @@ impl Parser {
             TokenKind::TypeString => TypeAnnotation::Str,
             TokenKind::TypeVoid => TypeAnnotation::Void,
             _ => {
-                let tok = self.current_token();
+                let tok = &self.current;
                 return Err(ParseError::new(
-                    format!("expected a type but found '{}'", tok.lexeme),
+                    format!("expected a type but found '{}'", tok.kind),
                     tok.line,
                     tok.col,
                 ));
@@ -227,10 +253,28 @@ impl Parser {
     }
 
     fn parse_expr_stmt(&mut self) -> Result<Stmt, ParseError> {
-        Ok(Stmt::ExprStmt(self.parse_expr()?))
+        Ok(Stmt::Expression(self.parse_expr()?))
+    }
+
+    // Recursive descent uses the host stack. Fail before exhausting it.
+    fn nested<T>(
+        &mut self,
+        parse: fn(&mut Self) -> Result<T, ParseError>,
+    ) -> Result<T, ParseError> {
+        if self.depth >= 96 {
+            return Err(self.error("syntax nesting limit exceeded"));
+        }
+        self.depth += 1;
+        let result = parse(self);
+        self.depth -= 1;
+        result
     }
 
     fn parse_block(&mut self) -> Result<Vec<Stmt>, ParseError> {
+        self.nested(Self::parse_block_inner)
+    }
+
+    fn parse_block_inner(&mut self) -> Result<Vec<Stmt>, ParseError> {
         self.expect(TokenKind::LeftBrace)?;
         let mut stmts = Vec::new();
         while !self.check(&TokenKind::RightBrace) && !self.at_end() {
@@ -249,7 +293,11 @@ impl Parser {
     }
 
     fn parse_assignment(&mut self) -> Result<Expr, ParseError> {
-        let lhs = self.parse_logical_or()?;
+        self.nested(Self::parse_assignment_inner)
+    }
+
+    fn parse_assignment_inner(&mut self) -> Result<Expr, ParseError> {
+        let lhs = self.parse_binary(1)?;
 
         if self.check(&TokenKind::Equal) {
             self.advance();
@@ -260,7 +308,7 @@ impl Parser {
                     value: Box::new(rhs),
                 }),
                 _ => {
-                    let tok = self.current_token();
+                    let tok = &self.current;
                     Err(ParseError::new(
                         "invalid assignment target",
                         tok.line,
@@ -273,103 +321,38 @@ impl Parser {
         }
     }
 
-    fn parse_logical_or(&mut self) -> Result<Expr, ParseError> {
-        let mut left = self.parse_logical_and()?;
-        loop {
-            let op = match self.peek_kind() {
-                TokenKind::OrOr | TokenKind::Or => Some(BinOp::LogicalOr),
-                _ => None,
-            };
-            if let Some(op) = op {
-                self.advance();
-                let right = self.parse_logical_and()?;
-                left = Expr::BinaryOp {
-                    left: Box::new(left),
-                    op,
-                    right: Box::new(right),
-                };
-            } else {
-                break;
-            }
-        }
-        Ok(left)
-    }
-
-    fn parse_logical_and(&mut self) -> Result<Expr, ParseError> {
-        let mut left = self.parse_equality_and_comparison()?;
-        loop {
-            let op = match self.peek_kind() {
-                TokenKind::AndAnd | TokenKind::And => Some(BinOp::LogicalAnd),
-                _ => None,
-            };
-            if let Some(op) = op {
-                self.advance();
-                let right = self.parse_equality_and_comparison()?;
-                left = Expr::BinaryOp {
-                    left: Box::new(left),
-                    op,
-                    right: Box::new(right),
-                };
-            } else {
-                break;
-            }
-        }
-        Ok(left)
-    }
-
-    fn parse_equality_and_comparison(&mut self) -> Result<Expr, ParseError> {
-        let mut left = self.parse_additive()?;
-        loop {
-            let op = match self.peek_kind() {
-                TokenKind::DoubleEqual => BinOp::Eq,
-                TokenKind::NotEqual => BinOp::NotEq,
-                TokenKind::Less => BinOp::Lt,
-                TokenKind::LessEqual => BinOp::LtEq,
-                TokenKind::Greater => BinOp::Gt,
-                TokenKind::GreaterEqual => BinOp::GtEq,
-                _ => break,
-            };
-            self.advance();
-            let right = self.parse_additive()?;
-            left = Expr::BinaryOp {
-                left: Box::new(left),
-                op,
-                right: Box::new(right),
-            };
-        }
-        Ok(left)
-    }
-
-    fn parse_additive(&mut self) -> Result<Expr, ParseError> {
-        let mut left = self.parse_multiplicative()?;
-        loop {
-            let op = match self.peek_kind() {
-                TokenKind::Plus => BinOp::Add,
-                TokenKind::Minus => BinOp::Sub,
-                _ => break,
-            };
-            self.advance();
-            let right = self.parse_multiplicative()?;
-            left = Expr::BinaryOp {
-                left: Box::new(left),
-                op,
-                right: Box::new(right),
-            };
-        }
-        Ok(left)
-    }
-
-    fn parse_multiplicative(&mut self) -> Result<Expr, ParseError> {
+    // Higher precedence binds more tightly. Parsing the right operand
+    // one level higher keeps operators of equal precedence left associative.
+    fn parse_binary(&mut self, minimum: u8) -> Result<Expr, ParseError> {
         let mut left = self.parse_unary()?;
+        let mut chain = 0;
         loop {
-            let op = match self.peek_kind() {
-                TokenKind::Star => BinOp::Mul,
-                TokenKind::Slash => BinOp::Div,
-                TokenKind::Percent => BinOp::Mod,
+            let (op, precedence) = match self.peek_kind() {
+                TokenKind::OrOr | TokenKind::Or => (BinOp::LogicalOr, 1),
+                TokenKind::AndAnd | TokenKind::And => (BinOp::LogicalAnd, 2),
+                TokenKind::DoubleEqual => (BinOp::Eq, 3),
+                TokenKind::NotEqual => (BinOp::NotEq, 3),
+                TokenKind::Less => (BinOp::Lt, 3),
+                TokenKind::LessEqual => (BinOp::LtEq, 3),
+                TokenKind::Greater => (BinOp::Gt, 3),
+                TokenKind::GreaterEqual => (BinOp::GtEq, 3),
+                TokenKind::Plus => (BinOp::Add, 4),
+                TokenKind::Minus => (BinOp::Sub, 4),
+                TokenKind::Star => (BinOp::Mul, 5),
+                TokenKind::Slash => (BinOp::Div, 5),
+                TokenKind::Percent => (BinOp::Mod, 5),
                 _ => break,
             };
+            if precedence < minimum {
+                break;
+            }
+            // Left-deep trees also recurse on drop.
+            chain += 1;
+            if chain > 128 {
+                return Err(self.error("binary expression too long"));
+            }
             self.advance();
-            let right = self.parse_unary()?;
+            let right = self.parse_binary(precedence + 1)?;
             left = Expr::BinaryOp {
                 left: Box::new(left),
                 op,
@@ -380,6 +363,10 @@ impl Parser {
     }
 
     fn parse_unary(&mut self) -> Result<Expr, ParseError> {
+        self.nested(Self::parse_unary_inner)
+    }
+
+    fn parse_unary_inner(&mut self) -> Result<Expr, ParseError> {
         let op = match self.peek_kind() {
             TokenKind::Minus => Some(UnOp::Neg),
             TokenKind::Not => Some(UnOp::Not),
@@ -388,6 +375,11 @@ impl Parser {
 
         if let Some(op) = op {
             self.advance();
+            // The magnitude of i64::MIN is one larger than i64::MAX.
+            if op == UnOp::Neg && self.peek_kind() == &TokenKind::Integer(i64::MIN.unsigned_abs()) {
+                self.advance();
+                return Ok(Expr::Integer(i64::MIN));
+            }
             let operand = self.parse_unary()?;
             Ok(Expr::UnaryOp {
                 op,
@@ -400,40 +392,36 @@ impl Parser {
 
     fn parse_primary(&mut self) -> Result<Expr, ParseError> {
         match self.peek_kind() {
-            TokenKind::Integer(_) => {
-                let tok = self.advance().unwrap();
-                match tok.kind {
-                    TokenKind::Integer(n) => Ok(Expr::Integer(n)),
-                    _ => unreachable!(),
-                }
+            TokenKind::Invalid(message) => Err(self.error(*message)),
+            TokenKind::Integer(n) => {
+                let value =
+                    i64::try_from(*n).map_err(|_| self.error("integer literal out of range"))?;
+                self.advance();
+                Ok(Expr::Integer(value))
             }
-            TokenKind::Float(_) => {
-                let tok = self.advance().unwrap();
-                match tok.kind {
-                    TokenKind::Float(f) => Ok(Expr::Float(f)),
-                    _ => unreachable!(),
-                }
+            TokenKind::Float(n) => {
+                let value = *n;
+                self.advance();
+                Ok(Expr::Float(value))
             }
-            TokenKind::Boolean(_) => {
-                let tok = self.advance().unwrap();
-                match tok.kind {
-                    TokenKind::Boolean(b) => Ok(Expr::Boolean(b)),
-                    _ => unreachable!(),
-                }
+            TokenKind::Boolean(b) => {
+                let value = *b;
+                self.advance();
+                Ok(Expr::Boolean(value))
             }
             TokenKind::Nil => {
                 self.advance();
                 Ok(Expr::Nil)
             }
             TokenKind::StringLit(_) => {
-                let tok = self.advance().unwrap();
+                let tok = self.advance();
                 match tok.kind {
                     TokenKind::StringLit(s) => Ok(Expr::StringLit(s)),
                     _ => unreachable!(),
                 }
             }
             TokenKind::Identifier(_) => {
-                let tok = self.advance().unwrap();
+                let tok = self.advance();
                 let name = match tok.kind {
                     TokenKind::Identifier(n) => n,
                     _ => unreachable!(),
@@ -454,7 +442,7 @@ impl Parser {
                 Ok(Expr::Grouped(Box::new(inner)))
             }
             TokenKind::Unknown(ch) => {
-                let tok = self.current_token();
+                let tok = &self.current;
                 Err(ParseError::new(
                     format!("unknown character '{}'", ch),
                     tok.line,
@@ -462,11 +450,11 @@ impl Parser {
                 ))
             }
             _ => {
-                let tok = self.current_token();
+                let tok = &self.current;
                 Err(ParseError::new(
                     format!(
                         "unexpected '{}' — expected a literal, identifier, or '('",
-                        tok.lexeme
+                        tok.kind
                     ),
                     tok.line,
                     tok.col,
@@ -487,11 +475,13 @@ impl Parser {
         Ok(exprs)
     }
 
-    fn peek_kind(&self) -> TokenKind {
-        self.tokens
-            .get(self.cursor)
-            .map(|t| t.kind.clone())
-            .unwrap_or(TokenKind::Eof)
+    fn error(&self, message: impl Into<String>) -> ParseError {
+        let tok = &self.current;
+        ParseError::new(message, tok.line, tok.col)
+    }
+
+    fn peek_kind(&self) -> &TokenKind {
+        &self.current.kind
     }
 
     fn peek_is_type(&self) -> bool {
@@ -506,31 +496,20 @@ impl Parser {
     }
 
     fn check(&self, expected: &TokenKind) -> bool {
-        std::mem::discriminant(&self.peek_kind()) == std::mem::discriminant(expected)
+        std::mem::discriminant(self.peek_kind()) == std::mem::discriminant(expected)
     }
 
-    fn advance(&mut self) -> Option<Token> {
-        if self.cursor < self.tokens.len() {
-            let dummy = Token::new(TokenKind::Eof, "\0".into(), 0, 0);
-            let consumed = std::mem::replace(&mut self.tokens[self.cursor], dummy);
-            self.cursor += 1;
-            Some(consumed)
-        } else {
-            None
-        }
+    fn advance(&mut self) -> Token {
+        std::mem::replace(&mut self.current, self.lexer.next_token())
     }
 
     fn expect(&mut self, expected: TokenKind) -> Result<Token, ParseError> {
         if self.check(&expected) {
-            Ok(self.advance().unwrap())
+            Ok(self.advance())
         } else {
-            let tok = self.current_token();
+            let tok = &self.current;
             Err(ParseError::new(
-                format!(
-                    "expected '{}' but found '{}'",
-                    expected.display(),
-                    tok.lexeme
-                ),
+                format!("expected '{}' but found '{}'", expected.display(), tok.kind),
                 tok.line,
                 tok.col,
             ))
@@ -539,26 +518,19 @@ impl Parser {
 
     fn expect_ident(&mut self) -> Result<String, ParseError> {
         if matches!(self.peek_kind(), TokenKind::Identifier(_)) {
-            let tok = self.advance().unwrap();
+            let tok = self.advance();
             match tok.kind {
                 TokenKind::Identifier(name) => Ok(name),
                 _ => unreachable!(),
             }
         } else {
-            let tok = self.current_token();
+            let tok = &self.current;
             Err(ParseError::new(
-                format!("expected identifier but found '{}'", tok.lexeme),
+                format!("expected identifier but found '{}'", tok.kind),
                 tok.line,
                 tok.col,
             ))
         }
-    }
-
-    fn current_token(&self) -> &Token {
-        self.tokens
-            .get(self.cursor)
-            .or_else(|| self.tokens.last())
-            .expect("token list is never empty")
     }
 
     fn at_end(&self) -> bool {
@@ -569,23 +541,11 @@ impl Parser {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::lexer::Lexer;
 
     #[test]
     fn parses_if_else_and_logical_and_modulo_ops() {
         let source = "make x = 1; if (x < 2) { show(1); } else { show(2); } make y = 5 % 2; make z = true and false; make w = true || false;";
-        let mut lexer = Lexer::new(source);
-        let mut tokens = Vec::new();
-
-        loop {
-            let token = lexer.next_token();
-            tokens.push(token.clone());
-            if token.kind == TokenKind::Eof {
-                break;
-            }
-        }
-
-        let mut parser = Parser::new(tokens);
+        let mut parser = Parser::new(Lexer::new(source));
         let program = parser.parse_program().expect("program should parse");
         assert_eq!(program.stmts.len(), 5);
     }

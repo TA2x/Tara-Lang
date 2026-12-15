@@ -1,36 +1,49 @@
-use crate::ast::{BinOp, Expr, Program, Stmt, UnOp};
-use std::collections::HashMap;
+use crate::ast::{BinOp, Expr, Parameter, Program, Stmt, TypeAnnotation, UnOp};
+use std::{collections::HashMap, io::Write, rc::Rc};
+
+// A call consumes at least a statement and an expression frame. Leave
+// headroom for the Rust debug build on targets with a 1 MiB main stack.
+const MAX_DEPTH: usize = 128;
 
 #[derive(Debug, Clone, PartialEq)]
-pub enum Value {
+enum Value<'a> {
     Integer(i64),
     Float(f64),
-    Str(String),
+    Str(Rc<str>),
     Bool(bool),
     Func {
-        params: Vec<String>,
-        body: Vec<Stmt>,
+        params: &'a [Parameter],
+        body: &'a [Stmt],
+        return_type: Option<TypeAnnotation>,
+        defining_scope: ScopeId,
     },
     Nil,
 }
 
-impl Value {
-    pub fn display(&self) -> String {
-        match self {
-            Value::Integer(n) => n.to_string(),
-            Value::Float(f) => {
-                let s = f.to_string();
-                if s.ends_with(".0") {
-                    s[..s.len() - 2].to_string()
-                } else {
-                    s
-                }
-            }
-            Value::Str(s) => s.clone(),
-            Value::Bool(b) => b.to_string(),
-            Value::Func { .. } => "<func>".into(),
-            Value::Nil => "nil".into(),
-        }
+impl Value<'_> {
+    fn check_type(&self, annotation: Option<TypeAnnotation>) -> Result<(), String> {
+        let expected = match (annotation, self) {
+            (None, _)
+            | (Some(TypeAnnotation::Int), Self::Integer(_))
+            | (Some(TypeAnnotation::Float), Self::Float(_))
+            | (Some(TypeAnnotation::Bool), Self::Bool(_))
+            | (Some(TypeAnnotation::Str), Self::Str(_))
+            | (Some(TypeAnnotation::Void), Self::Nil) => return Ok(()),
+            (Some(TypeAnnotation::Int), _) => "int",
+            (Some(TypeAnnotation::Float), _) => "float",
+            (Some(TypeAnnotation::Bool), _) => "bool",
+            (Some(TypeAnnotation::Str), _) => "String",
+            (Some(TypeAnnotation::Void), _) => "nil",
+        };
+        let actual = match self {
+            Self::Integer(_) => "int",
+            Self::Float(_) => "float",
+            Self::Bool(_) => "bool",
+            Self::Str(_) => "String",
+            Self::Nil => "nil",
+            Self::Func { .. } => "function",
+        };
+        Err(format!("expected {expected}, got {actual}"))
     }
 
     pub fn is_truthy(&self) -> bool {
@@ -44,98 +57,147 @@ impl Value {
     }
 }
 
+impl std::fmt::Display for Value<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Integer(n) => write!(f, "{n}"),
+            Self::Float(n) => write!(f, "{n}"),
+            Self::Str(s) => f.write_str(s),
+            Self::Bool(b) => write!(f, "{b}"),
+            Self::Func { .. } => f.write_str("<func>"),
+            Self::Nil => f.write_str("nil"),
+        }
+    }
+}
+
 #[derive(Debug)]
-enum Signal {
+enum Signal<'a> {
     Continue,
-    Return(Value),
+    Return(Value<'a>),
 }
 
-struct Env {
-    scopes: Vec<HashMap<String, Value>>,
+// A stack slot may be reused after return. The generation prevents a nested
+// function from silently binding to a different invocation in that slot.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct ScopeId {
+    index: usize,
+    generation: u64,
 }
 
-impl Env {
-    fn new() -> Self {
-        Self {
-            scopes: vec![HashMap::new()],
-        }
-    }
-
-    fn push(&mut self) {
-        self.scopes.push(HashMap::new());
-    }
-
-    fn pop(&mut self) {
-        if self.scopes.len() > 1 {
-            self.scopes.pop();
-        }
-    }
-
-    fn define_current(&mut self, name: String, val: Value) {
-        if let Some(scope) = self.scopes.last_mut() {
-            scope.insert(name, val);
-        }
-    }
-
-    fn declare_or_assign(&mut self, name: String, val: Value) {
-        if self.assign(&name, val.clone()) {
-            return;
-        }
-        self.define_current(name, val);
-    }
-
-    fn get(&self, name: &str) -> Option<Value> {
-        for scope in self.scopes.iter().rev() {
-            if let Some(v) = scope.get(name) {
-                return Some(v.clone());
-            }
-        }
-        None
-    }
-
-    fn assign(&mut self, name: &str, val: Value) -> bool {
-        for scope in self.scopes.iter_mut().rev() {
-            if scope.contains_key(name) {
-                scope.insert(name.to_string(), val);
-                return true;
-            }
-        }
-        false
-    }
+#[derive(Default)]
+struct Scope<'a> {
+    generation: u64,
+    parent: Option<usize>,
+    function_root: bool,
+    bindings: HashMap<&'a str, (Value<'a>, Option<TypeAnnotation>)>,
 }
 
-pub struct Interpreter {
-    env: Env,
+pub struct Interpreter<'a> {
+    scopes: Vec<Scope<'a>>,
+    generation: u64,
+    depth: usize,
 }
 
-impl Interpreter {
+impl<'a> Interpreter<'a> {
     pub fn new() -> Self {
-        Self { env: Env::new() }
+        Self {
+            scopes: vec![Scope::default()],
+            generation: 0,
+            depth: 0,
+        }
     }
 
-    pub fn run(&mut self, program: &Program) -> Result<(), String> {
-        for stmt in &program.stmts {
-            match self.exec(stmt)? {
-                Signal::Return(_) | Signal::Continue => {}
+    fn current(&self) -> usize {
+        self.scopes.len() - 1
+    }
+
+    fn scoped(
+        &mut self,
+        parent: usize,
+        function_root: bool,
+        run: impl FnOnce(&mut Self) -> Result<Signal<'a>, String>,
+    ) -> Result<Signal<'a>, String> {
+        self.generation += 1;
+        self.scopes.push(Scope {
+            parent: Some(parent),
+            generation: self.generation,
+            function_root,
+            ..Scope::default()
+        });
+        let result = run(self);
+        self.scopes.pop();
+        result
+    }
+
+    // Repeated 'make' updates loop variables but never overwrites the
+    // enclosing function's locals. Explicit assignment follows lexical parents.
+    fn find(&self, name: &str, local_only: bool) -> Option<usize> {
+        let mut index = self.current();
+        loop {
+            let scope = &self.scopes[index];
+            if scope.bindings.contains_key(name) {
+                return Some(index);
             }
+            if local_only && scope.function_root {
+                return None;
+            }
+            index = scope.parent?;
+        }
+    }
+
+    fn get(&self, name: &str) -> Option<Value<'a>> {
+        let index = self.find(name, false)?;
+        Some(self.scopes[index].bindings[name].0.clone())
+    }
+
+    fn store(&mut self, name: &'a str, value: Value<'a>, declare: bool) -> Result<(), String> {
+        match self.find(name, declare) {
+            Some(index) => {
+                let (slot, annotation) = self.scopes[index].bindings.get_mut(name).unwrap();
+                value
+                    .check_type(*annotation)
+                    .map_err(|e| format!("'{name}': {e}"))?;
+                *slot = value;
+            }
+            None if declare => {
+                let index = self.current();
+                self.scopes[index].bindings.insert(name, (value, None));
+            }
+            None => return Err(format!("'{name}' is not declared — use `make` first")),
         }
         Ok(())
     }
 
-    fn exec(&mut self, stmt: &Stmt) -> Result<Signal, String> {
+    pub fn run(&mut self, program: &'a Program) -> Result<(), String> {
+        self.exec_statements(&program.stmts).map(|_| ())
+    }
+
+    fn exec(&mut self, stmt: &'a Stmt) -> Result<Signal<'a>, String> {
+        if self.depth >= MAX_DEPTH {
+            return Err("execution nesting limit exceeded".into());
+        }
+        self.depth += 1;
+        let result = self.exec_inner(stmt);
+        self.depth -= 1;
+        result
+    }
+
+    fn exec_inner(&mut self, stmt: &'a Stmt) -> Result<Signal<'a>, String> {
         match stmt {
             Stmt::Make { name, init } => {
                 let val = self.eval(init)?;
-                self.env.declare_or_assign(name.clone(), val);
+                self.store(name, val, true)?;
                 Ok(Signal::Continue)
             }
 
             Stmt::Show { args } => {
-                let parts: Result<Vec<String>, String> = args
-                    .iter()
-                    .map(|arg| self.eval(arg).map(|v| v.display()))
-                    .collect();
-                println!("{}", parts?.join(""));
+                let mut line = String::new();
+                for arg in args {
+                    use std::fmt::Write as _;
+                    write!(line, "{}", self.eval(arg)?).expect("writing to a String cannot fail");
+                }
+                writeln!(std::io::stdout().lock(), "{line}")
+                    .map_err(|err| format!("output failed: {err}"))?;
                 Ok(Signal::Continue)
             }
 
@@ -147,7 +209,7 @@ impl Interpreter {
                 Ok(Signal::Return(val))
             }
 
-            Stmt::When {
+            Stmt::If {
                 condition,
                 then_body,
                 else_body,
@@ -161,7 +223,7 @@ impl Interpreter {
                 }
             }
 
-            Stmt::During { condition, body } => {
+            Stmt::While { condition, body } => {
                 while self.eval(condition)?.is_truthy() {
                     match self.exec_block(body)? {
                         Signal::Return(v) => return Ok(Signal::Return(v)),
@@ -176,92 +238,100 @@ impl Interpreter {
                 condition,
                 update,
                 body,
-            } => {
-                self.env.push();
-
-                if let Some(s) = init {
-                    self.exec(s)?;
+            } => self.scoped(self.current(), false, |this| {
+                match init.as_deref() {
+                    Some(Stmt::Make { name, init }) => {
+                        let value = this.eval(init)?;
+                        let index = this.current();
+                        this.scopes[index].bindings.insert(name, (value, None));
+                    }
+                    Some(stmt) => {
+                        this.exec(stmt)?;
+                    }
+                    None => {}
                 }
-
                 loop {
-                    let keep_going = match condition {
-                        Some(cond) => self.eval(cond)?.is_truthy(),
-                        None => true,
-                    };
-                    if !keep_going {
-                        break;
-                    }
-
-                    match self.exec_block(body)? {
-                        Signal::Return(v) => {
-                            self.env.pop();
-                            return Ok(Signal::Return(v));
+                    if let Some(cond) = condition {
+                        if !this.eval(cond)?.is_truthy() {
+                            break;
                         }
-                        Signal::Continue => {}
                     }
-
+                    if let signal @ Signal::Return(_) = this.exec_block(body)? {
+                        return Ok(signal);
+                    }
                     if let Some(upd) = update {
-                        self.eval(upd)?;
+                        this.eval(upd)?;
                     }
                 }
-
-                self.env.pop();
                 Ok(Signal::Continue)
-            }
+            }),
 
             Stmt::FuncDef {
-                name, params, body, ..
+                name,
+                params,
+                body,
+                return_type,
             } => {
+                let index = self.current();
                 let func = Value::Func {
-                    params: params.clone(),
-                    body: body.clone(),
+                    params,
+                    body,
+                    return_type: *return_type,
+                    defining_scope: ScopeId {
+                        index,
+                        generation: self.scopes[index].generation,
+                    },
                 };
-                self.env.declare_or_assign(name.clone(), func);
+                self.scopes[index].bindings.insert(name, (func, None));
                 Ok(Signal::Continue)
             }
 
-            Stmt::ExprStmt(expr) => {
+            Stmt::Expression(expr) => {
                 self.eval(expr)?;
                 Ok(Signal::Continue)
             }
         }
     }
 
-    fn exec_block(&mut self, stmts: &[Stmt]) -> Result<Signal, String> {
-        self.env.push();
+    fn exec_statements(&mut self, stmts: &'a [Stmt]) -> Result<Signal<'a>, String> {
         for stmt in stmts {
-            match self.exec(stmt)? {
-                Signal::Return(v) => {
-                    self.env.pop();
-                    return Ok(Signal::Return(v));
-                }
-                Signal::Continue => {}
+            if let signal @ Signal::Return(_) = self.exec(stmt)? {
+                return Ok(signal);
             }
         }
-        self.env.pop();
         Ok(Signal::Continue)
     }
 
-    fn eval(&mut self, expr: &Expr) -> Result<Value, String> {
+    fn exec_block(&mut self, stmts: &'a [Stmt]) -> Result<Signal<'a>, String> {
+        self.scoped(self.current(), false, |this| this.exec_statements(stmts))
+    }
+
+    fn eval(&mut self, expr: &'a Expr) -> Result<Value<'a>, String> {
+        if self.depth >= MAX_DEPTH {
+            return Err("execution nesting limit exceeded".into());
+        }
+        self.depth += 1;
+        let result = self.eval_inner(expr);
+        self.depth -= 1;
+        result
+    }
+
+    fn eval_inner(&mut self, expr: &'a Expr) -> Result<Value<'a>, String> {
         match expr {
             Expr::Integer(n) => Ok(Value::Integer(*n)),
             Expr::Float(f) => Ok(Value::Float(*f)),
-            Expr::StringLit(s) => Ok(Value::Str(s.clone())),
+            Expr::StringLit(s) => Ok(Value::Str(Rc::from(s.as_str()))),
             Expr::Boolean(b) => Ok(Value::Bool(*b)),
             Expr::Nil => Ok(Value::Nil),
 
             Expr::Identifier(name) => self
-                .env
                 .get(name)
                 .ok_or_else(|| format!("undefined variable '{}'", name)),
 
             Expr::Assignment { name, value } => {
                 let val = self.eval(value)?;
-                if self.env.assign(name, val.clone()) {
-                    Ok(val)
-                } else {
-                    Err(format!("'{}' is not declared — use `make` first", name))
-                }
+                self.store(name, val.clone(), false)?;
+                Ok(val)
             }
 
             Expr::BinaryOp { left, op, right } => {
@@ -294,9 +364,9 @@ impl Interpreter {
                 let val = self.eval(operand)?;
                 match op {
                     UnOp::Neg => match val {
-                        Value::Integer(n) => Ok(Value::Integer(-n)),
+                        Value::Integer(n) => checked(n.checked_neg()),
                         Value::Float(f) => Ok(Value::Float(-f)),
-                        _ => Err(format!("unary `-` on non-numeric value: {}", val.display())),
+                        _ => Err(format!("unary `-` on non-numeric value: {val}")),
                     },
                     UnOp::Not => Ok(Value::Bool(!val.is_truthy())),
                 }
@@ -308,16 +378,24 @@ impl Interpreter {
         }
     }
 
-    fn call_function(&mut self, callee: &str, args: &[Expr]) -> Result<Value, String> {
+    fn call_function(&mut self, callee: &str, args: &'a [Expr]) -> Result<Value<'a>, String> {
         let func = self
-            .env
             .get(callee)
-            .ok_or_else(|| format!("undefined function '{}'", callee))?;
-
-        let (params, body) = match func {
-            Value::Func { params, body } => (params, body),
-            _ => return Err(format!("'{}' is not a function", callee)),
+            .ok_or_else(|| format!("undefined function '{callee}'"))?;
+        let Value::Func {
+            params,
+            body,
+            return_type,
+            defining_scope,
+        } = func
+        else {
+            return Err(format!("'{callee}' is not a function"));
         };
+        let parent = defining_scope.index;
+        if self.scopes.get(parent).map(|scope| scope.generation) != Some(defining_scope.generation)
+        {
+            return Err(format!("defining scope of '{callee}' has expired"));
+        }
 
         if args.len() != params.len() {
             return Err(format!(
@@ -328,38 +406,48 @@ impl Interpreter {
             ));
         }
 
-        let arg_vals: Vec<Value> = args
-            .iter()
-            .map(|arg| self.eval(arg))
-            .collect::<Result<_, _>>()?;
-
-        self.env.push();
-        for (param, val) in params.into_iter().zip(arg_vals) {
-            self.env.define_current(param, val);
+        let mut bindings = HashMap::with_capacity(params.len());
+        for (param, arg) in params.iter().zip(args) {
+            let value = self.eval(arg)?;
+            value
+                .check_type(param.annotation)
+                .map_err(|e| format!("'{callee}' argument '{}': {e}", param.name))?;
+            bindings.insert(param.name.as_str(), (value, param.annotation));
         }
 
-        let mut ret = Value::Nil;
-        match self.exec_block(&body)? {
-            Signal::Return(v) => ret = v,
-            Signal::Continue => {}
-        }
-
-        self.env.pop();
-        Ok(ret)
+        let signal = self.scoped(parent, true, |this| {
+            let index = this.current();
+            this.scopes[index].bindings = bindings;
+            this.exec_statements(body)
+        })?;
+        let result = match signal {
+            Signal::Return(value) => value,
+            Signal::Continue => Value::Nil,
+        };
+        result
+            .check_type(return_type)
+            .map_err(|e| format!("'{callee}' return: {e}"))?;
+        Ok(result)
     }
 }
 
-fn apply_binop(left: &Value, op: &BinOp, right: &Value) -> Result<Value, String> {
+fn checked<'a>(value: Option<i64>) -> Result<Value<'a>, String> {
+    value
+        .map(Value::Integer)
+        .ok_or_else(|| "integer overflow".into())
+}
+
+fn apply_binop<'a>(left: &Value<'a>, op: &BinOp, right: &Value<'a>) -> Result<Value<'a>, String> {
     match (left, op, right) {
-        (Value::Integer(a), BinOp::Add, Value::Integer(b)) => Ok(Value::Integer(a + b)),
-        (Value::Integer(a), BinOp::Sub, Value::Integer(b)) => Ok(Value::Integer(a - b)),
-        (Value::Integer(a), BinOp::Mul, Value::Integer(b)) => Ok(Value::Integer(a * b)),
+        (Value::Integer(a), BinOp::Add, Value::Integer(b)) => checked(a.checked_add(*b)),
+        (Value::Integer(a), BinOp::Sub, Value::Integer(b)) => checked(a.checked_sub(*b)),
+        (Value::Integer(a), BinOp::Mul, Value::Integer(b)) => checked(a.checked_mul(*b)),
         (Value::Integer(_), BinOp::Div, Value::Integer(0)) => {
             Err("integer division by zero".into())
         }
-        (Value::Integer(a), BinOp::Div, Value::Integer(b)) => Ok(Value::Integer(a / b)),
+        (Value::Integer(a), BinOp::Div, Value::Integer(b)) => checked(a.checked_div(*b)),
         (Value::Integer(_), BinOp::Mod, Value::Integer(0)) => Err("modulo by zero".into()),
-        (Value::Integer(a), BinOp::Mod, Value::Integer(b)) => Ok(Value::Integer(a % b)),
+        (Value::Integer(a), BinOp::Mod, Value::Integer(b)) => checked(a.checked_rem(*b)),
 
         (Value::Float(a), BinOp::Add, Value::Float(b)) => Ok(Value::Float(a + b)),
         (Value::Float(a), BinOp::Sub, Value::Float(b)) => Ok(Value::Float(a - b)),
@@ -368,9 +456,7 @@ fn apply_binop(left: &Value, op: &BinOp, right: &Value) -> Result<Value, String>
             Err("float division by zero".into())
         }
         (Value::Float(a), BinOp::Div, Value::Float(b)) => Ok(Value::Float(a / b)),
-        (Value::Float(a), BinOp::Mod, Value::Float(b)) if *b == 0.0 => {
-            Err("modulo by zero".into())
-        }
+        (Value::Float(a), BinOp::Mod, Value::Float(b)) if *b == 0.0 => Err("modulo by zero".into()),
         (Value::Float(a), BinOp::Mod, Value::Float(b)) => Ok(Value::Float(a % b)),
 
         (Value::Integer(a), BinOp::Add, Value::Float(b)) => Ok(Value::Float(*a as f64 + b)),
@@ -389,12 +475,10 @@ fn apply_binop(left: &Value, op: &BinOp, right: &Value) -> Result<Value, String>
             Err("modulo by zero".into())
         }
         (Value::Integer(a), BinOp::Mod, Value::Float(b)) => Ok(Value::Float(*a as f64 % b)),
-        (Value::Float(a), BinOp::Mod, Value::Integer(b)) if *b == 0 => {
-            Err("modulo by zero".into())
-        }
+        (Value::Float(a), BinOp::Mod, Value::Integer(b)) if *b == 0 => Err("modulo by zero".into()),
         (Value::Float(a), BinOp::Mod, Value::Integer(b)) => Ok(Value::Float(a % *b as f64)),
 
-        (Value::Str(a), BinOp::Add, Value::Str(b)) => Ok(Value::Str(format!("{}{}", a, b))),
+        (Value::Str(a), BinOp::Add, Value::Str(b)) => Ok(Value::Str(format!("{}{}", a, b).into())),
 
         (Value::Integer(a), BinOp::Lt, Value::Integer(b)) => Ok(Value::Bool(a < b)),
         (Value::Integer(a), BinOp::LtEq, Value::Integer(b)) => Ok(Value::Bool(a <= b)),
@@ -420,9 +504,7 @@ fn apply_binop(left: &Value, op: &BinOp, right: &Value) -> Result<Value, String>
 
         _ => Err(format!(
             "type error: cannot apply {:?} to {} and {}",
-            op,
-            left.display(),
-            right.display()
+            op, left, right
         )),
     }
 }

@@ -1,0 +1,160 @@
+use std::{
+    fs,
+    process::{Command, Output},
+    sync::atomic::{AtomicUsize, Ordering},
+};
+
+fn run(source: &str) -> Output {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let path = std::env::temp_dir().join(format!(
+        "tara-{}-{}.tara",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    fs::write(&path, source).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_Tara"))
+        .arg(&path)
+        .output()
+        .unwrap();
+    fs::remove_file(path).unwrap();
+    output
+}
+
+fn expect(source: &str, expected: &str) {
+    let out = run(source);
+    assert!(
+        out.status.success(),
+        "{source}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(String::from_utf8(out.stdout).unwrap(), expected);
+}
+
+fn rejects(source: &str, message: &str) {
+    let out = run(source);
+    let error = String::from_utf8(out.stderr).unwrap();
+    assert_eq!(out.status.code(), Some(1), "{error}");
+    assert!(error.contains(message), "{source}: {error}");
+}
+
+#[test]
+fn control_flow_keywords_and_identifiers() {
+    expect("make when=0 make otherwise=1 make during=2 while(when<during){when=when+otherwise} if(when==2){show(when)}else{show(0)}","2\n");
+    for source in ["when(true){}", "if(false){} otherwise{}", "during(false){}"] {
+        rejects(source, "ParseError");
+    }
+}
+
+#[test]
+fn malformed_source_fails_before_execution() {
+    rejects(
+        "show(1)\nmake x = \"oops",
+        "line 2, col 10] unterminated string",
+    );
+    rejects("show(\"🎉\") @", "line 1, col 11");
+    rejects("if(false){return 3}", "return outside");
+    rejects("func f(x,x){}", "duplicate parameter");
+    rejects("func f(x:void){}", "cannot have type void");
+    rejects("show(18446744073709551616)", "literal out of range");
+    rejects("show(9223372036854775808)", "literal out of range");
+    rejects(
+        &format!("show({}.1)", "9".repeat(400)),
+        "float literal out of range",
+    );
+}
+
+#[test]
+fn arithmetic_and_short_circuiting() {
+    expect(
+        "show(10-2*3-1,\",\",10%3,\",\",2+1.5) show(true or missing) show(false && 1/0)",
+        "3,1,3.5\ntrue\nfalse\n",
+    );
+    expect("show(-9223372036854775808)", "-9223372036854775808\n");
+    for expr in [
+        "9223372036854775807+1",
+        "-9223372036854775808-1",
+        "9223372036854775807*2",
+        "-9223372036854775808/-1",
+        "-9223372036854775808%-1",
+        "--9223372036854775808",
+    ] {
+        rejects(expr, "integer overflow");
+    }
+    rejects("1/0", "division by zero");
+    rejects("1%0", "modulo by zero");
+}
+
+#[test]
+fn annotations_and_arity_are_checked() {
+    rejects("func f(x:int){} f(false)", "argument 'x': expected int");
+    rejects("func int f(){return true} f()", "return: expected int");
+    rejects("func String f(){} f()", "expected String, got nil");
+    rejects("func void f(){return 1} f()", "expected nil, got int");
+    rejects("func f(x:float){x=false} f(1.0)", "expected float");
+    rejects("func f(x){} f()", "expects 1 arg");
+    expect("func id(a){ return a } show(id(\"π\"),id(1))", "π1\n");
+}
+
+#[test]
+fn functions_see_definitions_and_never_unrelated_callers() {
+    rejects(
+        "func f(){return x} func g(x){return f()} g(5)",
+        "undefined variable 'x'",
+    );
+    expect("make x=1 func read(){return x} func f(x){func local(){return x} show(read(),local())} f(2) show(x)", "12\n1\n");
+    expect(
+        "make x=1 func f(){make x=2} f() show(x) func g(){x=3} g() show(x)",
+        "1\n3\n",
+    );
+    rejects(
+        "func f(x){func get(){return x} return get} make g=f(1) func h(x){return g()} h(2)",
+        "scope of 'g' has expired",
+    );
+}
+
+#[test]
+fn loops_preserve_outer_bindings_and_unwind_on_return() {
+    expect(
+        "make i=8 make sum=0 for(make i=0;i<4;i=i+1){make sum=sum+i} show(i,sum)",
+        "86\n",
+    );
+    expect(
+        "func int f(){for(;;){while(true){return 7}}} show(f())",
+        "7\n",
+    );
+}
+
+#[test]
+fn excessive_nesting_reports_an_error() {
+    rejects(
+        "func recurse(){return recurse()} recurse()",
+        "execution nesting limit",
+    );
+    rejects(&format!("{}0", "!".repeat(10000)), "syntax nesting limit");
+    rejects(
+        &format!("{}0", "1+".repeat(10000)),
+        "binary expression too long",
+    );
+}
+
+#[test]
+fn bundled_programs_run() {
+    for file in fs::read_dir("examples").unwrap() {
+        let path = file.unwrap().path();
+        if path.extension().is_none_or(|ext| ext != "tara") {
+            continue;
+        }
+        let out = run(&fs::read_to_string(&path).unwrap());
+        assert!(
+            out.status.success(),
+            "{}: {}",
+            path.display(),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let stdout = String::from_utf8(out.stdout).unwrap();
+        assert!(!stdout.contains("FAIL:"), "{stdout}");
+        if path.ends_with("functions_test.tara") {
+            assert_eq!(stdout.matches("PASS:").count(), 19);
+        }
+    }
+}

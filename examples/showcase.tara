@@ -110,3 +110,5 @@ if (flag1) {
     show("Flag1 is true")
 }
 if (!flag2) {
+    show("Flag2 is false")
+}

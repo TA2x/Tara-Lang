@@ -1,4 +1,4 @@
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum TypeAnnotation {
     Int,
     Float,
@@ -64,6 +64,12 @@ pub enum UnOp {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub struct Parameter {
+    pub name: String,
+    pub annotation: Option<TypeAnnotation>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub enum Stmt {
     Make {
         name: String,
@@ -78,13 +84,13 @@ pub enum Stmt {
         value: Option<Expr>,
     },
 
-    When {
+    If {
         condition: Expr,
         then_body: Vec<Stmt>,
         else_body: Option<Vec<Stmt>>,
     },
 
-    During {
+    While {
         condition: Expr,
         body: Vec<Stmt>,
     },
@@ -99,11 +105,11 @@ pub enum Stmt {
     FuncDef {
         name: String,
         return_type: Option<TypeAnnotation>,
-        params: Vec<String>,
+        params: Vec<Parameter>,
         body: Vec<Stmt>,
     },
 
-    ExprStmt(Expr),
+    Expression(Expr),
 }
 
 #[derive(Debug, Clone, PartialEq)]

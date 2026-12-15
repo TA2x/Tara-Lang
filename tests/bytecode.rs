@@ -261,9 +261,15 @@ fn rebuilding_preserves_last_good_file_and_never_truncates_linked_input() {
 
 #[test]
 fn single_bit_changes_are_rejected_or_safely_executable_with_limits() {
-    let case = Case::new(
+    for source in [
         "func int f(x:int){return x*2} for(make i=0;i<3;i=i+1){if(i==0 || i>1){show(f(i))}}",
-    );
+        include_str!("../spec/v0.5/collections.tara"),
+    ] {
+        check_mutations(&Case::new(source));
+    }
+}
+
+fn check_mutations(case: &Case) {
     let mut bytes = fs::read(case.build()).unwrap();
     let limits = Limits {
         frames: 10,

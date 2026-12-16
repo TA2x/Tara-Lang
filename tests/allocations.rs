@@ -218,3 +218,53 @@ fn packed_storage_scales_with_width_and_only_cloning_duplicates_it() {
         assert_eq!((live, peak, allocations), (0, 2 * size, 2), "{kind:?}");
     }
 }
+
+#[test]
+fn shared_objects_release_one_buffer_on_last_drop_or_trap() {
+    use Code::*;
+    let measure = |copies: usize, trap: bool| {
+        let mut ops = vec![];
+        let mut emit = |code, a, b| ops.push(Op { code, a, b, c: 0 });
+        emit(Const, 0, 0);
+        emit(NewArray, 1, 0);
+        emit(Construct, 2, 1);
+        emit(Downgrade, 4, 2);
+        for _ in 0..copies {
+            emit(Move, 3, 2);
+        }
+        emit(Drop, 2, 0);
+        if trap {
+            emit(DivI, 0, 0);
+        } else {
+            emit(Drop, 3, 0);
+        }
+        let module = verify(Module {
+            shapes: vec![vec![Kind::Array]],
+            constants: vec![Value::Int(0)],
+            functions: vec![Function {
+                name: "entry".into(),
+                arity: 0,
+                result: Kind::Nil,
+                slots: vec![
+                    Kind::Int,
+                    Kind::Array,
+                    Kind::Object(0),
+                    Kind::Object(0),
+                    Kind::Weak(0),
+                ],
+                lists: vec![vec![0; ELEMENTS], vec![1], vec![2]],
+                blocks: vec![Block {
+                    param: NONE,
+                    ops,
+                    end: End::Return(NONE),
+                }],
+            }],
+        })
+        .unwrap();
+        count(&module, trap)
+    };
+    let one = measure(1, false);
+    assert_eq!(one.buffers, 1);
+    assert_eq!(measure(1000, false), one);
+    assert_eq!(measure(1000, true).buffers, 1);
+}

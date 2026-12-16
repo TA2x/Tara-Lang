@@ -1135,3 +1135,81 @@ fn class_receivers_are_evaluated_before_arguments() {
     success(&out);
     assert_eq!(out.stdout, b"122\n");
 }
+
+#[test]
+fn weak_lifetimes_include_returns_short_lived_arguments_and_loop_cleanup() {
+    let case = Case::new(
+        "
+        class A{init(){}}
+        func observe(a:A):Weak<A>{ return weak(a) }
+        func temporary(flag:bool):Weak<A>{
+            make x=A()
+            if(flag){return weak(x)}
+            return observe(x)
+        }
+        make a=A()
+        make w:Weak<A>=weak(a)
+        if(true){
+            make b=upgrade(w)
+            a=A()
+            show(alive(w))
+        }
+        show(alive(w),alive(temporary(true)),alive(temporary(false)),alive(observe(A())))
+        make i=0
+        while(i<4){
+            make local=A()
+            w=weak(local)
+            i+=1
+        }
+        show(alive(w))
+    ",
+    );
+    let out = case.compare();
+    success(&out);
+    assert_eq!(out.stdout, b"true\nfalsefalsefalsefalse\nfalse\n");
+}
+
+#[test]
+fn expired_weak_upgrade_traps_and_wrong_types_are_rejected() {
+    let case = Case::new("class A{init(){}} make w=weak(A()) make x=upgrade(w)");
+    let bytes = fs::read(case.build()).unwrap();
+    for code in [
+        format::Code::Downgrade,
+        format::Code::Alive,
+        format::Code::Construct,
+    ] {
+        let mut m = format::decode(&bytes).unwrap();
+        let ops = &mut m.functions[0].blocks[0].ops;
+        ops.iter_mut()
+            .find(|op| op.code == format::Code::Upgrade)
+            .unwrap()
+            .code = code;
+        assert!(verify(m).is_err());
+    }
+    let mut m = format::decode(&bytes).unwrap();
+    let slots = &mut m.functions[0].slots;
+    *slots
+        .iter_mut()
+        .find(|k| matches!(k, format::Kind::Weak(_)))
+        .unwrap() = format::Kind::Weak(666);
+    assert!(verify(m).is_err());
+    failure(&case.compare(), "expired weak reference");
+    for bad in [
+        "weak(1)",
+        "alive(A())",
+        "upgrade(A())",
+        "weak()",
+        "make x:Weak<A>=weak(B())",
+    ] {
+        let src = format!("class A{{init(){{}}}} class B{{init(){{}}}} {bad}");
+        let result = Case::new(&src).invoke(TARA, &["check", "input.tara"]);
+        failure(
+            &result,
+            if bad.starts_with("make") {
+                "E4001"
+            } else {
+                "E4100"
+            },
+        );
+    }
+}

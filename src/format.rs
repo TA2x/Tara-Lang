@@ -37,7 +37,7 @@ macro_rules! array_kinds {
         tags!(Kind {
             Nil=0, Int=1, Float=2, Bool=3, Str=4, Text=6, TextSlice=8,
             I8=10,I16=11,I32=12,I128=13,U8=14,U16=15,U32=16,U64=17,U128=18,F32=19,Char=20,
-            $($owner=$a, $shared=$s, $unique=$m,)+ ; Record(Id)=60, Resource(Id)=61, Object(Id)=62
+            $($owner=$a, $shared=$s, $unique=$m,)+ ; Record(Id)=60, Resource(Id)=61, Object(Id)=62, Weak(Id)=63
         });
         impl Kind {
             pub fn array(self) -> Option<Self> {
@@ -88,7 +88,7 @@ array_kinds! {
 impl Kind {
     pub fn shape(self) -> Option<Id> {
         match self {
-            Self::Record(id) | Self::Resource(id) | Self::Object(id) => Some(id),
+            Self::Record(id) | Self::Resource(id) | Self::Object(id) | Self::Weak(id) => Some(id),
             _ => None,
         }
     }
@@ -113,7 +113,7 @@ tags!(Code {
     Get=48, Set=49, Push=50, Borrow=51, BorrowMut=52,
     Cast=53, NegN=54, AddN=55, SubN=56, MulN=57, DivN=58, RemN=59,
     LtN=60, LeN=61, GtN=62, GeN=63,
-    Construct=64, Field=65, Update=66, Invoke=67,
+    Construct=64, Field=65, Update=66, Invoke=67, Downgrade=68, Alive=69, Upgrade=70,
 });
 
 #[derive(Debug, Clone, PartialEq)]
@@ -137,6 +137,15 @@ pub struct View {
     pub(crate) kind: Kind,
 }
 
+#[derive(Debug, Clone)]
+pub struct WeakObject(pub(crate) std::rc::Weak<[std::cell::RefCell<Value>]>);
+
+impl PartialEq for WeakObject {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.ptr_eq(&other.0)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Value {
     Nil,
@@ -149,6 +158,7 @@ pub enum Value {
     Owned(Box<Buffer>),
     Record(Kind, Rc<[Value]>),
     Object(Id, Rc<[std::cell::RefCell<Value>]>),
+    Weak(Id, WeakObject),
     Slice(View),
 }
 impl Value {
@@ -156,6 +166,7 @@ impl Value {
         match self {
             Self::Record(k, _) => *k,
             Self::Object(id, _) => Kind::Object(*id),
+            Self::Weak(id, _) => Kind::Weak(*id),
             Self::Nil => Kind::Nil,
             Self::Int(_) => Kind::Int,
             Self::Fixed(n) => n.kind(),
@@ -220,12 +231,22 @@ pub struct Module {
 
 impl Module {
     pub fn minor(&self) -> u16 {
-        if self.functions.iter().any(|f| {
-            f.slots
-                .iter()
-                .chain([&f.result])
-                .any(|k| matches!(k, Kind::Object(_)))
-        }) {
+        if self
+            .shapes
+            .iter()
+            .flatten()
+            .any(|k| matches!(k, Kind::Weak(_)))
+            || self.functions.iter().any(|f| {
+                f.slots
+                    .iter()
+                    .chain([&f.result])
+                    .any(|k| matches!(k, Kind::Object(_) | Kind::Weak(_)))
+                    || f.blocks
+                        .iter()
+                        .flat_map(|b| &b.ops)
+                        .any(|op| op.code.tag() >= Code::Downgrade.tag())
+            })
+        {
             return 5;
         }
         if !self.shapes.is_empty()
@@ -479,6 +500,7 @@ impl<'a> Reader<'a> {
             60 => Ok(Kind::Record(self.id()?)),
             61 => Ok(Kind::Resource(self.id()?)),
             62 => Ok(Kind::Object(self.id()?)),
+            63 => Ok(Kind::Weak(self.id()?)),
             tag => Kind::try_from(tag),
         }
     }

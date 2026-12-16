@@ -23,6 +23,7 @@ pub enum TypeAnnotation {
     Enum(u16),
     Record(u16, bool),
     Object(u16),
+    Weak(u16),
     Fixed(tara::format::Kind),
     Array(tara::format::Kind),
     Int,
@@ -115,6 +116,9 @@ impl Expr {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Builtin {
+    Weak,
+    Alive,
+    Upgrade,
     Array,
     Text,
     Move,
@@ -130,6 +134,9 @@ pub enum Builtin {
 impl Builtin {
     pub fn named(name: &str) -> Option<Self> {
         Some(match name {
+            "weak" => Self::Weak,
+            "alive" => Self::Alive,
+            "upgrade" => Self::Upgrade,
             "array" => Self::Array,
             "text" => Self::Text,
             "move" => Self::Move,
@@ -152,7 +159,10 @@ impl Builtin {
     }
 
     pub fn needs_place(self) -> bool {
-        !matches!(self, Self::Array | Self::Text)
+        !matches!(
+            self,
+            Self::Array | Self::Text | Self::Weak | Self::Alive | Self::Upgrade
+        )
     }
 }
 

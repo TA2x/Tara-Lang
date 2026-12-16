@@ -1,0 +1,30 @@
+class Player {
+    public health: int32
+    init(health: int32) { self.health = health }
+}
+
+class Scoreboard {
+    private target: Weak<Player>
+
+    init(player: Player) { target = weak(player) }
+
+    public func display(): void {
+        if (alive(target)) {
+            make player = upgrade(target)
+            show("Health ", player.health)
+        } else {
+            show("Player left")
+        }
+    }
+}
+
+make player = Player(100)
+make board = Scoreboard(player)
+board.display()
+if (true) {
+    make teammate = player
+    player = Player(50)
+    teammate.health -= 25
+    board.display()
+}
+board.display()

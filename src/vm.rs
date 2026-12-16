@@ -176,6 +176,19 @@ fn dispatch(
                 Move => left().clone(),
                 Take => buffer::transfer(&mut frame[b as usize]),
                 Drop => Nil,
+                Downgrade | Alive | Upgrade => {
+                    let value = &frame[f.lists[b as usize][0] as usize];
+                    match (code, value) {
+                        (Downgrade, Object(id, fields)) => {
+                            Value::Weak(*id, WeakObject(std::rc::Rc::downgrade(fields)))
+                        }
+                        (Alive, Value::Weak(_, weak)) => Bool(weak.0.strong_count() != 0),
+                        (Upgrade, Value::Weak(id, weak)) => {
+                            Object(*id, weak.0.upgrade().ok_or("expired weak reference")?)
+                        }
+                        _ => unreachable!("verified reference operation"),
+                    }
+                }
                 Construct if matches!(f.slots[a as usize], Kind::Object(_)) => {
                     let args = &f.lists[b as usize];
                     // Charge the reference counts even for an empty class.

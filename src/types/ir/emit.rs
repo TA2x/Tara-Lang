@@ -64,6 +64,7 @@ fn kind(ty: Ty) -> Result<Kind, String> {
     Ok(match ty {
         Ty::Enum(_) => Kind::Str,
         Ty::Object(id) => Kind::Object(id),
+        Ty::Weak(id) => Kind::Weak(id),
         Ty::Record(id, false) => Kind::Record(id),
         Ty::Record(id, true) => Kind::Resource(id),
         Ty::Fixed(k) => k,
@@ -96,6 +97,7 @@ struct Layout {
     regs: Vec<Id>,
     locals: HashMap<Place, Id>,
     conversion: Option<Id>,
+    drops: HashMap<usize, Vec<Id>>,
 }
 
 impl Layout {
@@ -114,6 +116,7 @@ impl Layout {
             regs: vec![NONE; f.registers.len()],
             locals: HashMap::new(),
             conversion: None,
+            drops: HashMap::new(),
         };
         for (slot, &ty) in f.parameters.iter().enumerate() {
             let r = layout.allocate(kind(ty)?)?;
@@ -301,6 +304,11 @@ impl Layout {
                 slot
             };
             layout.regs[r] = slot;
+            // Only the temporaries allocated here own a separate handle.
+            // Local aliases are released at scope exit, never at last read.
+            if matches!(k, Kind::Object(_) | Kind::Weak(_)) {
+                layout.drops.entry(end).or_default().push(slot);
+            }
         }
         Ok(layout)
     }
@@ -405,6 +413,19 @@ fn list(layout: &Layout, lists: &mut Vec<Vec<Id>>, args: &[Reg]) -> Result<Id, S
     Ok(index)
 }
 
+fn emit_drops(layout: &Layout, position: usize, ops: &mut Vec<bc::Op>) {
+    if let Some(slots) = layout.drops.get(&position) {
+        for &a in slots {
+            ops.push(bc::Op {
+                code: Code::Drop,
+                a,
+                b: 0,
+                c: 0,
+            });
+        }
+    }
+}
+
 fn function<'a>(
     plan: &Checked<'a>,
     f: &Function<'a>,
@@ -416,9 +437,11 @@ fn function<'a>(
     let mut lists = vec![];
     let mut blocks = vec![];
     let result = kind(f.result)?;
+    let mut position = 0;
     for block in &f.blocks {
         let mut ops = Vec::with_capacity(block.instructions.len());
         for inst in &block.instructions {
+            position += 1;
             if plan.collections {
                 match inst {
                     Instruction::Let(
@@ -502,6 +525,9 @@ fn function<'a>(
                         Op::Take(p, _) => (Code::Take, layout.local(plan, f.root, *p)?, 0),
                         Op::Builtin(op, args, field, _) => {
                             let code = match op {
+                                Builtin::Weak => Code::Downgrade,
+                                Builtin::Alive => Code::Alive,
+                                Builtin::Upgrade => Code::Upgrade,
                                 Builtin::Array => Code::NewArray,
                                 Builtin::Text => Code::NewText,
                                 Builtin::View => Code::Borrow,
@@ -532,6 +558,7 @@ fn function<'a>(
                         }
                         Op::Binary(op, x, y) => {
                             layout.binary(&mut ops, op, *r, *x, *y, f)?;
+                            emit_drops(&layout, position, &mut ops);
                             continue;
                         }
                         Op::Call {
@@ -557,7 +584,9 @@ fn function<'a>(
                     }
                 }
             }
+            emit_drops(&layout, position, &mut ops);
         }
+        position += 2;
         let end = match block.end.as_ref().unwrap() {
             End::Jump(e) => bc::End::Jump(layout.edge(e)?),
             End::Branch(r, y, n) => {

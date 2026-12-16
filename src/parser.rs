@@ -58,7 +58,7 @@ impl<'src> Parser<'src> {
     fn parse_enum(&mut self) -> Result<(), Diagnostic> {
         self.advance();
         let name = self.expect_ident()?;
-        if &*name == "Array"
+        if matches!(&*name, "Array" | "Weak")
             || self.record(&name).is_some()
             || self.enumeration(&name).is_some()
             || self.enums.len() >= 4096
@@ -102,7 +102,7 @@ impl<'src> Parser<'src> {
         let mut private = std::collections::HashSet::new();
         self.advance();
         let name = self.expect_ident()?;
-        if &*name == "Array"
+        if matches!(&*name, "Array" | "Weak")
             || self.record(&name).is_some()
             || self.enumeration(&name).is_some()
             || self.records.len() >= 4096
@@ -546,20 +546,35 @@ impl<'src> Parser<'src> {
     }
 
     fn parse_type_annotation(&mut self) -> Result<TypeAnnotation, Diagnostic> {
-        // Array remains an ordinary name outside type annotations.
-        if matches!(self.peek_kind(), TokenKind::Identifier(name) if &**name == "Array") {
+        if matches!(self.peek_kind(), TokenKind::Identifier(name) if matches!(&**name,"Array"|"Weak"))
+        {
+            let weak = matches!(self.peek_kind(), TokenKind::Identifier(name) if &**name=="Weak");
             use tara::format::Kind;
             self.advance();
             self.expect(TokenKind::Less)?;
-            let element = match self.peek_kind() {
-                TokenKind::Fixed(k) => *k,
-                TokenKind::TypeInt => Kind::Int,
-                TokenKind::TypeFloat => Kind::Float,
-                TokenKind::TypeBool => Kind::Bool,
-                TokenKind::TypeChar => Kind::Char,
-                _ => return Err(self.error("expected a numeric, bool or char array element type")),
+            let annotation = if weak {
+                let name = self.expect_ident()?;
+                let id = self
+                    .record(&name)
+                    .filter(|&id| self.records[id as usize].class)
+                    .ok_or_else(|| self.error("Weak needs a previously declared class"))?;
+                TypeAnnotation::Weak(id)
+            } else {
+                let element = match self.peek_kind() {
+                    TokenKind::Fixed(k) => *k,
+                    TokenKind::TypeInt => Kind::Int,
+                    TokenKind::TypeFloat => Kind::Float,
+                    TokenKind::TypeBool => Kind::Bool,
+                    TokenKind::TypeChar => Kind::Char,
+                    _ => {
+                        return Err(
+                            self.error("expected a numeric, bool or char array element type")
+                        )
+                    }
+                };
+                self.advance();
+                TypeAnnotation::Array(element)
             };
-            self.advance();
             // In `Array<byte>=array()` the lexer combines the closing
             // bracket and the assignment. Leave the assignment for parse_make.
             if self.check(&TokenKind::GreaterEqual) {
@@ -568,7 +583,7 @@ impl<'src> Parser<'src> {
             } else {
                 self.expect(TokenKind::Greater)?;
             }
-            return Ok(TypeAnnotation::Array(element));
+            return Ok(annotation);
         }
         let annotation = match self.peek_kind() {
             TokenKind::Identifier(name) if self.enumeration(name).is_some() => {

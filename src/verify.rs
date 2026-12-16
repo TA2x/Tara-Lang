@@ -20,9 +20,14 @@ pub fn verify_with_context(
     explain: impl Fn(usize, usize, usize, String) -> String,
 ) -> Result<Verified, String> {
     if module.constants.iter().any(|v| {
-        v.kind().shape().is_some()
-            || !v.kind().scalar()
-            || matches!(v, Value::Fixed(n) if !n.kind().extended())
+        matches!(
+            v,
+            Value::Record(..)
+                | Value::Object(..)
+                | Value::Weak(..)
+                | Value::Owned(_)
+                | Value::Slice(_)
+        ) || matches!(v, Value::Fixed(n) if !n.kind().extended())
     }) {
         return Err("non-scalar constant".into());
     }
@@ -34,10 +39,10 @@ pub fn verify_with_context(
     // nested loans or unbounded recursion when copying and dropping fields.
     let mut resources = Vec::with_capacity(module.shapes.len());
     for fields in &module.shapes {
-        if fields
-            .iter()
-            .any(|k| k.shape().is_some() || k.view() || *k == Kind::Nil)
-        {
+        if fields.iter().any(|k| match k {
+            Kind::Weak(id) => *id as usize >= module.shapes.len(),
+            _ => k.shape().is_some() || k.view() || *k == Kind::Nil,
+        }) {
             return Err("invalid struct field".into());
         }
         resources.push(fields.iter().any(|k| k.owned()));
@@ -46,7 +51,8 @@ pub fn verify_with_context(
         for k in f.slots.iter().chain([&f.result]) {
             if let Some(id) = k.shape() {
                 if id as usize >= resources.len()
-                    || (!matches!(k, Kind::Object(_)) && resources[id as usize] != k.owned())
+                    || (!matches!(k, Kind::Object(_) | Kind::Weak(_))
+                        && resources[id as usize] != k.owned())
                 {
                     return Err("invalid struct layout or ownership".into());
                 }
@@ -205,10 +211,25 @@ fn instruction(
     let list = |n: Id| f.lists.get(n as usize).ok_or("invalid argument list");
     let fields = |k: Kind| {
         k.shape()
+            .filter(|_| !matches!(k, Weak(_)))
             .map(|id| &m.shapes[id as usize])
             .ok_or("expected struct")
     };
     let result = match code {
+        Downgrade | Alive | Upgrade => {
+            let &[r] = list(b)?.as_slice() else {
+                return Err("expected one reference".into());
+            };
+            if c != 0 {
+                return Err("reserved reference operand".into());
+            }
+            match (code, get(r)?) {
+                (Downgrade, Object(id)) => Weak(id),
+                (Alive, Weak(_)) => Bool,
+                (Upgrade, Weak(id)) => Object(id),
+                _ => return Err("invalid reference type".into()),
+            }
+        }
         Construct => {
             let dest = kind(f, a)?;
             let layout = fields(dest)?;
@@ -250,7 +271,10 @@ fn instruction(
             return Ok(());
         }
         Drop => {
-            if b != 0 || c != 0 || (!kind(f, a)?.owned() && !matches!(kind(f, a)?, Object(_))) {
+            if b != 0
+                || c != 0
+                || (!kind(f, a)?.owned() && !matches!(kind(f, a)?, Object(_) | Weak(_)))
+            {
                 return Err("invalid drop".into());
             }
             // Conditional cleanup is safe even on a path that moved out.

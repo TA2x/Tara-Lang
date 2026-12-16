@@ -18,6 +18,7 @@ pub enum Ty {
     Enum(u16),
     Record(u16, bool),
     Object(u16),
+    Weak(u16),
     Fixed(Kind),
     Int,
     Float,
@@ -39,6 +40,7 @@ impl From<TypeAnnotation> for Ty {
     fn from(annotation: TypeAnnotation) -> Self {
         match annotation {
             TypeAnnotation::Enum(id) => Ty::Enum(id),
+            TypeAnnotation::Weak(id) => Ty::Weak(id),
             TypeAnnotation::Object(id) => Ty::Object(id),
             TypeAnnotation::Record(id, unique) => Ty::Record(id, unique),
             TypeAnnotation::Fixed(k) => Ty::Fixed(k),
@@ -58,6 +60,7 @@ impl fmt::Display for Ty {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Ty::Enum(id) => return write!(f, "enum#{id}"),
+            Ty::Weak(id) => return write!(f, "Weak<class#{id}>"),
             Ty::Object(id) => return write!(f, "class#{id}"),
             Ty::Record(id, _) => return write!(f, "struct#{id}"),
             Ty::Fixed(k) => k.numeric_name(),
@@ -112,7 +115,7 @@ impl Ty {
     }
 
     fn needs_drop(self) -> bool {
-        self.owned() || matches!(self, Self::Object(_))
+        self.owned() || matches!(self, Self::Object(_) | Self::Weak(_))
     }
 
     fn owned(self) -> bool {
@@ -131,6 +134,10 @@ fn builtin_type(op: Builtin, args: &[Ty], empty: Option<Kind>) -> Option<Ty> {
     let int = |t: &Ty| matches!(t, Int | Unknown);
     let accepts = |k: Kind, x: Ty| x == Unknown || x == Ty::element(k);
     Some(match (op, args) {
+        (Builtin::Weak, [Object(id)]) => Weak(*id),
+        (Builtin::Alive, [Weak(_) | Unknown]) => Bool,
+        (Builtin::Upgrade, [Weak(id)]) => Object(*id),
+        (Builtin::Weak | Builtin::Upgrade, [Unknown]) => Unknown,
         (Builtin::Array, []) => Array(empty.unwrap_or(Kind::Int)),
         (Builtin::Array, [Unknown, ..]) => Unknown,
         (Builtin::Array, [first, rest @ ..]) => {
@@ -170,6 +177,9 @@ fn builtin_type(op: Builtin, args: &[Ty], empty: Option<Kind>) -> Option<Ty> {
 pub fn binary_result(op: &BinOp, left: Ty, right: Ty) -> Option<Ty> {
     use BinOp::*;
     use Ty::*;
+    if matches!(left, Weak(_)) || matches!(right, Weak(_)) {
+        return None;
+    }
     if matches!(left, Enum(_) | Object(_)) || matches!(right, Enum(_) | Object(_)) {
         return (matches!(op, Eq | NotEq)
             && (left == right || left == Unknown || right == Unknown))
@@ -647,7 +657,10 @@ impl<'a> Checked<'a> {
             }
             StmtKind::Show { args } => {
                 for arg in args {
-                    if matches!(self.expr(ctx, arg)?, Ty::Record(..) | Ty::Object(_)) {
+                    if matches!(
+                        self.expr(ctx, arg)?,
+                        Ty::Record(..) | Ty::Object(_) | Ty::Weak(_)
+                    ) {
                         return Err(Diagnostic::new("E4201", arg.span, "show individual fields"));
                     }
                 }
@@ -1005,7 +1018,11 @@ impl<'a> Checked<'a> {
                         expr.span,
                         format!(
                             "'{}' expects {} arg(s), got {}",
-                            callee.text,
+                            if offset == 0 {
+                                callee.text.trim_end_matches("#init")
+                            } else {
+                                callee.member.as_deref().unwrap_or(&callee.text)
+                            },
                             params.len(),
                             args.len()
                         ),

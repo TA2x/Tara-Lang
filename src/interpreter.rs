@@ -49,6 +49,7 @@ impl Value<'_> {
             (Some(TypeAnnotation::Array(_)), _) => "Array",
             (Some(TypeAnnotation::Text), _) => "Text",
             (Some(TypeAnnotation::Str), _) => "String",
+            (Some(TypeAnnotation::Weak(_)), _) => "weak reference",
             (Some(TypeAnnotation::Object(_)), _) => "class",
             (Some(TypeAnnotation::Void), _) => "nil",
         };

@@ -7,6 +7,7 @@ fn suffix(ty: Ty) -> &'static str {
         Ty::Enum(_) => "enum",
         Ty::Record(..) => "struct",
         Ty::Object(_) => "class",
+        Ty::Weak(_) => "weak",
         Ty::Fixed(k) => k.numeric_name(),
         Ty::Int => "i64",
         Ty::Float => "f64",

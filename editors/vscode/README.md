@@ -46,7 +46,7 @@ If Tara 0.7 is on the editor's `PATH`, you're ready. Otherwise, install
 [Rust](https://rustup.rs/) and run these commands from a terminal.
 
 ```sh
-git clone --branch integration/tara-0.7 https://github.com/TA2x/Tara-Lang.git
+git clone https://github.com/TA2x/Tara-Lang.git
 cd Tara-Lang
 cargo build --locked --release --bin Tara
 ```

@@ -197,6 +197,7 @@ impl<'src> Parser<'src> {
             TokenKind::Make | TokenKind::Const => self.parse_make()?,
             TokenKind::Show => self.parse_show()?,
             TokenKind::Return => self.parse_return()?,
+            TokenKind::Match => self.parse_match()?,
             TokenKind::If => self.parse_if()?,
             TokenKind::While => self.parse_while()?,
             TokenKind::For => self.parse_for()?,
@@ -262,6 +263,58 @@ impl<'src> Parser<'src> {
             Some(self.parse_expr()?)
         };
         Ok(StmtKind::Return { value })
+    }
+
+    fn parse_match(&mut self) -> Result<StmtKind, Diagnostic> {
+        self.advance();
+        let value = self.parse_expr()?;
+        self.expect(TokenKind::LeftBrace)?;
+        let mut arms = Vec::new();
+        while !self.check(&TokenKind::RightBrace) {
+            let span = self.current.span;
+            let pattern = if matches!(self.peek_kind(),TokenKind::Identifier(n) if &**n=="_") {
+                self.advance();
+                None
+            } else {
+                let p = self.parse_unary()?;
+                let valid = match &p.kind {
+                    ExprKind::Variant(..)
+                    | ExprKind::Boolean(_)
+                    | ExprKind::Integer(_)
+                    | ExprKind::Wide(_)
+                    | ExprKind::Char(_)
+                    | ExprKind::StringLit(_) => true,
+                    ExprKind::UnaryOp {
+                        op: UnOp::Neg,
+                        operand,
+                    } => matches!(operand.kind, ExprKind::Integer(_) | ExprKind::Wide(_)),
+                    _ => false,
+                };
+                if !valid {
+                    return Err(Diagnostic::new(
+                        "E4204",
+                        span,
+                        "expected an enum variant, integer, bool, char, string or _",
+                    ));
+                }
+                Some(p)
+            };
+            self.expect(TokenKind::Arrow)?;
+            let body = self.parse_block()?;
+            arms.push(crate::ast::MatchArm {
+                span,
+                pattern,
+                body,
+            });
+            if self.check(&TokenKind::Comma) {
+                self.advance();
+            }
+        }
+        if arms.is_empty() {
+            return Err(self.error("match needs at least one arm"));
+        }
+        self.advance();
+        Ok(StmtKind::Match { value, arms })
     }
 
     fn parse_if(&mut self) -> Result<StmtKind, Diagnostic> {

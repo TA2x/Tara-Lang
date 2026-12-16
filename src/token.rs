@@ -15,6 +15,8 @@ pub enum TokenKind {
     // Keywords
     Make,
     Const,
+    Match,
+    Arrow,
     Enum,
     Struct,
     Dot,
@@ -85,6 +87,8 @@ impl TokenKind {
             TokenKind::Nil => "nil".into(),
             TokenKind::StringLit(s) => format!("\"{}\"", s),
             TokenKind::Identifier(s) => s.to_string(),
+            TokenKind::Match => "match".into(),
+            TokenKind::Arrow => "=>".into(),
             TokenKind::Enum => "enum".into(),
             TokenKind::Struct => "struct".into(),
             TokenKind::Dot => ".".into(),

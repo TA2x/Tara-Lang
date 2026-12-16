@@ -193,7 +193,18 @@ pub struct Parameter {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub struct MatchArm {
+    pub span: Span,
+    pub pattern: Option<Expr>,
+    pub body: Vec<Stmt>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub enum StmtKind {
+    Match {
+        value: Expr,
+        arms: Vec<MatchArm>,
+    },
     Make {
         name: Rc<str>,
         annotation: Option<TypeAnnotation>,

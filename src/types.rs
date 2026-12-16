@@ -317,6 +317,7 @@ pub struct NumericPlan {
 
 #[derive(Default)]
 pub struct Checked<'a> {
+    enums: &'a [crate::ast::EnumDef],
     records: &'a [crate::ast::RecordDef],
     methods: HashMap<(u16, &'a str), usize>,
     scopes: Vec<Scope>,
@@ -337,6 +338,7 @@ pub struct Checked<'a> {
 
 pub fn check(program: &ResolvedProgram) -> Result<Checked<'_>, Diagnostic> {
     let mut checker = Checked {
+        enums: program.enums(),
         records: program.records(),
         collections: !program.records().is_empty() || !program.enums().is_empty(),
         entry: program.statements(),
@@ -496,6 +498,80 @@ impl<'a> Checked<'a> {
         self.statements(inner, body)
     }
 
+    fn match_arms(
+        &mut self,
+        ctx: Context,
+        value: &'a Expr,
+        arms: &'a [crate::ast::MatchArm],
+    ) -> Result<bool, Diagnostic> {
+        self.collections = true;
+        let ty = self.expr(ctx, value)?;
+        let finite = match ty {
+            Ty::Enum(id) => Some(self.enums[id as usize].variants.len()),
+            Ty::Bool => Some(2),
+            Ty::Char | Ty::Str | Ty::Int | Ty::Unknown => None,
+            Ty::Fixed(k) if k != Kind::F32 => None,
+            _ => {
+                return Err(Diagnostic::new(
+                    "E4204",
+                    value.span,
+                    format!("cannot match {ty}"),
+                ))
+            }
+        };
+        // Pattern kinds are restricted by the parser. Normalize signed zero
+        // so that -0 and 0 cannot appear as two distinct cases.
+        let mut seen = std::collections::HashSet::new();
+        let mut covered = false;
+        let mut falls_through = false;
+        for arm in arms {
+            if covered {
+                return Err(Diagnostic::new("E4204", arm.span, "unreachable match arm"));
+            }
+            if let Some(p) = &arm.pattern {
+                let actual = self.contextual(ctx, p, Some(ty))?;
+                require(ty, actual, p.span, "match pattern")?;
+                let key = match &p.kind {
+                    ExprKind::Variant(_, v) => v.to_string(),
+                    ExprKind::Boolean(v) => v.to_string(),
+                    ExprKind::Char(v) => v.to_string(),
+                    ExprKind::StringLit(v) => v.clone(),
+                    ExprKind::Integer(v) => v.to_string(),
+                    ExprKind::Wide(v) => v.to_string(),
+                    ExprKind::UnaryOp { operand, .. } => match operand.kind {
+                        ExprKind::Integer(0) => "0".to_owned(),
+                        ExprKind::Integer(v) => format!("-{v}"),
+                        ExprKind::Wide(v) => format!("-{v}"),
+                        _ => unreachable!(),
+                    },
+                    _ => unreachable!(),
+                };
+                if !seen.insert(key) {
+                    return Err(Diagnostic::new("E4204", p.span, "duplicate match pattern"));
+                }
+                covered = Some(seen.len()) == finite;
+            } else {
+                covered = true;
+            }
+            falls_through |= self.block(ctx, arm.span, false, &arm.body)?;
+        }
+        if !covered && ty != Ty::Unknown {
+            let message = if let Ty::Enum(id) = ty {
+                let def = &self.enums[id as usize];
+                let missing = def
+                    .variants
+                    .iter()
+                    .find(|v| !seen.contains(v.as_ref()))
+                    .unwrap();
+                format!("non-exhaustive match. Add {}.{missing} or _", def.name)
+            } else {
+                "non-exhaustive match. Add the missing case or _".into()
+            };
+            return Err(Diagnostic::new("E4204", value.span, message));
+        }
+        Ok(falls_through)
+    }
+
     fn statement(&mut self, ctx: Context, stmt: &'a Stmt) -> Result<bool, Diagnostic> {
         match &stmt.kind {
             StmtKind::Make {
@@ -542,6 +618,7 @@ impl<'a> Checked<'a> {
                 self.return_type(ctx, ty, stmt.span)?;
                 return Ok(false);
             }
+            StmtKind::Match { value, arms } => return self.match_arms(ctx, value, arms),
             StmtKind::If {
                 condition,
                 then_body,

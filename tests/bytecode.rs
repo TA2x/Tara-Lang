@@ -922,3 +922,69 @@ fn enum_variants_are_nominal_and_work_in_structs_and_functions() {
         failure(&Case::new(src).invoke(TARA, &["check", "input.tara"]), msg);
     }
 }
+
+#[test]
+fn method_calls_do_not_change_arguments_already_evaluated() {
+    let case = Case::new(
+        "struct P{x:int func add():int {x+=1 return x}}
+        func first(a:P,b:int):int {return a.x}
+        make p=P(3)
+        show(first(p,p.add()), p.x)",
+    );
+    let out = case.compare();
+    success(&out);
+    assert_eq!(out.stdout, b"34\n");
+}
+
+#[test]
+fn match_checks_return_paths_and_evaluates_the_subject_once() {
+    let case = Case::new(
+        r#"
+        enum State { Ready, Waiting, Done }
+        func status(s:State, flag:bool):String {
+            match s {
+                State.Ready => {return "ready"}
+                State.Waiting => {return "wait"}
+                State.Done => {
+                    match (flag) {
+                        true => {return "ok"},
+                        false => {return "failed"},
+                    }
+                }
+            }
+        }
+        make i=0
+        match (i+=1) {0=>{show(0)} 1=>{show(i)} _=>{show(2)}}
+        show(status(State.Done,false),status(State.Waiting,true))
+        make x:int8=-128
+        match x {-128=>{show(x)} _=>{show(0)}}
+        match 'π' {'π'=>{show("pi")} _=>{}}
+        match "a" {"b"=>{} _=>{show(i)}}
+    "#,
+    );
+    let out = case.compare();
+    success(&out);
+    assert_eq!(out.stdout, b"1\nfailedwait\n-128\npi\n1\n");
+}
+
+#[test]
+fn rejects_non_exhaustive_mistyped_or_unreachable_match_arms() {
+    for (src, msg) in [
+        ("enum S{A,B} match S.A { S.A=>{} }", "S.B"),
+        ("match true {true=>{}}", "non-exhaustive"),
+        ("match 1 {1=>{}}", "non-exhaustive"),
+        ("match 1 {0=>{} -0=>{} _=>{}}", "duplicate"),
+        ("match true {false=>{} true=>{} _=>{}}", "unreachable"),
+        ("match false {_=>{} false=>{}}", "unreachable"),
+        ("match true {1=>{} _=>{}}", "E4001"),
+        ("make n:uint8=0 match n {256=>{} _=>{}}", "E4006"),
+        ("enum A{X} enum B{X} match A.X {B.X=>{}}", "E4001"),
+        ("make x=1 match x {x=>{} _=>{}}", "E4204"),
+        (
+            "make a=array(1) match true {true=>{make b=a} false=>{}} show(a)",
+            "move",
+        ),
+    ] {
+        failure(&Case::new(src).invoke(TARA, &["check", "input.tara"]), msg);
+    }
+}

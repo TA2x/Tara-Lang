@@ -116,6 +116,9 @@ impl<'src> Lexer<'src> {
                     if self.peek() == Some('=') {
                         self.advance();
                         TokenKind::DoubleEqual
+                    } else if self.peek() == Some('>') {
+                        self.advance();
+                        TokenKind::Arrow
                     } else {
                         TokenKind::Equal
                     }
@@ -208,6 +211,7 @@ impl<'src> Lexer<'src> {
         let word = &self.source[start..self.cursor];
 
         match word {
+            "match" => TokenKind::Match,
             "enum" => TokenKind::Enum,
             "struct" => TokenKind::Struct,
             "public" => TokenKind::Public,

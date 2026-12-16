@@ -221,6 +221,7 @@ impl<'a> Interpreter<'a> {
                 Ok(Signal::Return(val))
             }
 
+            StmtKind::Match { .. } => Err("match requires TVM".into()),
             StmtKind::If {
                 condition,
                 then_body,

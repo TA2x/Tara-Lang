@@ -193,7 +193,8 @@ impl Layout {
             pos += 1;
         }
         // Avoid a load if its source cannot be overwritten before the last
-        // read. Calls have no access to this frame in the scalar backend.
+        // read. Methods can update a record via a receiver slot, so
+        // preserve record snapshots across intervening instructions.
         // A sole, adjacent store can instead be the producer's destination.
         // Keep independent copies across edges and intervening assignments.
         for (block, b) in f.blocks.iter().enumerate() {
@@ -219,7 +220,11 @@ impl Layout {
                     {
                         let last = ranges[*r].2;
                         let alias = match op {
-                            Op::Load(p) if next_write.get(p).is_none_or(|&write| last <= write) => {
+                            Op::Load(p)
+                                if (!matches!(f.registers[*r], Ty::Record(..))
+                                    || last <= pos + 1)
+                                    && next_write.get(p).is_none_or(|&write| last <= write) =>
+                            {
                                 Some(*p)
                             }
                             _ if last == pos + 1 => match b.instructions.get(index + 1) {

@@ -180,6 +180,12 @@ impl Resolver<'_> {
                     self.expr(expr, 0)?;
                 }
             }
+            StmtKind::Match { value, arms } => {
+                self.expr(value, 0)?;
+                for arm in arms {
+                    self.block(&mut arm.body)?;
+                }
+            }
             StmtKind::If {
                 condition,
                 then_body,

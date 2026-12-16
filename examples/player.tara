@@ -1,0 +1,23 @@
+enum Status { Active, Out }
+
+struct Player {
+    health: int32
+
+    public func damage(amount: int32): void {
+        health -= amount
+    }
+
+    func state(): Status {
+        if (health <= 0) { return Status.Out }
+        return Status.Active
+    }
+}
+
+make original = Player(100)
+make player = original
+player.damage(25)
+match (player.state()) {
+    Status.Active => { show("Health ", player.health) }
+    Status.Out => { show("Out") }
+}
+show("Original ", original.health)

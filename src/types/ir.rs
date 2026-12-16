@@ -299,6 +299,43 @@ impl<'p, 'a> Builder<'p, 'a> {
                     let result = value.as_ref().map(|v| self.expr(scope, v)).transpose()?;
                     self.finish(End::Return(result));
                 }
+                StmtKind::Match { value, arms } => {
+                    // Evaluate once. Exhaustiveness lets the last arm run
+                    // unconditionally, with no synthetic fallthrough edge.
+                    let subject = self.expr(scope, value)?;
+                    let mut exits = Vec::new();
+                    for (i, arm) in arms.iter().enumerate() {
+                        let next = if i + 1 < arms.len() {
+                            let pattern =
+                                self.expr(scope, arm.pattern.as_ref().ok_or("early wildcard")?)?;
+                            let test =
+                                self.emit(Op::Binary(&BinOp::Eq, subject, pattern), Ty::Bool);
+                            let body = self.new_block();
+                            let next = self.new_block();
+                            self.finish(End::Branch(test, Edge::to(body), Edge::to(next)));
+                            self.at = body;
+                            Some(next)
+                        } else {
+                            None
+                        };
+                        let inner = self.plan.children[&(scope, arm.span.start, false)];
+                        self.statements(inner, &arm.body, 0)?;
+                        if self.open() {
+                            exits.push(self.at);
+                        }
+                        if let Some(next) = next {
+                            self.at = next;
+                        }
+                    }
+                    if !exits.is_empty() {
+                        let join = self.new_block();
+                        for block in exits {
+                            self.at = block;
+                            self.finish(End::Jump(Edge::to(join)));
+                        }
+                        self.at = join;
+                    }
+                }
                 StmtKind::If {
                     condition,
                     then_body,

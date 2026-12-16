@@ -81,8 +81,66 @@ show(count)
 ```
 
 **Expected error** `E4001`. The first line fixed `count` as an integer.
-Use `make count = 3.0` if fractional values are meaningful. Local variables
-get their type from the initializer. Only functions have type annotations.
+Use `make count = 3.0` if fractional values are meaningful. Omit a type
+annotation to infer the type from the initializer.
+
+## Explicit types and constants
+
+```tara
+const cap: uint8 = 100
+make score: uint8 = 70
+score += 5
+make label: String = "Progress"
+make marker: char = 'π'
+make fraction: float32 = float32(score) / float32(cap)
+show(marker, " ", label, " ", fraction)
+```
+
+```text
+π Progress 0.75
+```
+
+`make` permits reassignment. `const` binds a value once, including when
+the initializer is computed at runtime. Collection owners and views use
+`make`. `+=`, `-=`, `*=`, `/=` and `%=` read the old value of a variable,
+apply the operation and assign the result. The right side runs once.
+
+| Type | Width and range |
+| --- | --- |
+| `int8`, `int16`, `int32`, `int64`, `int128` | Signed, from −2ⁿ⁻¹ to 2ⁿ⁻¹−1 for n bits |
+| `uint8`, `uint16`, `uint32`, `uint64`, `uint128` | Unsigned, from 0 to 2ⁿ−1 for n bits |
+| `float32`, `float64` | IEEE 754 binary32 and binary64 |
+| `char` | One Unicode scalar in single quotes, including `'π'` or `'🎉'` |
+
+`byte` is an alias for `uint8`. Unannotated integers default to `int`
+(`int64`) and decimal literals to `float` (`float64`). A character supports
+`
+`, ``, `	`, `\`, `'` and `"` escapes. Use double quotes for strings.
+
+### Checked conversions
+
+A literal takes its width from a typed binding, argument, return or nearby
+operand of the same numeric family. For example, `score += 5` uses unsigned
+8-bit addition. `make x: uint8 = 256` fails before execution with `E4006`.
+Overflow during arithmetic stops the program. Unsigned values cannot be
+negated. Arithmetic and ordering on distinct widths require an explicit
+conversion. Equality distinguishes different numeric types.
+
+```tara
+make wide: int64 = 200
+make small = uint8(wide)
+show(int32(small) + 100)
+```
+
+```text
+300
+```
+
+Change `wide` to 300 and the conversion fails at runtime. Converting a float
+to an integer requires a finite whole value in range. Conversions to floats
+can round. `float32` rounds after each operation and rejects non-finite
+results. Typed constants use their declared byte widths in bytecode.
+TVM still uses uniform register slots, and array elements are still `int64`.
 
 ## Strings and output
 
@@ -161,10 +219,10 @@ show(3 + 0.5, " and ", 5.5 % 2)
 - With two integers, division truncates toward zero. The remainder has
   the sign of the dividend when it is nonzero. Integer overflow stops
   execution, including negation of the minimum integer.
-- A float on either side of arithmetic or numeric ordering converts the
+- For the default `int` and `float` types, mixed arithmetic or ordering converts the
   integer operand to a float. This can round large integers. To request
   fractional division, make at least one operand a float **before** dividing.
-- Division and remainder by zero stop execution for both numeric types.
+- Division and remainder by zero stop execution for every numeric type.
   A float with a whole value can print without a decimal point.
 
 ## Comparisons and logic

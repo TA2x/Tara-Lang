@@ -7,8 +7,9 @@ Tara compiles a source file into a portable binary file with the extension
 execution. The file contains no host pointers, object layouts or source
 paths. The bytecode version is independent of the language version.
 
-Tara 0.5 writes TBC 1.0 for scalar programs and [TBC 1.1](#tbc-11-extension)
-for collections. See [execution modes](tools.md#choose-an-execution-mode)
+Tara 0.6 writes the lowest required version. The original scalar operations
+use TBC 1.0, collections use [TBC 1.1](#tbc-11-extension), and fixed-width
+numbers, casts and characters use [TBC 1.2](#tbc-12-extension). See [execution modes](tools.md#choose-an-execution-mode)
 for supported programs and [the disassembly example](tools.md#read-the-intermediate-representation)
 to follow a program from source to instructions.
 
@@ -24,7 +25,7 @@ are consecutive and must consume the whole file.
 | --- | --- |
 | 0 | Four bytes 54 42 43 00 in hexadecimal |
 | 4 | Major u16 = 1 |
-| 6 | Minor u16 = 0 or 1 |
+| 6 | Minor u16 = 0, 1 or 2 |
 | 8 | Flags u16 = 0 |
 | 10 | Entry function u16 = 0 |
 | 12 | Constant section byte length u32, including its count |
@@ -88,8 +89,7 @@ have a one-byte tag and the following payloads.
 ## TBC 1.1 extension
 
 TBC 1.1 uses the [same layout](#wire-format) with minor version 1.
-The encoder still emits 1.0 for scalar modules.
-The decoder accepts 1.0 and 1.1 and rejects extension tags in 1.0. Constants
+The decoder rejects collection tags in 1.0. Constants
 and block parameters remain scalar. New slot tags are Array 5, Text 6,
 Slice 7, TextSlice 8 and MutSlice 9. Only owners may cross calls or returns
 among these five kinds.
@@ -120,6 +120,32 @@ release locals in reverse declaration order. Early returns truncate the
 frame and traps release the entire execution stack. Views use frame-relative
 owner slots and two u32 bounds, with a single defining instruction per
 view slot. Resizing the stack preserves these indices.
+
+## TBC 1.2 extension
+
+The following tags are valid for constants, slots and return types.
+Each constant uses its exact payload width in little-endian order.
+
+| Tags in order | Payload |
+| --- | --- |
+| 10–13 | Signed 8, 16, 32 and 128-bit integers, two's complement |
+| 14–18 | Unsigned 8, 16, 32, 64 and 128-bit integers |
+| 19 | Finite IEEE 754 binary32 |
+| 20 | Unicode scalar as u32. Surrogates and values above U+10FFFF are invalid |
+
+Signed 64-bit integers and binary64 keep tags 1 and 2. The verifier checks
+every source and destination type. Files declaring older versions cannot
+contain new tags or opcodes. The following instructions write A.
+
+| Tags in order | Operation |
+| --- | --- |
+| 53 Cast | Convert numeric B to A's numeric type. C is zero |
+| 54 NegN | Negate a signed integer or binary32, using matching extended types for A and B. C is zero |
+| 55–59 AddN, SubN, MulN, DivN, RemN | A, B and C share one numeric type from tags 10–19 |
+| 60–63 LtN, LeN, GtN, GeN | B and C share one numeric type from tags 10–19. A is Boolean |
+
+Eq and Ne still operate on scalar values. See [checked conversions](values.md#checked-conversions)
+for arithmetic and conversion behavior.
 
 ## Checking loans
 

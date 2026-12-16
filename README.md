@@ -51,7 +51,7 @@ will report `E4001` because `+` is undefined for booleans.
 When a function needs a specific type, say so in its signature.
 
 ```tara
-func int with_bonus(score: int, bonus: int) {
+func with_bonus(score: int32, bonus: int32): int32 {
     make total = score + bonus
     if (total > 100) {
         return 100
@@ -74,7 +74,7 @@ only the standard library. Run these commands in PowerShell or a Linux
 or macOS terminal.
 
 ```sh
-git clone https://github.com/TA2x/Tara-Lang.git
+git clone --branch integration/tara-0.6 https://github.com/TA2x/Tara-Lang.git
 cd Tara-Lang
 cargo build --locked --release
 cargo run --locked --release -- examples/demo.tara
@@ -173,7 +173,13 @@ After installing the extension, use **Tara: Select Compiler** to choose the
 [examples/comprehensive.tara](examples/comprehensive.tara) and use the
 editor’s Run or Build button to try the complete score report.
 
-## Explore Tara 0.5
+## Explore Tara 0.6
+
+Tara 0.6 adds explicit binding types, `const`, compound assignment,
+fixed-width arithmetic, and Unicode characters. Return types now follow
+the parameter list. Try [health.tara](examples/health.tara) for a portable
+example or see the [language roadmap](docs/roadmap.md) for the design of
+structs, classes, and functional programming.
 
 | Topic | Where to start |
 | --- | --- |
@@ -185,7 +191,7 @@ editor’s Run or Build button to try the complete score report.
 | Keywords, grammar, built-ins, and operation costs | [Language reference](docs/reference.md) |
 | Bytecode layout, verification, and execution limits | [TVM bytecode reference](docs/bytecode.md) |
 
-Tara 0.5 runs single-file programs. Arrays hold signed 64-bit integers and
+Tara 0.6 runs single-file programs. Arrays hold signed 64-bit integers and
 borrowed views stay within the function that creates them. Captures and
 higher-order functions currently require the interpreter. See
 [which programs compile to TVM](docs/tools.md#which-programs-can-i-compile)

@@ -105,12 +105,12 @@ show(n)
 
 ### Leaving early
 
-Tara 0.5 has no `break` or `continue` statements. Include the stopping rule
+Tara 0.6 has no `break` or `continue` statements. Include the stopping rule
 in the loop condition or put the search in a function. A `return` exits the
 entire function, skipping the rest of the body and the loop update.
 
 ```tara
-func int first_multiple_of_five(start: int) {
+func first_multiple_of_five(start: int): int {
     for (make n = start; ; n = n + 1) {
         if (n % 5 == 0) {
             return n

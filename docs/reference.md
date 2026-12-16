@@ -1,6 +1,6 @@
 [Guide](README.md) / Language reference · [Commands and errors](tools.md)
 
-# Tara 0.5 language reference
+# Tara 0.6 language reference
 
 Use this page to look up syntax while writing a program. For complete
 examples, start with the [score report](README.md#build-a-score-report).
@@ -9,12 +9,13 @@ examples, start with the [score report](README.md#build-a-score-report).
 
 | Purpose | Words |
 | --- | --- |
-| Declaration and output | `make`, `show` |
+| Declaration and output | `make`, `const`, `show` |
 | Control flow | `if`, `else`, `while`, `for` |
-| Functions | `func`, `return` |
+| Functions | `public`, `func`, `return` |
 | Logical operators | `and`, `or` |
 | Literal values | `true`, `false`, `nil` |
-| Function annotations | `int`, `float`, `bool`, `String`, `void` |
+| Numeric types | `int`, `float`, `byte`, `int8`, `int16`, `int32`, `int64`, `int128`, `uint8`, `uint16`, `uint32`, `uint64`, `uint128`, `float32`, `float64` |
+| Other annotations | `bool`, `char`, `String`, `Text`, `void` |
 
 Names match `[A-Za-z_][A-Za-z_0-9]*` with the words above excluded.
 Names are case-sensitive and variables and functions share a namespace.
@@ -23,7 +24,7 @@ the same name takes precedence. For instance, this user-defined `len`
 takes an integer.
 
 ```tara
-func int len(x: int) { return x + 1 }
+func len(x: int): int { return x + 1 }
 show(len(4))
 ```
 
@@ -46,7 +47,7 @@ Rows run from tightest to loosest binding. Parentheses override grouping.
 | `==`, `!=`, `<`, `<=`, `>`, `>=` | Equality and numeric ordering | Left |
 | `and`, `&&` | Short-circuit Boolean conjunction | Left |
 | `or`, `\|\|` | Short-circuit Boolean disjunction | Left |
-| `=` | Assign to a name | Right |
+| `=`, `+=`, `-=`, `*=`, `/=`, `%=` | Assign to a name | Right |
 
 For example, `a or b and c` means `a or (b and c)`. Binary operands and
 call arguments evaluate left to right, subject to short-circuiting.
@@ -54,9 +55,9 @@ See [arithmetic](values.md#arithmetic) for promotion, rounding and overflow.
 
 ## Collection operations
 
-`Array`, `Text`, `Slice`, `MutSlice` and `TextSlice` are inferred types
+`Array`, `Slice`, `MutSlice` and `TextSlice` are inferred types
 shown in diagnostics and IR. Leave off type annotations for those values.
-Use `String` for an immutable string. `len`, `view` and `push` on text
+Use `String` for an immutable string and `Text` for an owned, growable buffer. `len`, `view` and `push` on text
 require the corresponding owned or borrowed collection type.
 
 In this table `a` is a named integer array, `t` is named owned text,
@@ -96,23 +97,28 @@ statement   = declaration | "show" "(" [arguments] ")" | "return" [expr]
             | "if" "(" expr ")" block ["else" block]
             | "while" "(" expr ")" block
             | "for" "(" [declaration | expr] ";" [expr] ";" [expr] ")" block
-            | "func" [type | "void"] name "(" [param {"," param}] ")" block
+            | ["public"] "func" name "(" [param {"," param}] ")" [":" (type | "void")] block
             | expr ;
-declaration = "make" name "=" expr ;
+declaration = ("make" | "const") name [":" type] "=" expr ;
 param       = name [":" type] ;
-type        = "int" | "float" | "bool" | "String" ;
+type        = numeric | "bool" | "String" | "Text" | "char" ;
+numeric     = "int" | "float" | "byte" | "float32" | "float64"
+            | ("int" | "uint") ("8" | "16" | "32" | "64" | "128") ;
 arguments   = expr {"," expr} ;
-expr        = name "=" expr | disjunction ;
+expr        = name ("=" | "+=" | "-=" | "*=" | "/=" | "%=") expr | disjunction ;
 disjunction = conjunction {("or" | "||") conjunction} ;
 conjunction = comparison {("and" | "&&") comparison} ;
 comparison  = sum {("==" | "!=" | "<" | "<=" | ">" | ">=") sum} ;
 sum         = product {("+" | "-") product} ;
 product     = unary {("*" | "/" | "%") unary} ;
 unary       = ("-" | "!") unary | primary ;
-primary     = integer | float | string | "true" | "false" | "nil"
+primary     = integer | float | string | character | numeric "(" expr ")" | "true" | "false" | "nil"
             | name ["(" [arguments] ")"] | "(" expr ")" ;
 ```
 
+- `public` is valid only at file scope. The 0.5 prefix return annotation is
+  accepted for compatibility. Numeric type names are single tokens.
+- `character` is one [Unicode scalar](values.md#explicit-types-and-constants) in single quotes.
 - `integer` is one or more decimal digits. `float` is decimal digits,
   a point and more decimal digits. A leading minus is a unary operator.
 - `string` is a double-quoted sequence of UTF-8 characters with
@@ -158,9 +164,9 @@ capacity, descriptors, stacks and other allocations. See
 
 A program consists of one `.tara` source file. Imports, packages,
 user-defined record types, general-purpose file I/O, interactive input
-and native executable generation are outside 0.5. The compiler emits
+and native executable generation are outside 0.6. The compiler emits
 portable `.tbc` files. For the distribution format, see the
 [TBC 1.0 specification](bytecode.md#wire-format) and
-[TBC 1.1 extension](bytecode.md#tbc-11-extension).
+[TBC extensions](bytecode.md#tbc-11-extension).
 
 [Back to the language guide](README.md) · [Tools and diagnostics](tools.md)

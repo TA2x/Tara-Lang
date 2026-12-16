@@ -5,11 +5,11 @@
 ## Define and call a function
 
 ```tara
-func int area(width: int, height: int) {
+func area(width: int, height: int): int {
     return width * height
 }
 
-func String label(name: String) {
+func label(name: String): String {
     return "Room " + name
 }
 
@@ -20,8 +20,8 @@ show(label("A"), " covers ", area(4, 5), " square metres")
 Room A covers 20 square metres
 ```
 
-Read `func int area(width: int, height: int)` from left to right.
-`func` begins the declaration. The optional type **before the name**
+Read `func area(width: int, height: int): int` from left to right.
+`func` begins the declaration. The optional type **after the parameter list**
 describes the return value. Each parameter has a name and an optional
 type **after a colon**. Use distinct parameter names. A parameter and
 the outermost body of the function share one scope.
@@ -33,12 +33,41 @@ A call can be part of a larger expression or a statement on its own.
 
 ### Exact types at the boundary
 
-The available parameter annotations are `int`, `float`, `bool` and `String`.
-The return type can also be `void`. Annotated parameters, returns and
-assignments require matching types. Numeric promotion happens in arithmetic.
+Parameters and results accept [numeric types](values.md#explicit-types-and-constants),
+`char`, `bool`, `String` and owned `Text`. The return type can also be `void`.
+Typed arguments, assignments and returns require matching types. A literal
+can take its width from the parameter. A variable keeps its declared width.
+
+### Public functions and captured variables
 
 ```tara
-func float half(value: float) {
+# Interpreter only
+make health: int32 = 100
+
+public func damage(amount: int32): void {
+    health -= amount
+}
+
+damage(25)
+show(health)
+```
+
+```text
+75
+```
+
+`public` marks a file-level function in the IR. Programs are still single
+files, so it has no effect on visibility across files. Here `health` is a
+captured variable. For a portable equivalent, [pass health as a parameter
+and return the updated value](../examples/health.tara).
+
+The older `func int area(...)` syntax still parses for 0.5 sources. Use
+one return annotation per function.
+
+### Type mismatches
+
+```tara
+func half(value: float): float {
     return value / 2
 }
 show(half(9))
@@ -58,7 +87,7 @@ func twice(value) {
     return value + value
 }
 
-func bool at_least(value, minimum: int) {
+func at_least(value, minimum: int): bool {
     return value >= minimum
 }
 
@@ -86,7 +115,7 @@ a function produces `nil`. A bare `return` also produces `nil`. An explicit
 something or update state.
 
 ```tara
-func void announce(ready: bool) {
+func announce(ready: bool): void {
     if (!ready) {
         return
     }
@@ -107,7 +136,7 @@ a bare return in the example above. If the next token could begin a value,
 write `return;` explicitly. A line break alone may continue the expression.
 
 ```tara
-func int absolute(n: int) {
+func absolute(n: int): int {
     if (n < 0) {
         return -n
     }
@@ -127,7 +156,7 @@ a return annotation so Tara knows the type of the recursive call. An earlier
 base case with a known result can also establish the type.
 
 ```tara
-func int factorial(n: int) {
+func factorial(n: int): int {
     if (n <= 1) {
         return 1
     }
@@ -144,7 +173,7 @@ Here the base case stops recursion. This example assumes a nonnegative
 input. `21!` exceeds the integer range. For long sequences, a loop also
 avoids consuming a call frame per step. A call to a function defined later
 in the file fails name resolution, so mutually recursive forward calls
-are unavailable in 0.5.
+are unavailable in 0.6.
 
 ## Function names and aliases
 
@@ -154,7 +183,7 @@ on TVM. The alias retains the definition's identity. A different function
 cannot replace it by assignment, even if the signatures look alike.
 
 ```tara
-func int square(n: int) { return n * n }
+func square(n: int): int { return n * n }
 make calculate = square
 show(calculate(7))
 ```

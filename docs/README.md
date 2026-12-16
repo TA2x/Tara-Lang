@@ -1,4 +1,4 @@
-# The Tara 0.5 language guide
+# The Tara 0.6 language guide
 
 Tara runs a single UTF-8 source file from top to bottom. You can start with
 one line, add types to functions where they help, and compile a program to
@@ -7,6 +7,7 @@ portable bytecode when you want to share it.
 | I want to… | Read |
 | --- | --- |
 | Install Tara and run my first program | [Start here](#start-here) |
+| Choose numeric widths and convert data | [Explicit types](values.md#explicit-types-and-constants) |
 | Work with numbers, strings and variables | [Values and expressions](values.md) |
 | Choose between paths or repeat work | [Control flow and scope](control-flow.md) |
 | Write reusable code | [Functions and types](functions.md) |
@@ -24,15 +25,15 @@ Windows SDK if required. Open a fresh terminal and check that
 `cargo --version` works.
 
 For a fresh checkout, run these commands in PowerShell or in a Linux or
-macOS shell. The default branch includes Tara 0.5 and this guide.
+macOS shell. These commands select the 0.6 integration branch.
 
 ```sh
-git clone https://github.com/TA2x/Tara-Lang.git
+git clone --branch integration/tara-0.6 https://github.com/TA2x/Tara-Lang.git
 cd Tara-Lang
 cargo build --locked --release
 ```
 
-If you already have a 0.5 checkout, run just the build command from the
+If you already have a 0.6 checkout, run just the build command from the
 repository root. Cargo creates two programs in `target/release`. **Tara**
 reads source files and compiles them. **tvm** runs compiled files.
 

@@ -12,7 +12,7 @@ The tables below abbreviate the paths to the two programs.
 
 `cargo build` without `--release` writes separate binaries to
 `target/debug`. Rebuild the version you actually invoke after switching
-branches. The [installation instructions](README.md#start-here) target 0.5.
+branches. The [installation instructions](README.md#start-here) target 0.6.
 
 ## Choose an execution mode
 
@@ -86,12 +86,13 @@ hello π!
 **On the receiving machine**, put the downloaded `collections.tbc` next
 to a compatible `tvm.exe` or `tvm`. In that directory run
 `.\tvm.exe collections.tbc` on Windows or `./tvm collections.tbc` on Linux
-or macOS. To build just the runner from a 0.5 checkout, use
+or macOS. To build just the runner from a 0.6 checkout, use
 `cargo build --locked --release --bin tvm`. The runner works without
 the checkout once built.
 
-0.5 emits TBC 1.0 for scalar modules and TBC 1.1 for the collection
-extensions. The 0.5 runner reads both versions. Use `disassemble` to
+0.6 emits TBC 1.0 for the original scalar operations, TBC 1.1 for
+collections, and TBC 1.2 for new scalar types or casts. The 0.6 runner
+reads all three versions. Use `disassemble` to
 inspect the version in the first line. Verification checks structure,
 types, control flow and ownership. It cannot establish who wrote the
 program or whether it is safe to trust. Run artifacts from trusted sources.
@@ -179,6 +180,7 @@ output visible.
 | `E4001` | Type mismatch. Check operators, Boolean conditions, arguments and all return paths |
 | `E4002` | Invalid call. Check the target and the number of arguments |
 | `E4004` | Unknown recursive result. Add a return annotation or put a typed base case first |
+| `E4006` | Literal outside the requested range. Choose a wider type or correct the value |
 | `E4005` | Type-checking depth or specialization limit. Simplify nested expressions or reduce distinct call signatures |
 | `E4100` | Invalid collection operation. Check the [operand types](reference.md#collection-operations) and use a named collection |
 | `E4101` | Illegal view transfer. Keep the view local or return owned data |

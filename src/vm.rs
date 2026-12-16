@@ -148,7 +148,7 @@ fn dispatch(
     pc: &mut Frame,
 ) -> Result<(), String> {
     use Code::*;
-    use Value::{Bool, Float, Nil, Str};
+    use Value::{Bool, Float, Nil, Object, Record, Str};
     let size = m.functions[0].slots.len();
     if limits.frames == 0 || size > limits.slots {
         return Err("entry frame exceeds limits".into());
@@ -176,6 +176,20 @@ fn dispatch(
                 Move => left().clone(),
                 Take => buffer::transfer(&mut frame[b as usize]),
                 Drop => Nil,
+                Construct if matches!(f.slots[a as usize], Kind::Object(_)) => {
+                    let args = &f.lists[b as usize];
+                    // Charge the reference counts even for an empty class.
+                    buffer::charge(
+                        limits,
+                        2 * std::mem::size_of::<usize>()
+                            + args.len() * std::mem::size_of::<std::cell::RefCell<Value>>(),
+                    )?;
+                    let fields = args
+                        .iter()
+                        .map(|&r| std::cell::RefCell::new(buffer::transfer(&mut frame[r as usize])))
+                        .collect();
+                    Object(f.slots[a as usize].shape().unwrap(), fields)
+                }
                 Construct => {
                     let args = &f.lists[b as usize];
                     buffer::charge(limits, args.len() * std::mem::size_of::<Value>())?;
@@ -193,14 +207,17 @@ fn dispatch(
                     let fields = std::rc::Rc::get_mut(&mut fields).expect("unique resource");
                     std::mem::replace(&mut fields[c as usize], Nil)
                 }
-                Field => {
-                    let Value::Record(_, fields) = left() else {
-                        unreachable!()
-                    };
-                    fields[c as usize].clone()
-                }
+                Field => match left() {
+                    Object(_, fields) => fields[c as usize].borrow().clone(),
+                    Record(_, fields) => fields[c as usize].clone(),
+                    _ => unreachable!(),
+                },
                 Update => {
                     let value = buffer::transfer(&mut frame[c as usize]);
+                    if let Object(_, fields) = &frame[a as usize] {
+                        fields[b as usize].replace(value);
+                        continue;
+                    }
                     let Value::Record(_, fields) = &mut frame[a as usize] else {
                         unreachable!()
                     };
@@ -216,7 +233,24 @@ fn dispatch(
                         .fuel
                         .checked_sub(args.len() as u64)
                         .ok_or("instruction limit exceeded")?;
-                    buffer::operate(code, f.slots[a as usize], frame, args, c, limits)?
+                    if c != 0 && matches!(frame[args[0] as usize], Object(..)) {
+                        // The verifier permits only non-escaping operations on a
+                        // projected buffer. No Tara call can observe this swap.
+                        let r = args[0] as usize;
+                        let object = std::mem::replace(&mut frame[r], Nil);
+                        let Object(_, fields) = &object else {
+                            unreachable!()
+                        };
+                        let field = &fields[c as usize - 1];
+                        frame[r] = field.replace(Nil);
+                        let result =
+                            buffer::operate(code, f.slots[a as usize], frame, args, 0, limits);
+                        field.replace(std::mem::replace(&mut frame[r], Nil));
+                        frame[r] = object;
+                        result?
+                    } else {
+                        buffer::operate(code, f.slots[a as usize], frame, args, c, limits)?
+                    }
                 }
                 Cast => {
                     let n = match left() {
@@ -294,6 +328,7 @@ fn dispatch(
                         {
                             a.real() == b.real()
                         }
+                        (Object(_, x), Object(_, y)) => std::rc::Rc::ptr_eq(x, y),
                         (x, y) => x == y,
                     };
                     Bool(equal == (code == Eq))

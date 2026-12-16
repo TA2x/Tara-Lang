@@ -20,7 +20,7 @@ pub fn verify_with_context(
     explain: impl Fn(usize, usize, usize, String) -> String,
 ) -> Result<Verified, String> {
     if module.constants.iter().any(|v| {
-        matches!(v, Value::Record(..))
+        v.kind().shape().is_some()
             || !v.kind().scalar()
             || matches!(v, Value::Fixed(n) if !n.kind().extended())
     }) {
@@ -45,7 +45,9 @@ pub fn verify_with_context(
     for f in &module.functions {
         for k in f.slots.iter().chain([&f.result]) {
             if let Some(id) = k.shape() {
-                if resources.get(id as usize) != Some(&k.owned()) {
+                if id as usize >= resources.len()
+                    || (!matches!(k, Kind::Object(_)) && resources[id as usize] != k.owned())
+                {
                     return Err("invalid struct layout or ownership".into());
                 }
             }
@@ -229,6 +231,9 @@ fn instruction(
                 .get(c as usize)
                 .ok_or("invalid field index")?;
             if ty.owned() {
+                if matches!(get(b)?, Object(_)) {
+                    return Err("cannot move a buffer out of a shared object. Use clone or access it in place".into());
+                }
                 clear(bits, b);
             }
             ty
@@ -245,7 +250,7 @@ fn instruction(
             return Ok(());
         }
         Drop => {
-            if b != 0 || c != 0 || !kind(f, a)?.owned() {
+            if b != 0 || c != 0 || (!kind(f, a)?.owned() && !matches!(kind(f, a)?, Object(_))) {
                 return Err("invalid drop".into());
             }
             // Conditional cleanup is safe even on a path that moved out.
@@ -376,7 +381,7 @@ fn instruction(
             }
             if code == Invoke {
                 let &receiver = args.first().ok_or("missing receiver")?;
-                if kind(f, receiver)?.shape().is_none() {
+                if !matches!(kind(f, receiver)?, Record(_) | Resource(_)) {
                     return Err("invalid receiver".into());
                 }
                 mark(bits, receiver);
@@ -440,10 +445,10 @@ fn instruction(
             }
         }
         Eq | Ne => {
-            if !get(b)?.scalar()
-                || !get(c)?.scalar()
-                || get(b)?.shape().is_some()
-                || get(c)?.shape().is_some()
+            let (x, y) = (get(b)?, get(c)?);
+            let identity = matches!(x, Object(_)) && x == y;
+            if !identity
+                && (!x.scalar() || !y.scalar() || x.shape().is_some() || y.shape().is_some())
             {
                 return Err("cannot compare collections".into());
             }

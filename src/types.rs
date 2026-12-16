@@ -17,6 +17,7 @@ use crate::{
 pub enum Ty {
     Enum(u16),
     Record(u16, bool),
+    Object(u16),
     Fixed(Kind),
     Int,
     Float,
@@ -38,6 +39,7 @@ impl From<TypeAnnotation> for Ty {
     fn from(annotation: TypeAnnotation) -> Self {
         match annotation {
             TypeAnnotation::Enum(id) => Ty::Enum(id),
+            TypeAnnotation::Object(id) => Ty::Object(id),
             TypeAnnotation::Record(id, unique) => Ty::Record(id, unique),
             TypeAnnotation::Fixed(k) => Ty::Fixed(k),
             TypeAnnotation::Array(k) => Ty::Array(k),
@@ -56,6 +58,7 @@ impl fmt::Display for Ty {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Ty::Enum(id) => return write!(f, "enum#{id}"),
+            Ty::Object(id) => return write!(f, "class#{id}"),
             Ty::Record(id, _) => return write!(f, "struct#{id}"),
             Ty::Fixed(k) => k.numeric_name(),
             Ty::Int => "int",
@@ -106,6 +109,10 @@ impl Ty {
     }
     fn number(self) -> bool {
         matches!(self, Ty::Int | Ty::Float | Ty::Fixed(_))
+    }
+
+    fn needs_drop(self) -> bool {
+        self.owned() || matches!(self, Self::Object(_))
     }
 
     fn owned(self) -> bool {
@@ -163,7 +170,7 @@ fn builtin_type(op: Builtin, args: &[Ty], empty: Option<Kind>) -> Option<Ty> {
 pub fn binary_result(op: &BinOp, left: Ty, right: Ty) -> Option<Ty> {
     use BinOp::*;
     use Ty::*;
-    if matches!(left, Enum(_)) || matches!(right, Enum(_)) {
+    if matches!(left, Enum(_) | Object(_)) || matches!(right, Enum(_) | Object(_)) {
         return (matches!(op, Eq | NotEq)
             && (left == right || left == Unknown || right == Unknown))
             .then_some(Bool);
@@ -303,6 +310,7 @@ struct Definition<'a> {
 
 #[derive(Clone, Copy)]
 struct Context {
+    class: Option<u16>,
     scope: usize,
     function: usize,
 }
@@ -354,6 +362,7 @@ pub fn check(program: &ResolvedProgram) -> Result<Checked<'_>, Diagnostic> {
         Context {
             scope: 0,
             function: 0,
+            class: None,
         },
         program.statements(),
     )?;
@@ -388,7 +397,9 @@ impl<'a> Checked<'a> {
     }
 
     fn field(&self, ty: Ty, member: &str) -> Option<(usize, Ty)> {
-        let Ty::Record(id, _) = ty else { return None };
+        let (Ty::Record(id, _) | Ty::Object(id)) = ty else {
+            return None;
+        };
         self.records[id as usize]
             .fields
             .iter()
@@ -397,14 +408,35 @@ impl<'a> Checked<'a> {
             .map(|(i, (_, t))| (i, Ty::from(*t)))
     }
 
-    fn reference_type(&self, scope: usize, name: &Reference, span: Span) -> Result<Ty, Diagnostic> {
-        let base = self.lookup(scope, name);
+    fn visibility(
+        &self,
+        ctx: Context,
+        base: Ty,
+        member: &str,
+        span: Span,
+    ) -> Result<(), Diagnostic> {
+        if let Ty::Object(id) = base {
+            let def = &self.records[id as usize];
+            if ctx.class != Some(id) && def.private.contains(member) {
+                return Err(Diagnostic::new(
+                    "E4301",
+                    span,
+                    format!("'{}.{member}' is private", def.name),
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    fn reference_type(&self, ctx: Context, name: &Reference, span: Span) -> Result<Ty, Diagnostic> {
+        let base = self.lookup(ctx.scope, name);
         let Some(member) = &name.member else {
             return Ok(base);
         };
         if base == Ty::Unknown {
             return Ok(base);
         }
+        self.visibility(ctx, base, member, span)?;
         self.field(base, member).map(|(_, t)| t).ok_or_else(|| {
             Diagnostic::new(
                 "E4201",
@@ -443,6 +475,19 @@ impl<'a> Checked<'a> {
         let ctx = Context {
             scope: self.scopes.len(),
             function: self.results.len(),
+            class: if def.name.contains('.') {
+                match def.params[0].annotation {
+                    Some(TypeAnnotation::Object(id)) => Some(id),
+                    _ => None,
+                }
+            } else if def.name.ends_with("#init") {
+                match def.result {
+                    Some(Ty::Object(id)) => Some(id),
+                    _ => None,
+                }
+            } else {
+                None
+            },
         };
         self.scopes.push(Scope {
             parent: Some(def.parent),
@@ -574,6 +619,7 @@ impl<'a> Checked<'a> {
 
     fn statement(&mut self, ctx: Context, stmt: &'a Stmt) -> Result<bool, Diagnostic> {
         match &stmt.kind {
+            StmtKind::FieldSlot { ty, .. } => self.scopes[ctx.scope].slots.push(Ty::from(*ty)),
             StmtKind::Make {
                 name,
                 init,
@@ -601,12 +647,8 @@ impl<'a> Checked<'a> {
             }
             StmtKind::Show { args } => {
                 for arg in args {
-                    if matches!(self.expr(ctx, arg)?, Ty::Record(..)) {
-                        return Err(Diagnostic::new(
-                            "E4201",
-                            arg.span,
-                            "show individual struct fields",
-                        ));
+                    if matches!(self.expr(ctx, arg)?, Ty::Record(..) | Ty::Object(_)) {
+                        return Err(Diagnostic::new("E4201", arg.span, "show individual fields"));
                     }
                 }
             }
@@ -667,7 +709,10 @@ impl<'a> Checked<'a> {
             } => {
                 let id = self.definitions.len();
                 if let Some((_, method)) = name.split_once('.') {
-                    let Some(TypeAnnotation::Record(receiver, _)) = params[0].annotation else {
+                    let Some(
+                        TypeAnnotation::Record(receiver, _) | TypeAnnotation::Object(receiver),
+                    ) = params[0].annotation
+                    else {
                         unreachable!()
                     };
                     self.methods.insert((receiver, method), id);
@@ -792,11 +837,11 @@ impl<'a> Checked<'a> {
                     let actual = self.contextual(ctx, arg, Some(ty))?;
                     require(ty, actual, arg.span, name)?;
                 }
-                Ok(Ty::Record(*id, def.unique))
+                Ok(Ty::from(def.annotation(*id)))
             }
-            ExprKind::Identifier(name) => self.reference_type(ctx.scope, name, expr.span),
+            ExprKind::Identifier(name) => self.reference_type(ctx, name, expr.span),
             ExprKind::Assignment { name, value } => {
-                let expected = self.reference_type(ctx.scope, name, expr.span)?;
+                let expected = self.reference_type(ctx, name, expr.span)?;
                 let actual = self.contextual(ctx, value, Some(expected))?;
                 if expected.view() || actual.view() {
                     return Err(Diagnostic::new(
@@ -912,9 +957,10 @@ impl<'a> Checked<'a> {
             ExprKind::Call { callee, args } => {
                 let receiver = self.lookup(ctx.scope, callee);
                 let target = if let Some(method) = &callee.member {
+                    self.visibility(ctx, receiver, method, expr.span)?;
                     match receiver {
                         Ty::Unknown => Ty::Unknown,
-                        Ty::Record(id, _) => Ty::Function(
+                        Ty::Record(id, _) | Ty::Object(id) => Ty::Function(
                             *self.methods.get(&(id, method.as_ref())).ok_or_else(|| {
                                 Diagnostic::new(
                                     "E4202",
@@ -930,7 +976,7 @@ impl<'a> Checked<'a> {
                             return Err(Diagnostic::new(
                                 "E4202",
                                 expr.span,
-                                "expected a struct receiver",
+                                "expected a struct or class receiver",
                             ))
                         }
                     }

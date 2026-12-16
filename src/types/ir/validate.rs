@@ -158,7 +158,7 @@ fn function(plan: &Checked<'_>, module: &Module<'_>, f: &Function<'_>) -> Result
             let get = |r: &Reg| read(*r, pos + 1);
             match i {
                 Instruction::Release(p) => {
-                    if !slot(p)?.owned() {
+                    if !slot(p)?.needs_drop() {
                         return Err("invalid release".into());
                     }
                 }
@@ -189,10 +189,10 @@ fn function(plan: &Checked<'_>, module: &Module<'_>, f: &Function<'_>) -> Result
                                     return Err("field type mismatch".into());
                                 }
                             }
-                            Ty::Record(*id, def.unique)
+                            Ty::from(def.annotation(*id))
                         }
                         Op::Field(p, i, _) | Op::Update(p, i, _, _) => {
-                            let Ty::Record(id, _) = slot(p)? else {
+                            let (Ty::Record(id, _) | Ty::Object(id)) = slot(p)? else {
                                 return Err("expected struct".into());
                             };
                             let ty = Ty::from(
@@ -235,7 +235,8 @@ fn function(plan: &Checked<'_>, module: &Module<'_>, f: &Function<'_>) -> Result
                         Op::Load(p) if !slot(p)?.collection() => slot(p)?,
                         Op::Take(p, _) if slot(p)?.owned() => slot(p)?,
                         Op::Access(p)
-                            if slot(p)?.collection() || matches!(slot(p)?, Ty::Record(..)) =>
+                            if slot(p)?.collection()
+                                || matches!(slot(p)?, Ty::Record(..) | Ty::Object(_)) =>
                         {
                             slot(p)?
                         }
@@ -245,7 +246,8 @@ fn function(plan: &Checked<'_>, module: &Module<'_>, f: &Function<'_>) -> Result
                         Op::Builtin(op, args, field, _) => {
                             let mut types = args.iter().map(get).collect::<Result<Vec<_>, _>>()?;
                             if let Some(i) = field {
-                                let Some(Ty::Record(id, true)) = types.first() else {
+                                let Some(Ty::Record(id, true) | Ty::Object(id)) = types.first()
+                                else {
                                     return Err("expected an owning struct".into());
                                 };
                                 types[0] = Ty::from(

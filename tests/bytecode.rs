@@ -1033,3 +1033,105 @@ show(saved,clone(log.bytes),log.name)
             .success());
     }
 }
+
+#[test]
+fn objects_share_identity_across_calls_and_check_constructor_paths() {
+    let case = Case::new(
+        "
+        class Counter {
+            public n:int32
+            init(start:int32) {
+                if(start<0){n=0} else {self.n=start}
+            }
+            private func step() {n+=1}
+            public func increment():Counter { self.step() return self }
+        }
+        func bump(c:Counter):Counter {return c.increment()}
+        make a=Counter(-2)
+        make b=bump(a)
+        show(a.n,b.n,a==b,a==Counter(1))
+        b.n+=1
+        show(a.n)
+        b=Counter(5)
+        show(a.n,b.n)
+    ",
+    );
+    let mut bytes = fs::read(case.build()).unwrap();
+    assert_eq!(format::decode(&bytes).unwrap().minor(), 5);
+    bytes[6] = 4;
+    assert!(format::decode(&bytes).is_err());
+    let out = case.compare();
+    success(&out);
+    assert_eq!(out.stdout, b"11truefalse\n2\n25\n");
+}
+
+#[test]
+fn class_buffer_operations_preserve_aliases_and_reject_move_out() {
+    let case = Case::new(
+        r#"
+        class Packet {
+            private data:Array<byte>
+            public label:Text
+            init(){data=array(1) label=text("ok")}
+            public func add(x:byte){push(data,x)}
+            public func snapshot():Array<byte>{return clone(data)}
+        }
+        make a=Packet() make b=a
+        make saved=b.snapshot()
+        a.add(255)
+        push(b.label,"!")
+        show(saved,b.snapshot(),clone(a.label))"#,
+    );
+    let out = case.compare();
+    success(&out);
+    assert_eq!(out.stdout, b"[1][1, 255]ok!\n");
+    let invalid = Case::new(r#"class A{public t:Text init(){t=text("a")}} make a=A() make b=a.t"#);
+    failure(
+        &invalid.invoke(TARA, &["check", "input.tara"]),
+        "cannot move a buffer",
+    );
+}
+
+#[test]
+fn classes_reject_private_access_and_incomplete_construction() {
+    for (src, err) in [
+        ("class A{x:int init(){}}", "E4302"),
+        ("class A{x:int init(b:bool){if(b){x=1}}}", "E4302"),
+        ("class A{x:int init(){x+=1}}", "E4302"),
+        ("class A{x:int init(){show(x) x=0}}", "E4302"),
+        ("class A{x:int init(){x x=0}}", "E4302"),
+        ("class A{x:int init(){x=0}} make a=A() show(a.x)", "E4301"),
+        ("class A{x:int init(){x=0}} make a=A() a.x=1", "E4301"),
+        (
+            "class A{init(){} private func f(){}} make a=A() a.f()",
+            "E4301",
+        ),
+        ("class A{init(){return}}", "E4300"),
+        ("class A{init(){make p=self}}", "E4300"),
+        ("class A{init(){} public func f(){self=A()}}", "E4300"),
+        ("class A{init(n:int8){}} make a=A(128)", "E4006"),
+        (
+            "class A{init(){}} class B{init(){}} show(A()==B())",
+            "E4001",
+        ),
+    ] {
+        let case = Case::new(&format!("show(999) {src}"));
+        for cmd in ["check", "run", "build"] {
+            let out = case.invoke(TARA, &[cmd, "input.tara"]);
+            failure(&out, err);
+            assert!(out.stdout.is_empty());
+        }
+    }
+}
+
+#[test]
+fn class_receivers_are_evaluated_before_arguments() {
+    let case = Case::new(
+        "class Box {public n:int init(n:int){self.n=n}
+        public func add(b:Box){n+=b.n}}
+        make a=Box(10) make old=a a.add(a=Box(2)) show(old.n, a.n)",
+    );
+    let out = case.compare();
+    success(&out);
+    assert_eq!(out.stdout, b"122\n");
+}

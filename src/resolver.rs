@@ -27,6 +27,7 @@ pub fn resolve(mut program: Program) -> Result<ResolvedProgram, Diagnostic> {
         scopes: vec![HashMap::new()],
         function_root: 0,
         receiver: None,
+        initializing: false,
         enums: &program.enums,
         records: &program.records,
     };
@@ -51,6 +52,7 @@ struct Resolver<'a> {
     scopes: Vec<HashMap<Rc<str>, Binding>>,
     function_root: usize,
     receiver: Option<u16>,
+    initializing: bool,
 }
 
 impl Resolver<'_> {
@@ -116,6 +118,23 @@ impl Resolver<'_> {
             {
                 reference.member = Some(std::mem::replace(&mut reference.text, "self".into()));
             }
+            if self.scopes.len() - 1 - depth == self.function_root
+                && self.receiver.is_some()
+                && &*reference.text == "self"
+            {
+                if self.initializing {
+                    let Some(member) = reference.member.take() else {
+                        return Err(Diagnostic::new(
+                            "E4300",
+                            span,
+                            "self is unavailable until init finishes",
+                        ));
+                    };
+                    reference.text = format!("#{member}").into();
+                } else if matches!(access, Access::Write) && reference.member.is_none() {
+                    return Err(Diagnostic::new("E4300", span, "cannot reassign self"));
+                }
+            }
             if let Some(binding) = scope.get(reference.text.as_ref()) {
                 if matches!(access, Access::Write) && binding.constant {
                     return Err(Diagnostic::new(
@@ -161,12 +180,20 @@ impl Resolver<'_> {
 
     fn statement(&mut self, stmt: &mut Stmt) -> Result<(), Diagnostic> {
         match &mut stmt.kind {
+            StmtKind::FieldSlot { name, .. } => self.declare(name, stmt.span, false, false)?,
             StmtKind::Make {
                 name,
                 init,
                 constant,
                 ..
             } => {
+                if self.initializing && &**name == "self" {
+                    return Err(Diagnostic::new(
+                        "E4300",
+                        stmt.span,
+                        "self is reserved in init",
+                    ));
+                }
                 self.expr(init, 0)?;
                 self.declare(name, stmt.span, false, *constant)?;
             }
@@ -176,6 +203,21 @@ impl Resolver<'_> {
                 }
             }
             StmtKind::Return { value } => {
+                if self.initializing
+                    && !matches!(
+                        value,
+                        Some(Expr {
+                            kind: ExprKind::Construct(..),
+                            ..
+                        })
+                    )
+                {
+                    return Err(Diagnostic::new(
+                        "E4300",
+                        stmt.span,
+                        "init returns the constructed object automatically",
+                    ));
+                }
                 if let Some(expr) = value {
                     self.expr(expr, 0)?;
                 }
@@ -232,15 +274,26 @@ impl Resolver<'_> {
                 self.scopes.pop();
             }
             StmtKind::FuncDef {
-                name, params, body, ..
+                name,
+                params,
+                body,
+                return_type,
+                ..
             } => {
                 // Bind before checking the body so direct recursion works.
                 self.declare(name, stmt.span, false, false)?;
                 let outer = self.function_root;
                 let receiver = self.receiver;
-                self.receiver = if name.contains('.') {
-                    let Some(crate::ast::TypeAnnotation::Record(id, _)) = params[0].annotation
-                    else {
+                let initializing = self.initializing;
+                self.initializing = name.ends_with("#init");
+                self.receiver = if self.initializing {
+                    let Some(crate::ast::TypeAnnotation::Object(id)) = return_type else {
+                        unreachable!()
+                    };
+                    Some(*id)
+                } else if name.contains('.') {
+                    use crate::ast::TypeAnnotation::*;
+                    let Some(Record(id, _) | Object(id)) = params[0].annotation else {
                         unreachable!()
                     };
                     Some(id)
@@ -256,6 +309,7 @@ impl Resolver<'_> {
                 self.scopes.pop();
                 self.function_root = outer;
                 self.receiver = receiver;
+                self.initializing = initializing;
             }
             StmtKind::Expression(expr) => self.expr(expr, 0)?,
         }

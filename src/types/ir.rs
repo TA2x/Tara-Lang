@@ -216,7 +216,7 @@ impl<'p, 'a> Builder<'p, 'a> {
                 {
                     continue;
                 }
-                if ty.owned() {
+                if ty.needs_drop() {
                     self.instruction(Instruction::Release(Place { scope, slot }));
                 }
             }
@@ -242,6 +242,7 @@ impl<'p, 'a> Builder<'p, 'a> {
             }
             let place = Place { scope, slot };
             match &stmt.kind {
+                StmtKind::FieldSlot { .. } => slot += 1,
                 StmtKind::Make { init, .. } => {
                     let value = self.expr(scope, init)?;
                     self.instruction(Instruction::Store(place, value));
@@ -504,7 +505,7 @@ impl<'p, 'a> Builder<'p, 'a> {
                 let args = self.args(scope, args)?;
                 self.emit(
                     Op::Construct(*id, args),
-                    Ty::Record(*id, self.plan.records[*id as usize].unique),
+                    Ty::from(self.plan.records[*id as usize].annotation(*id)),
                 )
             }
             ExprKind::Identifier(name) => self.load(scope, name, expr.span),
@@ -574,13 +575,20 @@ impl<'p, 'a> Builder<'p, 'a> {
             ExprKind::Call { callee, args } => {
                 if let Some(member) = &callee.member {
                     let receiver = self.plan.lookup(scope, callee);
-                    let Ty::Record(id, _) = receiver else {
+                    let (Ty::Record(id, _) | Ty::Object(id)) = receiver else {
                         return Err("missing receiver".into());
                     };
                     let def = self.plan.methods[&(id, member.as_ref())];
                     let callee_reg = self.emit(Op::Closure(def), Ty::Function(def));
-                    let mut regs =
-                        vec![self.emit(Op::Access(self.plan.place(scope, callee)), receiver)];
+                    // A class call snapshots the handle before evaluating the
+                    // arguments. Only value structs need receiver writeback.
+                    let place = self.plan.place(scope, callee);
+                    let op = if matches!(receiver, Ty::Object(_)) {
+                        Op::Load(place)
+                    } else {
+                        Op::Access(place)
+                    };
+                    let mut regs = vec![self.emit(op, receiver)];
                     regs.extend(self.args(scope, args)?);
                     let target =
                         self.specialize(def, regs.iter().map(|&r| self.ty(r)).collect())?;

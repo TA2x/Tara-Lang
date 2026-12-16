@@ -24,9 +24,11 @@ fn edge(out: &mut impl Write, e: Edge) -> io::Result<()> {
 /// numbers reported by the execution loop.
 pub fn disassemble(program: &Verified, out: &mut impl Write) -> io::Result<()> {
     let m = program.module();
-    writeln!(out, "TBC 1.{}  entry @0", m.minor())?;
+    let minor = m.minor();
+    writeln!(out, "TBC 1.{minor}  entry @0")?;
     for (i, fields) in m.shapes.iter().enumerate() {
-        writeln!(out, "struct @{i} {fields:?}")?;
+        let label = if minor >= 5 { "layout" } else { "struct" };
+        writeln!(out, "{label} @{i} {fields:?}")?;
     }
     for (i, v) in m.constants.iter().enumerate() {
         writeln!(out, "#{i} = {v:?}")?;

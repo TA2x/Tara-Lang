@@ -63,6 +63,7 @@ impl<'a> Pool<'a> {
 fn kind(ty: Ty) -> Result<Kind, String> {
     Ok(match ty {
         Ty::Enum(_) => Kind::Str,
+        Ty::Object(id) => Kind::Object(id),
         Ty::Record(id, false) => Kind::Record(id),
         Ty::Record(id, true) => Kind::Resource(id),
         Ty::Fixed(k) => k,
@@ -123,6 +124,26 @@ impl Layout {
                 },
                 r,
             );
+        }
+        // Pin init slots immediately after the parameters. Error reporting
+        // can recover the field by slot even when verification fails at a join.
+        let mut init_slots = 0;
+        if let Some(def) = f.definition {
+            for stmt in plan.definitions[def].body {
+                let StmtKind::FieldSlot { ty, .. } = stmt.kind else {
+                    break;
+                };
+                let slot = f.parameters.len() + init_slots;
+                let r = layout.allocate(kind(ty.into())?)?;
+                layout.locals.insert(
+                    Place {
+                        scope: f.root,
+                        slot,
+                    },
+                    r,
+                );
+                init_slots += 1;
+            }
         }
         let mut ranges = vec![(usize::MAX, 0, 0); f.registers.len()];
         let mut pos = 0usize;
@@ -220,6 +241,15 @@ impl Layout {
                     {
                         let last = ranges[*r].2;
                         let alias = match op {
+                            // Even an unused read of an uninitialized field must fail.
+                            Op::Load(p)
+                                if p.scope == f.root
+                                    && (f.parameters.len()..f.parameters.len() + init_slots)
+                                        .contains(&p.slot)
+                                    && last == pos =>
+                            {
+                                None
+                            }
                             Op::Load(p)
                                 if (!matches!(f.registers[*r], Ty::Record(..))
                                     || last <= pos + 1)
@@ -512,7 +542,9 @@ fn function<'a>(
                             let Ty::Function(def) = f.registers[*callee] else {
                                 unreachable!()
                             };
-                            let code = if plan.definitions[def].name.contains('.') {
+                            let code = if plan.definitions[def].name.contains('.')
+                                && matches!(f.registers[args[0]], Ty::Record(..))
+                            {
                                 Code::Invoke
                             } else {
                                 Code::Call
@@ -586,6 +618,32 @@ pub(super) fn translate<'a>(
             functions,
         },
         |f, b, i, error| {
+            if error.contains("uninitialized") {
+                if let Some(def) = module.values().nth(f).and_then(|func| func.definition) {
+                    let def = plan.definitions[def];
+                    let field = error
+                        .split_whitespace()
+                        .last()
+                        .and_then(|s| s.parse::<usize>().ok())
+                        .and_then(|slot| slot.checked_sub(def.params.len()))
+                        .and_then(|idx| def.body.get(idx));
+                    if let Some(Stmt {
+                        kind: StmtKind::FieldSlot { name, .. },
+                        ..
+                    }) = field
+                    {
+                        let span = spans[f].get(&(b, i)).copied().unwrap_or(def.span);
+                        let msg = format!(
+                            "field '{}' must be initialized before use on every path through init",
+                            name.trim_start_matches('#')
+                        );
+                        return format!(
+                            "\n{}",
+                            Diagnostic::new("E4302", span, msg).render(path, source)
+                        );
+                    }
+                }
+            }
             if let Some(&span) = spans[f].get(&(b, i)) {
                 let diagnostic = Diagnostic::new("E4102", span, error);
                 format!("\n{}", diagnostic.render(path, source))

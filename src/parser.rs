@@ -37,7 +37,7 @@ impl<'src> Parser<'src> {
                 self.parse_enum()?;
                 continue;
             }
-            if self.check(&TokenKind::Struct) {
+            if matches!(self.peek_kind(), TokenKind::Struct | TokenKind::Class) {
                 self.parse_record(&mut program.stmts)?;
                 continue;
             }
@@ -98,6 +98,8 @@ impl<'src> Parser<'src> {
     }
 
     fn parse_record(&mut self, declarations: &mut Vec<Stmt>) -> Result<(), Diagnostic> {
+        let class = self.check(&TokenKind::Class);
+        let mut private = std::collections::HashSet::new();
         self.advance();
         let name = self.expect_ident()?;
         if &*name == "Array"
@@ -110,12 +112,24 @@ impl<'src> Parser<'src> {
         self.expect(TokenKind::LeftBrace)?;
         let mut fields = vec![];
         let mut unique = false;
-        while !matches!(
-            self.peek_kind(),
-            TokenKind::RightBrace | TokenKind::Public | TokenKind::Func
-        ) {
+        let mut visibility = None;
+        loop {
+            if class && matches!(self.peek_kind(), TokenKind::Public | TokenKind::Private) {
+                visibility = Some(self.check(&TokenKind::Public));
+                self.advance();
+            }
+            if matches!(
+                self.peek_kind(),
+                TokenKind::RightBrace | TokenKind::Func | TokenKind::Public
+            ) || (class && matches!(self.peek_kind(), TokenKind::Identifier(n) if &**n=="init"))
+            {
+                break;
+            }
             let span = self.current.span;
             let field = self.expect_ident()?;
+            if class && !visibility.take().unwrap_or(false) {
+                private.insert(field.clone());
+            }
             if &*field == "self" || fields.len() >= 1024 || fields.iter().any(|(n, _)| n == &field)
             {
                 return Err(Diagnostic::new(
@@ -127,7 +141,7 @@ impl<'src> Parser<'src> {
             self.expect(TokenKind::Colon)?;
             let ty = self.parse_type_annotation()?;
             match ty {
-                TypeAnnotation::Record(..) | TypeAnnotation::Void => {
+                TypeAnnotation::Object(_) | TypeAnnotation::Record(..) | TypeAnnotation::Void => {
                     return Err(Diagnostic::new(
                         "E4200",
                         span,
@@ -147,13 +161,24 @@ impl<'src> Parser<'src> {
             name: name.clone(),
             fields,
             unique,
+            class,
+            private,
         });
+        let annotation = self.records[id as usize].annotation(id);
+        if class {
+            if visibility == Some(false)
+                || !matches!(self.peek_kind(),TokenKind::Identifier(n) if &**n=="init")
+            {
+                return Err(self.error("expected init(...) after class fields"));
+            }
+            declarations.push(self.constructor(id)?);
+        }
         // Methods use the ordinary function pipeline. The receiver is a
         // hidden first parameter, and the internal name cannot be shadowed.
         while !self.check(&TokenKind::RightBrace) {
             let span = self.current.span;
             let public = self.check(&TokenKind::Public);
-            if public {
+            if public || (class && self.check(&TokenKind::Private)) {
                 self.advance();
             }
             let mut method = self.parse_func_def(public)?;
@@ -176,13 +201,18 @@ impl<'src> Parser<'src> {
                     "method conflicts with a field",
                 ));
             }
+            if class && !public {
+                self.records[id as usize]
+                    .private
+                    .insert(method_name.clone());
+            }
             *method_name = format!("{name}.{method_name}").into();
             params.insert(
                 0,
                 Parameter {
                     span,
                     name: "self".into(),
-                    annotation: Some(TypeAnnotation::Record(id, unique)),
+                    annotation: Some(annotation),
                 },
             );
             declarations.push(Stmt::new(span, method));
@@ -396,8 +426,67 @@ impl<'src> Parser<'src> {
         };
 
         let name = self.expect_ident()?;
-        self.expect(TokenKind::LeftParen)?;
+        self.function_body(public, name, legacy_type)
+    }
 
+    fn constructor(&mut self, id: u16) -> Result<Stmt, Diagnostic> {
+        let span = self.advance().span;
+        let name = format!("{}#init", self.records[id as usize].name).into();
+        let mut function = self.function_body(true, name, None)?;
+        let StmtKind::FuncDef {
+            params,
+            return_type,
+            body,
+            ..
+        } = &mut function
+        else {
+            unreachable!()
+        };
+        if return_type.is_some()
+            || params
+                .iter()
+                .any(|p| &*p.name == "self" || p.annotation.is_none())
+        {
+            return Err(Diagnostic::new(
+                "E4300",
+                span,
+                "init requires typed parameters, no self parameter and no result annotation",
+            ));
+        }
+        *return_type = Some(TypeAnnotation::Object(id));
+        // Build a factory. Only the final Construct instruction publishes
+        // an object, so a partially initialized self can never escape.
+        let mut slots = Vec::new();
+        let mut values = Vec::new();
+        for (field, ty) in &self.records[id as usize].fields {
+            let name: Rc<str> = format!("#{field}").into();
+            slots.push(Stmt::new(
+                span,
+                StmtKind::FieldSlot {
+                    name: name.clone(),
+                    ty: *ty,
+                },
+            ));
+            values.push(Expr::new(span, ExprKind::Identifier(Reference::from(name))));
+        }
+        slots.append(body);
+        slots.push(Stmt::new(
+            span,
+            StmtKind::Return {
+                value: Some(Expr::new(span, ExprKind::Construct(id, values))),
+            },
+        ));
+        *body = slots;
+        Ok(Stmt::new(span, function))
+    }
+
+    fn function_body(
+        &mut self,
+        public: bool,
+        name: Rc<str>,
+        legacy_type: Option<TypeAnnotation>,
+    ) -> Result<StmtKind, Diagnostic> {
+        self.expect(TokenKind::LeftParen)?;
         let mut params: Vec<Parameter> = Vec::new();
         if !self.check(&TokenKind::RightParen) {
             loop {
@@ -487,7 +576,7 @@ impl<'src> Parser<'src> {
             }
             TokenKind::Identifier(name) if self.record(name).is_some() => {
                 let id = self.record(name).unwrap();
-                TypeAnnotation::Record(id, self.records[id as usize].unique)
+                self.records[id as usize].annotation(id)
             }
             TokenKind::Fixed(kind) => TypeAnnotation::Fixed(*kind),
             TokenKind::TypeInt => TypeAnnotation::Int,
@@ -755,7 +844,11 @@ impl<'src> Parser<'src> {
                     self.expect(TokenKind::RightParen)?;
                     if reference.member.is_none() {
                         if let Some(id) = self.record(&reference.text) {
-                            return Ok(ExprKind::Construct(id, args));
+                            if self.records[id as usize].class {
+                                reference.text = format!("{}#init", reference.text).into();
+                            } else {
+                                return Ok(ExprKind::Construct(id, args));
+                            }
                         }
                     }
                     Ok(ExprKind::Call {

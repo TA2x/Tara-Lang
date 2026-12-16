@@ -6,6 +6,7 @@ fn suffix(ty: Ty) -> &'static str {
     match ty {
         Ty::Enum(_) => "enum",
         Ty::Record(..) => "struct",
+        Ty::Object(_) => "class",
         Ty::Fixed(k) => k.numeric_name(),
         Ty::Int => "i64",
         Ty::Float => "f64",
@@ -124,7 +125,8 @@ pub(super) fn write(
     out: &mut impl Write,
 ) -> io::Result<()> {
     for (id, def) in plan.records.iter().enumerate() {
-        writeln!(out, "struct @{id} {} {:?}", def.name, def.fields)?;
+        let keyword = if def.class { "class" } else { "struct" };
+        writeln!(out, "{keyword} @{id} {} {:?}", def.name, def.fields)?;
     }
     for (id, f) in module {
         let name = f

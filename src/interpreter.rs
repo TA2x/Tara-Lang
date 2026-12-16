@@ -49,6 +49,7 @@ impl Value<'_> {
             (Some(TypeAnnotation::Array(_)), _) => "Array",
             (Some(TypeAnnotation::Text), _) => "Text",
             (Some(TypeAnnotation::Str), _) => "String",
+            (Some(TypeAnnotation::Object(_)), _) => "class",
             (Some(TypeAnnotation::Void), _) => "nil",
         };
         let actual = match self {
@@ -221,6 +222,7 @@ impl<'a> Interpreter<'a> {
                 Ok(Signal::Return(val))
             }
 
+            StmtKind::FieldSlot { .. } => Err("class requires TVM".into()),
             StmtKind::Match { .. } => Err("match requires TVM".into()),
             StmtKind::If {
                 condition,

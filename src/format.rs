@@ -1,4 +1,4 @@
-//! TBC 1.0 through 1.4. Every wire tag and width is explicit. Never transmute Rust layouts.
+//! TBC 1.0 through 1.5. Every wire tag and width is explicit. Never transmute Rust layouts.
 use crate::number::Number;
 use std::{io::Read, path::Path, rc::Rc};
 
@@ -37,7 +37,7 @@ macro_rules! array_kinds {
         tags!(Kind {
             Nil=0, Int=1, Float=2, Bool=3, Str=4, Text=6, TextSlice=8,
             I8=10,I16=11,I32=12,I128=13,U8=14,U16=15,U32=16,U64=17,U128=18,F32=19,Char=20,
-            $($owner=$a, $shared=$s, $unique=$m,)+ ; Record(Id)=60, Resource(Id)=61
+            $($owner=$a, $shared=$s, $unique=$m,)+ ; Record(Id)=60, Resource(Id)=61, Object(Id)=62
         });
         impl Kind {
             pub fn array(self) -> Option<Self> {
@@ -88,7 +88,7 @@ array_kinds! {
 impl Kind {
     pub fn shape(self) -> Option<Id> {
         match self {
-            Self::Record(id) | Self::Resource(id) => Some(id),
+            Self::Record(id) | Self::Resource(id) | Self::Object(id) => Some(id),
             _ => None,
         }
     }
@@ -148,12 +148,14 @@ pub enum Value {
     Str(Rc<str>),
     Owned(Box<Buffer>),
     Record(Kind, Rc<[Value]>),
+    Object(Id, Rc<[std::cell::RefCell<Value>]>),
     Slice(View),
 }
 impl Value {
     pub fn kind(&self) -> Kind {
         match self {
             Self::Record(k, _) => *k,
+            Self::Object(id, _) => Kind::Object(*id),
             Self::Nil => Kind::Nil,
             Self::Int(_) => Kind::Int,
             Self::Fixed(n) => n.kind(),
@@ -218,6 +220,14 @@ pub struct Module {
 
 impl Module {
     pub fn minor(&self) -> u16 {
+        if self.functions.iter().any(|f| {
+            f.slots
+                .iter()
+                .chain([&f.result])
+                .any(|k| matches!(k, Kind::Object(_)))
+        }) {
+            return 5;
+        }
         if !self.shapes.is_empty()
             || self.functions.iter().any(|f| {
                 f.result.shape().is_some()
@@ -468,6 +478,7 @@ impl<'a> Reader<'a> {
         match self.byte()? {
             60 => Ok(Kind::Record(self.id()?)),
             61 => Ok(Kind::Resource(self.id()?)),
+            62 => Ok(Kind::Object(self.id()?)),
             tag => Kind::try_from(tag),
         }
     }
@@ -551,7 +562,7 @@ pub fn decode(bytes: &[u8]) -> Result<Module, String> {
     }
     let major = r.id()?;
     let minor = r.id()?;
-    if major != VERSION || minor > 4 {
+    if major != VERSION || minor > 5 {
         return Err("unsupported TBC version".into());
     }
     if r.id()? != 0 || r.id()? != 0 {

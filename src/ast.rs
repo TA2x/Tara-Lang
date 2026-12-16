@@ -22,6 +22,7 @@ pub type Stmt = Node<StmtKind>;
 pub enum TypeAnnotation {
     Enum(u16),
     Record(u16, bool),
+    Object(u16),
     Fixed(tara::format::Kind),
     Array(tara::format::Kind),
     Int,
@@ -212,6 +213,12 @@ pub struct MatchArm {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum StmtKind {
+    // Constructor fields start as uninitialized frame slots. The verifier
+    // requires every path to initialize them before construction.
+    FieldSlot {
+        name: Rc<str>,
+        ty: TypeAnnotation,
+    },
     Match {
         value: Expr,
         arms: Vec<MatchArm>,
@@ -271,6 +278,18 @@ pub struct RecordDef {
     pub name: Rc<str>,
     pub fields: Vec<(Rc<str>, TypeAnnotation)>,
     pub unique: bool,
+    pub class: bool,
+    pub private: std::collections::HashSet<Rc<str>>,
+}
+
+impl RecordDef {
+    pub fn annotation(&self, id: u16) -> TypeAnnotation {
+        if self.class {
+            TypeAnnotation::Object(id)
+        } else {
+            TypeAnnotation::Record(id, self.unique)
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]

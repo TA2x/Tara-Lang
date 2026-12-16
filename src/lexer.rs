@@ -214,6 +214,8 @@ impl<'src> Lexer<'src> {
             "match" => TokenKind::Match,
             "enum" => TokenKind::Enum,
             "struct" => TokenKind::Struct,
+            "class" => TokenKind::Class,
+            "private" => TokenKind::Private,
             "public" => TokenKind::Public,
             "const" => TokenKind::Const,
             "make" => TokenKind::Make,

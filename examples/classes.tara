@@ -1,0 +1,22 @@
+class Player {
+    private health: int32
+
+    init(health: int32) {
+        self.health = health
+    }
+
+    public func damage(amount: int32): void {
+        health -= amount
+    }
+
+    public func remaining(): int32 {
+        return health
+    }
+}
+
+make player = Player(100)
+make teammate = player
+teammate.damage(25)
+show("Health ", player.remaining())
+show("Same player ", teammate == player)
+show("Same health, different player ", player != Player(75))

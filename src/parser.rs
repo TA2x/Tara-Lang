@@ -896,13 +896,15 @@ impl<'src> Parser<'src> {
                     Some(id) if self.records[id as usize].class => Constraint::Object(id),
                     None if &*name == "Number" => Constraint::Number,
                     None if &*name == "Integer" => Constraint::Integer,
-                    _ => return Err(Diagnostic::new(
-                        "E4500",
-                        span,
-                        format!(
+                    _ => {
+                        return Err(Diagnostic::new(
+                            "E4500",
+                            span,
+                            format!(
                             "unknown constraint '{name}'. Use Number, Integer, a class or a trait"
                         ),
-                    )),
+                        ))
+                    }
                 };
                 if bounds.contains(&bound) {
                     return Err(Diagnostic::new(

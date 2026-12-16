@@ -14,6 +14,7 @@ pub enum TokenKind {
 
     // Keywords
     Make,
+    Const,
     Public,
     Compound(char),
     Show,
@@ -79,6 +80,7 @@ impl TokenKind {
             TokenKind::Identifier(s) => s.to_string(),
             TokenKind::Public => "public".into(),
             TokenKind::Compound(ch) => format!("{ch}="),
+            TokenKind::Const => "const".into(),
             TokenKind::Make => "make".into(),
             TokenKind::Show => "show".into(),
             TokenKind::If => "if".into(),

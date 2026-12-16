@@ -25,38 +25,80 @@ pub fn resolve(mut program: Program) -> Result<ResolvedProgram, Diagnostic> {
     Ok(ResolvedProgram(program))
 }
 
+struct Binding {
+    slot: u32,
+    declaration: Span,
+    constant: bool,
+}
+enum Access {
+    Read,
+    Write,
+    Call,
+}
+
 struct Resolver {
-    scopes: Vec<HashMap<Rc<str>, (u32, Span)>>,
+    scopes: Vec<HashMap<Rc<str>, Binding>>,
     function_root: usize,
 }
 
 impl Resolver {
-    fn declare(&mut self, name: &Rc<str>, span: Span, loop_header: bool) -> Result<(), Diagnostic> {
+    fn declare(
+        &mut self,
+        name: &Rc<str>,
+        span: Span,
+        loop_header: bool,
+        constant: bool,
+    ) -> Result<(), Diagnostic> {
         if !loop_header {
             for scope in self.scopes[self.function_root..].iter().rev() {
-                if let Some((_, previous)) = scope.get(name) {
+                if let Some(previous) = scope.get(name) {
                     return Err(Diagnostic::new(
                         "E2002",
                         span,
                         format!("'{name}' already declared. Use `{name} = ...` to update it"),
                     )
-                    .related(*previous));
+                    .related(previous.declaration));
                 }
             }
         }
         let scope = self.scopes.last_mut().unwrap();
-        scope.insert(Rc::clone(name), (scope.len() as u32, span));
+        scope.insert(
+            Rc::clone(name),
+            Binding {
+                slot: scope.len() as u32,
+                declaration: span,
+                constant,
+            },
+        );
         Ok(())
     }
 
-    fn bind(&self, reference: &mut Reference, span: Span, kind: &str) -> Result<(), Diagnostic> {
+    fn bind(
+        &self,
+        reference: &mut Reference,
+        span: Span,
+        access: Access,
+    ) -> Result<(), Diagnostic> {
         for (depth, scope) in self.scopes.iter().rev().enumerate() {
-            if let Some(&(slot, _)) = scope.get(reference.text.as_ref()) {
+            if let Some(binding) = scope.get(reference.text.as_ref()) {
+                if matches!(access, Access::Write) && binding.constant {
+                    return Err(Diagnostic::new(
+                        "E4001",
+                        span,
+                        format!("cannot assign to constant '{}'", reference.text),
+                    )
+                    .related(binding.declaration));
+                }
                 reference.depth = depth as u32;
-                reference.slot = slot;
+                reference.slot = binding.slot;
                 return Ok(());
             }
         }
+        let kind = if matches!(access, Access::Call) {
+            "function"
+        } else {
+            "variable"
+        };
         Err(Diagnostic::new(
             "E2001",
             span,
@@ -83,9 +125,14 @@ impl Resolver {
 
     fn statement(&mut self, stmt: &mut Stmt) -> Result<(), Diagnostic> {
         match &mut stmt.kind {
-            StmtKind::Make { name, init } => {
+            StmtKind::Make {
+                name,
+                init,
+                constant,
+                ..
+            } => {
                 self.expr(init, 0)?;
-                self.declare(name, stmt.span, false)?;
+                self.declare(name, stmt.span, false, *constant)?;
             }
             StmtKind::Show { args } => {
                 for arg in args {
@@ -120,9 +167,15 @@ impl Resolver {
             } => {
                 self.scopes.push(HashMap::new());
                 if let Some(stmt) = init {
-                    if let StmtKind::Make { name, init } = &mut stmt.kind {
+                    if let StmtKind::Make {
+                        name,
+                        init,
+                        constant,
+                        ..
+                    } = &mut stmt.kind
+                    {
                         self.expr(init, 0)?;
-                        self.declare(name, stmt.span, true)?;
+                        self.declare(name, stmt.span, true, *constant)?;
                     } else {
                         self.statement(stmt)?;
                     }
@@ -140,12 +193,12 @@ impl Resolver {
                 name, params, body, ..
             } => {
                 // Bind before checking the body so direct recursion works.
-                self.declare(name, stmt.span, false)?;
+                self.declare(name, stmt.span, false, false)?;
                 let outer = self.function_root;
                 self.function_root = self.scopes.len();
                 self.scopes.push(HashMap::new());
                 for param in params {
-                    self.declare(&param.name, param.span, false)?;
+                    self.declare(&param.name, param.span, false, false)?;
                 }
                 self.statements(body)?;
                 self.scopes.pop();
@@ -166,9 +219,9 @@ impl Resolver {
             ));
         }
         match &mut expr.kind {
-            ExprKind::Identifier(name) => self.bind(name, expr.span, "variable")?,
+            ExprKind::Identifier(name) => self.bind(name, expr.span, Access::Read)?,
             ExprKind::Assignment { name, value } => {
-                self.bind(name, expr.span, "variable")?;
+                self.bind(name, expr.span, Access::Write)?;
                 self.expr(value, depth + 1)?;
             }
             ExprKind::BinaryOp { left, right, .. } => {
@@ -180,7 +233,7 @@ impl Resolver {
             }
             ExprKind::Call { callee, args } => {
                 // Ordinary declarations take precedence over builtins.
-                let builtin = match self.bind(callee, expr.span, "function") {
+                let builtin = match self.bind(callee, expr.span, Access::Call) {
                     Ok(()) => None,
                     Err(err) => Some(crate::ast::Builtin::named(&callee.text).ok_or(err)?),
                 };

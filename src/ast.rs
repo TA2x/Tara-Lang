@@ -162,6 +162,8 @@ pub struct Parameter {
 pub enum StmtKind {
     Make {
         name: Rc<str>,
+        annotation: Option<TypeAnnotation>,
+        constant: bool,
         init: Expr,
     },
 

@@ -203,6 +203,7 @@ impl<'src> Lexer<'src> {
 
         match word {
             "public" => TokenKind::Public,
+            "const" => TokenKind::Const,
             "make" => TokenKind::Make,
             "show" => TokenKind::Show,
             "if" => TokenKind::If,

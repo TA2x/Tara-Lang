@@ -36,7 +36,7 @@ impl<'src> Parser<'src> {
     fn parse_stmt(&mut self) -> Result<Stmt, Diagnostic> {
         let span = self.current.span;
         let stmt = match self.peek_kind() {
-            TokenKind::Make => self.parse_make()?,
+            TokenKind::Make | TokenKind::Const => self.parse_make()?,
             TokenKind::Show => self.parse_show()?,
             TokenKind::Return => self.parse_return()?,
             TokenKind::If => self.parse_if()?,
@@ -61,11 +61,25 @@ impl<'src> Parser<'src> {
     }
 
     fn parse_make(&mut self) -> Result<StmtKind, Diagnostic> {
-        self.expect(TokenKind::Make)?;
+        let constant = self.advance().kind == TokenKind::Const;
         let name = self.expect_ident()?;
+        let annotation = if self.check(&TokenKind::Colon) {
+            self.advance();
+            if self.check(&TokenKind::TypeVoid) {
+                return Err(self.error("a binding cannot have type void"));
+            }
+            Some(self.parse_type_annotation()?)
+        } else {
+            None
+        };
         self.expect(TokenKind::Equal)?;
         let init = self.parse_expr()?;
-        Ok(StmtKind::Make { name, init })
+        Ok(StmtKind::Make {
+            name,
+            init,
+            annotation,
+            constant,
+        })
     }
 
     fn parse_show(&mut self) -> Result<StmtKind, Diagnostic> {
@@ -124,7 +138,7 @@ impl<'src> Parser<'src> {
         self.expect(TokenKind::For)?;
         self.expect(TokenKind::LeftParen)?;
 
-        let init = if self.check(&TokenKind::Make) {
+        let init = if matches!(self.peek_kind(), TokenKind::Make | TokenKind::Const) {
             let span = self.current.span;
             let decl = Stmt::new(span, self.parse_make()?);
             self.expect(TokenKind::Semicolon)?;

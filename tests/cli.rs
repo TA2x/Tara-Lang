@@ -412,3 +412,24 @@ fn return_annotations_follow_the_parameter_list() {
     rejects("func f(){public func g(){}}", "file scope");
     rejects("public make x=1", "expected 'func'");
 }
+
+#[test]
+fn annotated_bindings_and_lexical_constants() {
+    expect(
+        "const limit:int=3 make total:int=0 for(make i:int=0;i<limit;i+=1){total+=i} show(total)",
+        "3\n",
+    );
+    expect(
+        "const flag:bool=true const s:String=\"ok\" if(flag){show(s)}",
+        "ok\n",
+    );
+    expect(
+        "const x=1 func f(x:int):int { x+=1 return x } show(f(5),x)",
+        "61\n",
+    );
+    rejects("make a:int=false", "expected int");
+    rejects("const a:void=nil", "binding cannot have type void");
+    rejects("const x=3 x+=2", "cannot assign to constant");
+    rejects("const x=3 func update(){x=2}", "cannot assign to constant");
+    rejects("const a=array(1)", "const requires a scalar");
+}

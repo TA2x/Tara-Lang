@@ -312,8 +312,22 @@ impl<'a> Checked<'a> {
 
     fn statement(&mut self, ctx: Context, stmt: &'a Stmt) -> Result<bool, Diagnostic> {
         match &stmt.kind {
-            StmtKind::Make { init, .. } => {
-                let ty = self.expr(ctx, init)?;
+            StmtKind::Make {
+                name,
+                init,
+                annotation,
+                constant,
+            } => {
+                let actual = self.expr(ctx, init)?;
+                let ty = annotation.map(Ty::from).unwrap_or(actual);
+                require(ty, actual, init.span, name)?;
+                if *constant && ty.collection() {
+                    return Err(Diagnostic::new(
+                        "E4001",
+                        stmt.span,
+                        "const requires a scalar value. Use make for collections",
+                    ));
+                }
                 if ty.view() && init.variable().is_some() {
                     return Err(Diagnostic::new(
                         "E4101",

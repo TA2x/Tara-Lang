@@ -1,0 +1,213 @@
+{
+  "name": "tara-language",
+  "displayName": "Tara Language",
+  "description": "Tara 0.5 syntax highlighting, code completion, formatting, compiler diagnostics, and Run and Build actions.",
+  "version": "0.1.2",
+  "publisher": "TA2x",
+  "license": "GPL-3.0-only",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/TA2x/Tara-Lang.git",
+    "directory": "editors/vscode"
+  },
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Snippets",
+    "Themes"
+  ],
+  "keywords": [
+    "tara",
+    "tvm"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "package": "node scripts/package.js",
+    "test:host": "node test/run-host.js"
+  },
+  "contributes": {
+    "languages": [
+      {
+        "id": "tara",
+        "aliases": [
+          "Tara",
+          "tara"
+        ],
+        "extensions": [
+          ".tara"
+        ],
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./icons/file-light.png",
+          "dark": "./icons/file-dark.svg"
+        }
+      }
+    ],
+    "grammars": [
+      {
+        "language": "tara",
+        "scopeName": "source.tara",
+        "path": "./syntaxes/tara.tmLanguage.json"
+      }
+    ],
+    "snippets": [
+      {
+        "language": "tara",
+        "path": "./snippets/tara.json"
+      }
+    ],
+    "commands": [
+      {
+        "command": "tara.check",
+        "title": "Check File",
+        "category": "Tara",
+        "enablement": "editorLangId == tara && isWorkspaceTrusted"
+      },
+      {
+        "command": "tara.run",
+        "title": "Run File",
+        "category": "Tara",
+        "enablement": "editorLangId == tara && resourceScheme == file && isWorkspaceTrusted",
+        "icon": "$(play)"
+      },
+      {
+        "command": "tara.build",
+        "title": "Build Bytecode",
+        "category": "Tara",
+        "enablement": "editorLangId == tara && resourceScheme == file && isWorkspaceTrusted",
+        "icon": "$(tools)"
+      },
+      {
+        "command": "tara.runTvm",
+        "title": "Run File on TVM",
+        "category": "Tara",
+        "enablement": "editorLangId == tara && resourceScheme == file && isWorkspaceTrusted"
+      },
+      {
+        "command": "tara.ir",
+        "title": "Show Intermediate Representation",
+        "category": "Tara",
+        "enablement": "editorLangId == tara && resourceScheme == file && isWorkspaceTrusted"
+      },
+      {
+        "command": "tara.selectCompiler",
+        "title": "Select Compiler",
+        "category": "Tara",
+        "enablement": "isWorkspaceTrusted"
+      }
+    ],
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "tara.check",
+          "when": "editorLangId == tara"
+        },
+        {
+          "command": "tara.run",
+          "when": "editorLangId == tara"
+        },
+        {
+          "command": "tara.build",
+          "when": "editorLangId == tara"
+        },
+        {
+          "command": "tara.runTvm",
+          "when": "editorLangId == tara"
+        },
+        {
+          "command": "tara.ir",
+          "when": "editorLangId == tara"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "tara.run",
+          "when": "editorLangId == tara && resourceScheme == file",
+          "group": "navigation@1"
+        },
+        {
+          "command": "tara.build",
+          "when": "editorLangId == tara && resourceScheme == file",
+          "group": "navigation@2"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Tara",
+      "properties": {
+        "tara.compilerPath": {
+          "type": "string",
+          "default": "Tara",
+          "scope": "machine-overridable",
+          "description": "Tara 0.5 executable on PATH or an absolute path. Supports ${workspaceFolder}."
+        },
+        "tara.checkOn": {
+          "type": "string",
+          "default": "change",
+          "scope": "resource",
+          "enum": [
+            "change",
+            "save",
+            "off"
+          ],
+          "enumDescriptions": [
+            "Check on open, after edits and on save.",
+            "Check on open and save.",
+            "Check only with Tara: Check File."
+          ],
+          "description": "Choose when to run the compiler on a temporary copy of the current document."
+        },
+        "tara.syntaxColors": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "description": "Apply Tara text colors to Tara code using the light or dark palette for your current theme. Turn off to use the theme’s native syntax colors."
+        }
+      }
+    },
+    "themes": [
+      {
+        "label": "Tara Dark",
+        "uiTheme": "vs-dark",
+        "path": "./themes/dark.json"
+      },
+      {
+        "label": "Tara Light",
+        "uiTheme": "vs",
+        "path": "./themes/light.json"
+      }
+    ]
+  },
+  "devDependencies": {
+    "@vscode/test-electron": "3.1.0",
+    "@vscode/vsce": "4.1.1",
+    "vscode-oniguruma": "^2.0.1",
+    "vscode-textmate": "^9.4.1"
+  },
+  "main": "./src/extension.js",
+  "activationEvents": [
+    "onLanguage:tara"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Compiler checks, Run and Build require a trusted workspace.",
+      "restrictedConfigurations": [
+        "tara.compilerPath"
+      ]
+    }
+  },
+  "files": [
+    "src/*.js",
+    "language-configuration.json",
+    "icons/*.svg",
+    "icons/*.png",
+    "snippets/*.json",
+    "syntaxes/*.json",
+    "LICENSE.txt",
+    "themes/*.json"
+  ],
+  "icon": "icons/extension.png"
+}

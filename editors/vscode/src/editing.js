@@ -1,0 +1,141 @@
+'use strict';
+
+// Keep offsets in JavaScript's UTF-16 units, like VS Code. Incomplete input
+// is normal while editing. The compiler remains responsible for validation.
+const builtins = {
+  show: ['show(values...)', 'Print values side by side and finish the line.'],
+  array: ['array(values...) → Array', 'Create a growable array of signed 64-bit integers.'],
+  text: ['text(value: String) → Text', 'Copy an immutable string into growable UTF-8 storage.'],
+  move: ['move(owner)', 'Transfer the buffer. Reassign the source before reading it again.'],
+  clone: ['clone(collection)', 'Copy the owner or the selected range into independent storage.'],
+  view: ['view(owner, start, end)', 'Borrow a shared range. The end is excluded. Omit both bounds for the whole buffer. Text bounds count UTF-8 bytes.'],
+  view_mut: ['view_mut(array, start, end) → MutSlice', 'Borrow an array exclusively until the last use of the slice. Omit both bounds for the whole array.'],
+  len: ['len(collection) → int', 'Count array elements or UTF-8 bytes in an owner or view.'],
+  get: ['get(array, index: int) → int', 'Read an integer at a zero-based array or slice index.'],
+  set: ['set(array, index: int, value: int) → nil', 'Replace one element in an array or mutable slice.'],
+  push: ['push(owner, value) → nil', 'Append an integer to an array or an immutable string to owned text.'],
+};
+const keywords = 'make func if else for while return and or true false nil int float bool String void'.split(' ');
+const types = new Set(['int', 'float', 'bool', 'String', 'void']);
+const identifier = /^[A-Za-z_][A-Za-z_0-9]*$/;
+const token = /[a-zA-Z_][a-zA-Z_0-9]*|\d+(?:\.\d+)?|&&|\|\||[=!<>]=?|\S/y;
+
+function scan(line, inString, visit) {
+  const tokens = [];
+  let i = 0;
+  while (i < line.length) {
+    const start = i;
+    if (inString || line[i] === '"') {
+      if (!inString) i++;
+      inString = true;
+      while (i < line.length) {
+        const c = line[i++];
+        if (c === '\\' && i < line.length) i++;
+        if (c === '"') { inString = false; break; }
+      }
+      visit?.('"', start, i);
+      tokens.push(line[start] === '"' ? line.slice(start, i) : '"');
+    } else if (line[i] === '#') {
+      visit?.('#', start, line.length);
+      return { tokens, inString, comment: line.slice(i) };
+    } else if (/\s/.test(line[i])) {
+      i++;
+    } else {
+      token.lastIndex = i;
+      tokens.push(token.exec(line)[0]);
+      i = token.lastIndex;
+      visit?.(tokens.at(-1), start, i);
+    }
+  }
+  return { tokens, inString, comment: '' };
+}
+
+// Follow declarations up to the cursor. A for header and its body share
+// the lifetime of the counter. A function introduces its own parameters.
+function contextAt(prefix) {
+  const scopes = [new Map()];
+  let inString = false;
+  let comment = '';
+  let last;
+  let header;
+  let depth = 0;
+  for (const line of prefix.split(/\r?\n/)) {
+    const result = scan(line, inString);
+    ({ inString, comment } = result);
+    for (const t of result.tokens) {
+      const scope = scopes.at(-1);
+      if (t === 'func' || t === 'for') {
+        header = { kind: t, names: new Map(), depth };
+      } else if (t === '{') {
+        scopes.push(header?.names ?? new Map());
+        header = undefined;
+      } else if (t === '}') {
+        if (scopes.length > 1) scopes.pop();
+        header = undefined;
+      } else if (t === '(') {
+        depth++;
+      } else if (t === ')') {
+        depth = Math.max(0, depth - 1);
+      } else if (identifier.test(t) && !types.has(t)) {
+        if (last === 'make') {
+          (header?.names ?? scope).set(t, 'Variable');
+        } else if (header?.kind === 'func') {
+          if (depth === header.depth && (last === 'func' || types.has(last))) {
+            scope.set(t, 'Function');
+          } else if (depth === header.depth + 1 && (last === '(' || last === ',')) {
+            header.names.set(t, 'Variable');
+          }
+        }
+      }
+      last = t;
+    }
+  }
+  if (comment || inString) return undefined;
+  const names = new Map();
+  for (const scope of scopes) for (const [name, kind] of scope) names.set(name, kind);
+  if (header) for (const entry of header.names) names.set(...entry);
+  return names;
+}
+
+const binary = /^(?:[=!<>]=|[=<>+*/%]|&&|\|\|)$/;
+function spaced(tokens) {
+  let result = '';
+  let previous;
+  let unary = false;
+  for (const t of tokens) {
+    const prefixMinus = t === '-' && (!previous || binary.test(previous) ||
+      ['(', ',', ';', 'return', '!', '-', 'and', 'or'].includes(previous));
+    const tight = !previous || ['(', '!'].includes(previous) || unary ||
+      [')', ',', ';', ':'].includes(t) || (previous === '{' && t === '}') ||
+      (t === '(' && identifier.test(previous) && !['if', 'while', 'for', 'return', 'and', 'or'].includes(previous));
+    if (!tight) result += ' ';
+    result += t;
+    unary = prefixMinus;
+    previous = t;
+  }
+  return result;
+}
+
+function format(source, indent) {
+  let level = 0;
+  let inString = false;
+  return source.split(/(\r?\n)/).map((line, index) => {
+    if (index % 2) return line;
+    const startsInside = inString;
+    const parsed = scan(line, inString);
+    const { tokens, comment } = parsed;
+    inString = parsed.inString;
+    const closing = tokens[0] === '}' || tokens[0] === ')';
+    const padding = Math.max(0, level - Number(closing));
+    for (const t of tokens) {
+      if (t === '{' || t === '(') level++;
+      if (t === '}' || t === ')') level = Math.max(0, level - 1);
+    }
+    // Whitespace on continuation lines belongs to the string literal.
+    if (startsInside || inString) return line;
+    if (!tokens.length && !comment) return '';
+    return indent.repeat(padding) + spaced(tokens) + (tokens.length && comment ? '  ' : '') + comment;
+  }).join('');
+}
+
+module.exports = { builtins, contextAt, format, keywords, scan, types };

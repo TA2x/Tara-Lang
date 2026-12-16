@@ -1,0 +1,76 @@
+// Executed by the VS Code extension host in an isolated test workspace.
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const vscode = require('vscode');
+
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+async function waitFor(predicate, label) {
+  for (let i = 0; i < 150; i++) {
+    if (predicate()) return;
+    await sleep(100);
+  }
+  throw new Error('Timed out waiting for ' + label);
+}
+
+async function run() {
+  const { commands, languages, workspace, window, tasks } = vscode;
+  const folder = workspace.workspaceFolders[0].uri.fsPath;
+  assert.equal(folder, process.env.TARA_TEST_FOLDER);
+  const file = path.join(folder, 'score & report.tara');
+  const output = file.slice(0,-5) + '.tbc';
+  const original = 'make scores=array(1,2)\nshow(scores)\n';
+  await fs.writeFile(file, original);
+  const doc = await workspace.openTextDocument(file);
+  const editor = await window.showTextDocument(doc);
+  assert.equal(doc.languageId, 'tara');
+  const extension = vscode.extensions.getExtension('TA2x.tara-language');
+  assert.ok(extension);
+  await extension.activate();
+  const diagnostics = () => languages.getDiagnostics(doc.uri).filter(d => d.source === 'Tara');
+  const position = new vscode.Position(1, 7);
+  const items = await commands.executeCommand('vscode.executeCompletionItemProvider', doc.uri, position);
+  assert.ok(items.items.some(i => i.label === 'scores'));
+  assert.ok(items.items.some(i => i.label === 'view_mut'));
+  const hovers = await commands.executeCommand('vscode.executeHoverProvider', doc.uri, new vscode.Position(0,14));
+  assert.ok(hovers.length);
+  const edits = await commands.executeCommand('vscode.executeFormatDocumentProvider', doc.uri,
+    { tabSize: 4, insertSpaces: true });
+  assert.ok(await editor.edit(changes => {
+    for (const e of edits) changes.replace(e.range, e.newText);
+  }));
+  assert.ok(doc.getText().includes('make scores = array(1, 2)'));
+  const replace = source => editor.edit(edit => edit.replace(
+    new vscode.Range(doc.positionAt(0), doc.positionAt(doc.getText().length)), source));
+  await replace('make a=array(1)\nmake b=a\nshow(a)');
+  await waitFor(() => diagnostics().some(d => d.code === 'E4102'), 'live ownership check');
+  assert.equal(diagnostics()[0].range.start.line, 2);
+  assert.equal(await fs.readFile(file, 'utf8'), original);
+  await replace('show("🎉", missing)');
+  await waitFor(() => diagnostics().some(d => d.code === 'E2001'), 'unicode check');
+  assert.equal(diagnostics()[0].range.start.character, 11);
+  await replace('show(42)\n');
+  await commands.executeCommand('tara.check');
+  assert.deepEqual(diagnostics(), []);
+  console.log('Tara language, completions, hover, formatting, and diagnostics passed');
+  const exits = new Map();
+  const listener = tasks.onDidEndTaskProcess(event => {
+    const { type, command } = event.execution.task.definition;
+    if (type === 'tara') exits.set(command, event.exitCode);
+  });
+  try {
+    for (const action of ['build','run','runTvm','ir']) {
+      await commands.executeCommand('tara.' + action);
+      await waitFor(() => exits.has(action), action);
+      assert.equal(exits.get(action), 0);
+      console.log('Tara task passed', action);
+    }
+  } finally {
+    listener.dispose();
+  }
+  assert.equal(await fs.readFile(file, 'utf8'), 'show(42)\n');
+  assert.equal((await fs.readFile(output)).subarray(0, 4).toString(), 'TBC\0');
+}
+
+module.exports = { run };

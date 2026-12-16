@@ -1,0 +1,54 @@
+{
+  "name": "Tara",
+  "scopeName": "source.tara",
+  "patterns": [
+    { "include": "#comment" },
+    {
+      "name": "string.quoted.double.tara",
+      "begin": "\"",
+      "end": "\"",
+      "patterns": [
+        { "name": "constant.character.escape.tara", "match": "\\\\[nrt\"\\\\]" }
+      ]
+    },
+    {
+      "name": "meta.function.parameters.tara",
+      "begin": "\\b(func)\\s+(?:(int|float|bool|String|void)\\s+)?([A-Za-z_][A-Za-z_0-9]*)\\s*\\(",
+      "beginCaptures": {
+        "1": { "name": "storage.type.function.tara" },
+        "2": { "name": "support.type.primitive.tara" },
+        "3": { "name": "entity.name.function.tara" }
+      },
+      "end": "\\)|(?=\\{|\\b(?:func|make|return|show)\\b)",
+      "patterns": [
+        { "include": "#comment" },
+        { "include": "#type" },
+        { "include": "#separator" },
+        { "name": "variable.parameter.tara", "match": "\\b[A-Za-z_][A-Za-z_0-9]*\\b" }
+      ]
+    },
+    {
+      "match": "\\b(make)\\s+([A-Za-z_][A-Za-z_0-9]*)\\b",
+      "captures": {
+        "1": { "name": "storage.type.variable.tara" },
+        "2": { "name": "variable.other.definition.tara" }
+      }
+    },
+    { "include": "#type" },
+    { "name": "storage.type.tara", "match": "\\b(?:make|func)\\b" },
+    { "name": "keyword.control.tara", "match": "\\b(?:if|else|for|while|return)\\b" },
+    { "name": "constant.language.tara", "match": "\\b(?:true|false|nil)\\b" },
+    { "name": "constant.numeric.tara", "match": "\\b[0-9]+(?:\\.[0-9]+)?\\b" },
+    { "name": "keyword.operator.logical.tara", "match": "\\b(?:and|or)\\b|&&|\\|\\||!(?!=)" },
+    { "name": "keyword.operator.tara", "match": "[=!<>]=?|[-+*/%]" },
+    { "name": "support.function.builtin.tara", "match": "\\b(?:show|array|text|move|clone|view_mut|view|len|get|set|push)\\b(?=\\s*\\()" },
+    { "name": "entity.name.function.call.tara", "match": "\\b[A-Za-z_][A-Za-z_0-9]*(?=\\s*\\()" },
+    { "name": "variable.other.readwrite.tara", "match": "\\b[A-Za-z_][A-Za-z_0-9]*\\b" },
+    { "include": "#separator" }
+  ],
+  "repository": {
+    "comment": { "name": "comment.line.number-sign.tara", "match": "#.*$" },
+    "type": { "name": "support.type.primitive.tara", "match": "\\b(?:int|float|bool|String|void)\\b" },
+    "separator": { "name": "punctuation.separator.tara", "match": "[,;:]" }
+  }
+}

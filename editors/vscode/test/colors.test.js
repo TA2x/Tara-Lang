@@ -1,0 +1,59 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { colorLine, colorVisible } = require('../src/colors');
+
+function colors(line) {
+  const tokens = [];
+  colorLine(line, false, (name, start, end) => tokens.push([line.slice(start, end), name]));
+  return tokens;
+}
+
+test('Tara foregrounds cover declarations, calls and literals without recoloring brackets', () => {
+  assert.deepEqual(colors('func int add(x: int) { return x + 2 }'), [
+    ['func', 'Keywords'], ['int', 'Types'], ['add', 'Functions'], ['x', 'Names'],
+    ['int', 'Types'], ['return', 'Keywords'], ['x', 'Names'], ['+', 'Operators'], ['2', 'Literals'],
+  ]);
+  assert.deepEqual(colors('make a = add(len(list)) # show(42)'), [
+    ['make', 'Keywords'], ['a', 'Names'], ['=', 'Operators'], ['add', 'Functions'], ['len', 'Built-ins'],
+    ['list', 'Names'], ['# show(42)', 'Comments'],
+  ]);
+  assert.deepEqual(colors('true && !false or nil'), [
+    ['true', 'Literals'], ['&&', 'Keywords'], ['!', 'Keywords'], ['false', 'Literals'],
+    ['or', 'Keywords'], ['nil', 'Literals'],
+  ]);
+});
+
+test('UTF-16 offsets include escaped characters and stop at the closing quote', () => {
+  assert.deepEqual(colors('show("🎉\\n#\\t", 1.25)'), [
+    ['show', 'Built-ins'], ['"🎉', 'Strings'], ['\\n', 'Escapes'],
+    ['#', 'Strings'], ['\\t', 'Escapes'], ['"', 'Strings'], ['1.25', 'Literals'],
+  ]);
+  assert.deepEqual(colors('show("unfinished\\'), [['show', 'Built-ins'], ['"unfinished\\', 'Strings']]);
+});
+
+test('folds, scrolling and edits keep multiline state without recoloring hidden text', () => {
+  const lines = ['show("a', 'make', '# comment', 'b")', 'show(1)'];
+  const reads = [];
+  const document = {
+    get lineCount() { return lines.length; },
+    lineAt(i) { reads.push(i); return { text: lines[i] }; },
+  };
+  const states = [false];
+  const range = (start, end) => ({ start: { line: start }, end: { line: end } });
+  function render(...ranges) {
+    const result = [];
+    colorVisible(document, ranges, states, (kind, line, start, end) =>
+      result.push([lines[line].slice(start, end), kind]));
+    return result;
+  }
+  assert.deepEqual(render(range(2, 2), range(4, 4)), [
+    ['# comment', 'Strings'], ['show', 'Built-ins'], ['1', 'Literals'],
+  ]);
+  reads.length = 0;
+  assert.deepEqual(render(range(3, 3)), [['b"', 'Strings']]);
+  assert.deepEqual(reads, [3]);
+  lines[0] = 'show(1)';
+  lines.length = 3;
+  states.length = 1;
+  assert.deepEqual(render(range(2, 8), range(10, 11)), [['# comment', 'Comments']]);
+});

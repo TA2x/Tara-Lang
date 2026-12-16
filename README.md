@@ -164,7 +164,7 @@ covers diagnostics, runtime limits, and execution modes.
 
 ## VS Code
 
-The [Tara extension](https://github.com/TA2x/Tara-Lang/blob/7b601dc3be4b366c4a6cf4baa2321a01d66275e3/editors/vscode/README.md)
+The [Tara extension](editors/vscode/README.md)
 provides syntax highlighting with your current theme, completion, snippets,
 hover help, formatting, and live compiler and ownership diagnostics.
 

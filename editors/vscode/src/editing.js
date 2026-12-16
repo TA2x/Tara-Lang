@@ -4,16 +4,16 @@
 // is normal while editing. The compiler remains responsible for validation.
 const builtins = {
   show: ['show(values...)', 'Print values side by side and finish the line.'],
-  array: ['array(values...) → Array', 'Create a growable array of signed 64-bit integers.'],
+  array: ['array(values...) → Array<T>', 'Use an annotation such as Array<uint8> or infer the element type from the first value. Empty arrays default to Array<int64>.'],
   text: ['text(value: String) → Text', 'Copy an immutable string into growable UTF-8 storage.'],
   move: ['move(owner)', 'Transfer the buffer. Reassign the source before reading it again.'],
   clone: ['clone(collection)', 'Copy the owner or the selected range into independent storage.'],
   view: ['view(owner, start, end)', 'Borrow a shared range. The end is excluded. Omit both bounds for the whole buffer. Text bounds count UTF-8 bytes.'],
   view_mut: ['view_mut(array, start, end) → MutSlice', 'Borrow an array exclusively until the last use of the slice. Omit both bounds for the whole array.'],
   len: ['len(collection) → int', 'Count array elements or UTF-8 bytes in an owner or view.'],
-  get: ['get(array, index: int) → int', 'Read an integer at a zero-based array or slice index.'],
-  set: ['set(array, index: int, value: int) → nil', 'Replace one element in an array or mutable slice.'],
-  push: ['push(owner, value) → nil', 'Append an integer to an array or an immutable string to owned text.'],
+  get: ['get(array: Array<T>, index: int) → T', 'Read one element at a zero-based array or slice index.'],
+  set: ['set(array: Array<T>, index: int, value: T) → nil', 'Replace one element in an array or mutable slice.'],
+  push: ['push(owner, value) → nil', 'Append a matching element to an array or an immutable string to owned text.'],
 };
 const types = new Set('int int8 int16 int32 int64 int128 uint8 uint16 uint32 uint64 uint128 byte float float32 float64 bool char String Text void'.split(' '));
 const keywords = [...'make const public func if else for while return and or true false nil'.split(' '), ...types];
@@ -115,7 +115,16 @@ function spaced(tokens) {
   let result = '';
   let previous;
   let unary = false;
-  for (const t of tokens) {
+  for (let i = 0; i < tokens.length; i++) {
+    let t = tokens[i];
+    // Only compact angle brackets in annotations. The scanner reads
+    // the final two characters of Array<byte>= as a single operator.
+    if (previous === ':' && t === 'Array' && tokens[i + 1] === '<' &&
+        types.has(tokens[i + 2]) && ['>', '>='].includes(tokens[i + 3])) {
+      t = 'Array<' + tokens[i + 2] + '>';
+      i += 3;
+      if (tokens[i] === '>=') t += ' =';
+    }
     const prefixMinus = t === '-' && (!previous || binary.test(previous) ||
       ['(', ',', ';', 'return', '!', '-', 'and', 'or'].includes(previous));
     const tight = !previous || ['(', '!'].includes(previous) || unary ||

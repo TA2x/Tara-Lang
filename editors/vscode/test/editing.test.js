@@ -41,3 +41,11 @@ test('typed signatures, constants and compound assignments survive formatting', 
   assert.equal(contextAt("show('"), undefined);
   assert.ok(contextAt("show('a\nmake x=1").has('x'));
 });
+
+test('formatting keeps compact array types without changing comparisons or strings', () => {
+  const before = 'func f(a:Array < int8 >):Array<int8>{\nmake n:Array<byte>=array(1)\nreturn a\n}';
+  const after = 'func f(a: Array<int8>): Array<int8> {\n  make n: Array<byte> = array(1)\n  return a\n}';
+  assert.equal(format(before, '  '), after);
+  assert.equal(format(after, '  '), after);
+  assert.equal(format('show(Array<x,y>=z,"Array< byte >")','  '), 'show(Array < x, y >= z, "Array< byte >")');
+});

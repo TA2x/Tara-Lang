@@ -54,8 +54,14 @@ async function run() {
   assert.equal(diagnostics()[0].range.start.character, 11);
   await replace('make health: uint8 = 300');
   await waitFor(() => diagnostics().some(d => d.code === 'E4006'), 'checked width');
+  await replace('make pixels: ');
+  const arrayItems = await commands.executeCommand('vscode.executeCompletionItemProvider', doc.uri,
+    doc.positionAt(doc.getText().length));
+  assert.ok(arrayItems.items.some(i => i.label === 'Array'));
+  await replace('make pixels: Array<uint8> = array(1)\npush(pixels, false)');
+  await waitFor(() => diagnostics().some(d => d.code === 'E4100'), 'packed array element check');
   const typed = 'public func showHealth(value: int32): void { show(value) }\n' +
-    'make health: int32 = 100\nhealth -= 25\nshowHealth(health)\n';
+    'make health: int32 = 100\nhealth -= 25\nshowHealth(health)\nmake bytes: Array<byte> = array(0, 255)\nshow(bytes)\n';
   await replace(typed);
   await commands.executeCommand('tara.check');
   assert.deepEqual(diagnostics(), []);

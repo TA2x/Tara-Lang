@@ -7,7 +7,7 @@ const words = new Set(keywords);
 function role(word, previous, beforePrevious, line, end) {
   if (word === '#') return 'Comments';
   if (word === '"') return 'Strings';
-  if (types.has(word)) return 'Types';
+  if (types.has(word) || (word === 'Array' && previous === ':')) return 'Types';
   if (/^(?:true|false|nil)$/.test(word) || /^\d/.test(word)) return 'Literals';
   if (words.has(word) || ['!', '&&', '||'].includes(word)) return 'Keywords';
   if (/^[=!<>+*/%-]/.test(word)) return 'Operators';

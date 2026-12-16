@@ -68,3 +68,8 @@ test('public signatures, numeric widths and single-quoted characters get semanti
     ["'#'", 'Strings'], ['# note', 'Comments'],
   ]);
 });
+
+test('Array is a type in annotations and can still be used as a variable', () => {
+  assert.deepEqual(colors('make Array: Array<byte> = array()').filter(([word]) => word === 'Array'),
+    [['Array', 'Names'], ['Array', 'Types']]);
+});

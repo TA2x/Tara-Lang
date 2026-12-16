@@ -43,7 +43,11 @@
     "prefix": "for",
     "body": ["for (make ${1:i} = 0; $1 < ${2:10}; $1 = $1 + 1) {", "\t$0", "}"]
   },
-  "Iterate over an integer array": {
+  "Create a packed array": {
+    "prefix": "packed",
+    "body": "make ${1:pixels}: Array<${2:uint8}> = array(${3:0, 255})$0"
+  },
+  "Iterate over an array": {
     "prefix": "forarray",
     "body": ["for (make ${1:i} = 0; $1 < len(${2:values}); $1 = $1 + 1) {", "\tshow(get($2, $1))$0", "}"]
   },

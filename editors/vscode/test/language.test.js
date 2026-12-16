@@ -54,6 +54,10 @@ test('TextMate recognizes Tara types, functions, comments, and multiline strings
   assert.equal(literal.mark, 'variable.other.definition.tara');
   assert.equal(literal['#'], 'string.quoted.single.tara');
   assert.equal(literal['# note'], 'comment.line.number-sign.tara');
+  const packed = Object.fromEntries(lex('func f(a: Array<uint8>): Array<char> {'));
+  for (const word of ['Array', 'uint8', 'char']) {
+    assert.equal(packed[word], 'support.type.primitive.tara');
+  }
   registry.dispose();
 });
 

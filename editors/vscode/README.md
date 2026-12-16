@@ -1,13 +1,13 @@
 # Tara for Visual Studio Code
 
-Write and run [Tara 0.6](https://github.com/TA2x/Tara-Lang) programs in
+Write and run [Tara 0.7](https://github.com/TA2x/Tara-Lang) programs in
 VS Code desktop 1.90 or newer. The extension provides syntax highlighting,
 snippets, completion, hover help and formatting. Connect the Tara compiler
 for live error messages, ownership checks, execution and bytecode builds.
 
 ## Install
 
-1. Get `tara-language-0.2.0.vsix` from a successful
+1. Get `tara-language-0.3.0.vsix` from a successful
    [Tara for VS Code build](https://github.com/TA2x/Tara-Lang/actions/workflows/vscode.yml).
    Download the `tara-language-vsix` artifact and extract the ZIP. You can
    also [build the extension locally](#build-and-test).
@@ -42,11 +42,11 @@ highlighting, turn off **Tara: Syntax Colors** in Settings or set
 
 ### Connect the compiler
 
-If Tara 0.6 is on the editor's `PATH`, you're ready. Otherwise, install
+If Tara 0.7 is on the editor's `PATH`, you're ready. Otherwise, install
 [Rust](https://rustup.rs/) and run these commands from a terminal.
 
 ```sh
-git clone https://github.com/TA2x/Tara-Lang.git
+git clone --branch integration/tara-0.7 https://github.com/TA2x/Tara-Lang.git
 cd Tara-Lang
 cargo build --locked --release --bin Tara
 ```
@@ -101,6 +101,19 @@ public func display(value: int32): void {
 make health: int32 = 100
 health -= 25
 display(health)
+```
+
+### Packed arrays
+
+Type `packed` for an array declaration or complete `Array` after a type
+colon. Press **Tab** to select the element type. Formatting keeps the
+brackets together, and live diagnostics report mismatched types and
+out-of-range values.
+
+```tara
+make pixels: Array<byte> = array(0, 128)
+push(pixels, 255)
+show(pixels)
 ```
 
 ## Commands

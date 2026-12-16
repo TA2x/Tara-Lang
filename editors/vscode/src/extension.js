@@ -21,6 +21,13 @@ function activate(context) {
         for (const [label, kind] of names) {
           items.push(new vscode.CompletionItem(label, kinds[kind]));
         }
+        const prefix = document.lineAt(position.line).text.slice(0, position.character);
+        if (/:\s*[A-Za-z_0-9]*$/.test(prefix)) {
+          const array = new vscode.CompletionItem('Array', kinds.Class);
+          array.detail = 'Packed array of a numeric type, bool or char';
+          array.insertText = new vscode.SnippetString('Array<${1:uint8}>$0');
+          items.push(array);
+        }
         for (const word of keywords) {
           items.push(new vscode.CompletionItem(word, types.has(word) ? kinds.TypeParameter : kinds.Keyword));
         }

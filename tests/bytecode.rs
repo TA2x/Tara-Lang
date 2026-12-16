@@ -1558,3 +1558,61 @@ fn constraints_reject_invalid_inputs_even_if_unused_in_body() {
         failure(&Case::new(s).invoke(TARA, &["check", "input.tara"]), err);
     }
 }
+
+#[test]
+fn explicit_arguments_support_nested_calls_and_comparisons() {
+    let case = Case::new(
+        r#"
+        func pick<T>(a:T,b:T):T{return b}
+        func chosen<T>(a:T):T{return pick<T>(a,a)}
+        func last<T,U>(x:T,y:U):U {return y}
+        make x=chosen<int32>(11)
+        make y=chosen<int32>(12)
+        show(x<y," ",x < int32(13)," ",last<int,String>(1,"hi"))
+        show(chosen<uint128>(340282366920938463463374607431768211455))
+    "#,
+    );
+    let output = case.compare();
+    success(&output);
+    assert_eq!(
+        output.stdout,
+        b"true true hi\n340282366920938463463374607431768211455\n"
+    );
+}
+
+#[test]
+fn explicit_arguments_select_shared_trait_and_packed_array_types() {
+    let case = Case::new(
+        "
+        trait N {func get():int}
+        class A:N {public func get():int{return 3}}
+        class B:N {public func get():int{return 4}}
+        class Helper {public func pick<T:N>(a:T,b:T):T{return b}}
+        func id<T>(x:T):T{return x}
+        make h=Helper()
+        make item=h.pick<N>(A(),B())
+        show(item.get())
+        make list=id<Array<byte>>(array(255))
+        show(list)
+    ",
+    );
+    let output = case.compare();
+    success(&output);
+    assert_eq!(output.stdout, b"4\n[255]\n");
+}
+
+#[test]
+fn type_arguments_check_arity_constraints_and_literal_ranges() {
+    for (s, err) in [
+        ("func f<T>(x:T){} f<byte>(256)", "E4006"),
+        ("func f<T>(x:T){} f<int>(true)", "E4001"),
+        ("func f<T>(x:T){} f<void>(nil)", "E4501"),
+        ("func f<T:Number>(x:T){} f<String>(1)", "E4502"),
+        ("func f<T,U>(x:T,y:U){} f<int>(1,2)", "E4501"),
+        ("func f(x){} f<int>(1)", "E4501"),
+        ("class A{} make a=A<int>()", "E4501"),
+        ("make a=array<byte>(1)", "E4501"),
+    ] {
+        failure(&Case::new(s).invoke(TARA, &["check", "input.tara"]), err);
+    }
+}

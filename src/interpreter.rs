@@ -406,7 +406,7 @@ impl<'a> Interpreter<'a> {
             ExprKind::Construct(..) | ExprKind::Builtin { .. } => {
                 Err("collections require TVM execution".into())
             }
-            ExprKind::Call { callee, args } => self.call_function(callee, args, expr.span),
+            ExprKind::Call { callee, args, .. } => self.call_function(callee, args, expr.span),
         }
     }
 

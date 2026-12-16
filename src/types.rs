@@ -1046,7 +1046,11 @@ impl<'a> Checked<'a> {
                     )
                 })
             }
-            ExprKind::Call { callee, args } => {
+            ExprKind::Call {
+                callee,
+                args,
+                type_args,
+            } => {
                 let receiver = self.lookup(ctx.scope, callee);
                 let target = if let Some(method) = &callee.member {
                     self.visibility(ctx, receiver, method, expr.span)?;
@@ -1054,6 +1058,13 @@ impl<'a> Checked<'a> {
                         if let Some(spec) = crate::ast::RecordDef::method(self.records, id, method)
                             .filter(|s| s.dynamic)
                         {
+                            if !type_args.is_empty() {
+                                return Err(Diagnostic::new(
+                                    "E4501",
+                                    expr.span,
+                                    "virtual methods do not take type arguments",
+                                ));
+                            }
                             if spec.params.len() != args.len() {
                                 return Err(Diagnostic::new(
                                     "E4002",
@@ -1127,8 +1138,21 @@ impl<'a> Checked<'a> {
                     )
                     .related(def.span));
                 }
+                if !type_args.is_empty() && type_args.len() != def.generics.len() {
+                    return Err(Diagnostic::new(
+                        "E4501",
+                        expr.span,
+                        format!(
+                            "'{}' expects {} type argument(s), got {}",
+                            def.name,
+                            def.generics.len(),
+                            type_args.len()
+                        ),
+                    )
+                    .related(def.span));
+                }
                 if !def.generics.is_empty() {
-                    return self.generic_call(ctx, id, args, expr.span);
+                    return self.generic_call(ctx, id, args, type_args, expr.span);
                 }
                 let mut types = Vec::with_capacity(def.params.len());
                 if offset != 0 {

@@ -394,7 +394,11 @@ impl Resolver<'_> {
             ExprKind::Cast { operand, .. }
             | ExprKind::UnaryOp { operand, .. }
             | ExprKind::Grouped(operand) => self.expr(operand, depth + 1)?,
-            ExprKind::Call { callee, args } => {
+            ExprKind::Call {
+                callee,
+                args,
+                type_args,
+            } => {
                 if callee.member.is_some() {
                     self.bind(callee, expr.span, Access::Write)?;
                     for arg in args {
@@ -411,6 +415,13 @@ impl Resolver<'_> {
                     self.expr(arg, depth + 1)?;
                 }
                 if let Some(op) = builtin {
+                    if !type_args.is_empty() {
+                        return Err(Diagnostic::new(
+                            "E4501",
+                            expr.span,
+                            "built-ins do not take type arguments",
+                        ));
+                    }
                     expr.kind = ExprKind::Builtin {
                         op,
                         args: std::mem::take(args),

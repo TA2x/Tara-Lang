@@ -65,10 +65,16 @@ impl Checked<'_> {
         ctx: Context,
         id: usize,
         args: &[Expr],
+        type_args: &[TypeAnnotation],
         span: Span,
     ) -> Result<Ty, Diagnostic> {
         let def = self.definitions[id];
         let mut bindings = vec![Ty::Unknown; def.generics.len()];
+        for (i, &annotation) in type_args.iter().enumerate() {
+            let ty = resolve(annotation, &self.active_types, span)?;
+            self.check_bounds(&def.generics[i], ty, span)?;
+            bindings[i] = ty;
+        }
         let offset = def.params.len() - args.len();
         let mut types = vec![Ty::Unknown; def.params.len()];
         if offset != 0 {
@@ -107,7 +113,14 @@ impl Checked<'_> {
                         _ => actual,
                     };
                     let bound = &mut bindings[index];
-                    if *bound == Ty::Unknown {
+                    if !type_args.is_empty() {
+                        // Explicitly naming a base or trait requests a shared
+                        // specialization. An inferred T keeps its exact type.
+                        let expected = hint.unwrap();
+                        self.require(expected, actual, arg.span, &t.name)
+                            .map_err(|e| e.related(t.span))?;
+                        ty = expected;
+                    } else if *bound == Ty::Unknown {
                         self.check_bounds(t, inferred, arg.span)?;
                         *bound = inferred;
                     } else if inferred != Ty::Unknown && *bound != inferred {

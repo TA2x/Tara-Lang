@@ -21,6 +21,11 @@ impl<'src> Lexer<'src> {
         }
     }
 
+    // Rewind a speculative type-argument list without copying the interner.
+    pub fn rewind_after(&mut self, token: &Token) {
+        self.cursor = token.span.end as usize;
+    }
+
     pub fn next_token(&mut self) -> Token {
         loop {
             self.skip_whitespace();

@@ -120,6 +120,7 @@ pub enum ExprKind {
         args: Vec<Expr>,
     },
     Call {
+        type_args: Box<[TypeAnnotation]>,
         callee: Reference,
         args: Vec<Expr>,
     },

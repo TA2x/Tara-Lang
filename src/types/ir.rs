@@ -195,12 +195,20 @@ impl<'p, 'a> Builder<'p, 'a> {
         };
         self.emit(op, ty)
     }
-    fn specialize(&mut self, def: usize, mut args: Vec<Ty>) -> Result<usize, String> {
-        for (p, arg) in self.plan.definitions[def].params.iter().zip(&mut args) {
-            if let Some(TypeAnnotation::Object(id)) = p.annotation {
-                *arg = Ty::Object(id);
-            }
-        }
+    // Use the checker's decision directly. Reconstructing a signature
+    // from registers would lose explicit upcasts and allocate per call site.
+    fn call_target(&mut self, def: usize, span: Span) -> Result<usize, String> {
+        let &id = self
+            .plan
+            .numbers
+            .calls
+            .get(&(self.instance, span.start))
+            .ok_or("missing checked call")?;
+        self.pending.insert((id, def));
+        Ok(id)
+    }
+
+    fn specialize(&mut self, def: usize, args: Vec<Ty>) -> Result<usize, String> {
         let id = *self
             .plan
             .instances
@@ -593,7 +601,7 @@ impl<'p, 'a> Builder<'p, 'a> {
                 };
                 self.builtin(scope, *op, args, place, expr.span)?
             }
-            ExprKind::Call { callee, args } => {
+            ExprKind::Call { callee, args, .. } => {
                 if let Some(member) = &callee.member {
                     let receiver = self.plan.lookup(scope, callee);
                     let (Ty::Record(id, _) | Ty::Object(id)) = receiver else {
@@ -619,8 +627,7 @@ impl<'p, 'a> Builder<'p, 'a> {
                     }
                     let def = self.plan.method(id, member).ok_or("missing method")?;
                     let callee_reg = self.emit(Op::Closure(def), Ty::Function(def));
-                    let target =
-                        self.specialize(def, regs.iter().map(|&r| self.ty(r)).collect())?;
+                    let target = self.call_target(def, expr.span)?;
                     let ty = self.plan.results[target].ok_or("unresolved method result")?;
                     return Ok(self.emit(
                         Op::Call {
@@ -636,7 +643,7 @@ impl<'p, 'a> Builder<'p, 'a> {
                     return Err("invalid call target".into());
                 };
                 let args = self.args(scope, args)?;
-                let target = self.specialize(def, args.iter().map(|&r| self.ty(r)).collect())?;
+                let target = self.call_target(def, expr.span)?;
                 let ty = self.plan.results[target].ok_or("unresolved call result")?;
                 self.emit(
                     Op::Call {

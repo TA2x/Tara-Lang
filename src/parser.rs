@@ -747,12 +747,22 @@ impl<'src> Parser<'src> {
             } else if matches!(body.first().map(|s|&s.kind),Some(StmtKind::Expression(Expr{kind:ExprKind::Call{callee,..},..})) if &*callee.text=="super" && callee.member.is_none())
             {
                 let StmtKind::Expression(Expr {
-                    kind: ExprKind::Call { args, .. },
+                    kind:
+                        ExprKind::Call {
+                            args, type_args, ..
+                        },
                     ..
                 }) = body.remove(0).kind
                 else {
                     unreachable!()
                 };
+                if !type_args.is_empty() {
+                    return Err(Diagnostic::new(
+                        "E4501",
+                        span,
+                        "super does not take type arguments",
+                    ));
+                }
                 args
             } else {
                 vec![]
@@ -896,13 +906,15 @@ impl<'src> Parser<'src> {
                     Some(id) if self.records[id as usize].class => Constraint::Object(id),
                     None if &*name == "Number" => Constraint::Number,
                     None if &*name == "Integer" => Constraint::Integer,
-                    _ => return Err(Diagnostic::new(
-                        "E4500",
-                        span,
-                        format!(
+                    _ => {
+                        return Err(Diagnostic::new(
+                            "E4500",
+                            span,
+                            format!(
                             "unknown constraint '{name}'. Use Number, Integer, a class or a trait"
                         ),
-                    )),
+                        ))
+                    }
                 };
                 if bounds.contains(&bound) {
                     return Err(Diagnostic::new(
@@ -1253,6 +1265,54 @@ impl<'src> Parser<'src> {
         }
     }
 
+    // A '<' after a name can still be a comparison, including x < int32(4).
+    // Commit only to a complete list of recognized types followed by '('.
+    fn call_types(&mut self) -> Result<Box<[TypeAnnotation]>, Diagnostic> {
+        if !self.check(&TokenKind::Less) {
+            return Ok(Box::default());
+        }
+        let start = self.advance();
+        let mut types = vec![];
+        while self.peek_is_type()
+            || matches!(self.peek_kind(),TokenKind::Identifier(name)
+            if matches!(&**name, "Array" | "Weak") || self.type_variable(name).is_some()
+            || self.record(name).is_some() || self.enumeration(name).is_some())
+        {
+            let Ok(ty) = self.parse_type_annotation() else {
+                break;
+            };
+            if types.len() == 16 {
+                return Err(Diagnostic::new(
+                    "E4501",
+                    start.span,
+                    "at most 16 type arguments",
+                ));
+            }
+            types.push(ty);
+            if self.check(&TokenKind::Greater) {
+                self.advance();
+                if self.check(&TokenKind::LeftParen) {
+                    if types.contains(&TypeAnnotation::Void) {
+                        return Err(Diagnostic::new(
+                            "E4501",
+                            start.span,
+                            "void cannot be a type argument",
+                        ));
+                    }
+                    return Ok(types.into_boxed_slice());
+                }
+                break;
+            }
+            if !self.check(&TokenKind::Comma) {
+                break;
+            }
+            self.advance();
+        }
+        self.lexer.rewind_after(&start);
+        self.current = start;
+        Ok(Box::default())
+    }
+
     fn parse_primary(&mut self) -> Result<ExprKind, Diagnostic> {
         match self.peek_kind() {
             TokenKind::Fixed(_) | TokenKind::TypeInt | TokenKind::TypeFloat => {
@@ -1326,12 +1386,20 @@ impl<'src> Parser<'src> {
                     self.advance();
                     reference.member = Some(self.expect_ident()?);
                 }
+                let type_args = self.call_types()?;
                 if self.check(&TokenKind::LeftParen) {
                     self.advance();
                     let args = self.parse_expr_list(TokenKind::RightParen)?;
                     self.expect(TokenKind::RightParen)?;
                     if reference.member.is_none() {
                         if let Some(id) = self.record(&reference.text) {
+                            if !type_args.is_empty() {
+                                return Err(Diagnostic::new(
+                                    "E4501",
+                                    tok.span,
+                                    "constructors do not take type arguments",
+                                ));
+                            }
                             if self.records[id as usize].abstract_type {
                                 return Err(Diagnostic::new(
                                     "E4402",
@@ -1347,6 +1415,7 @@ impl<'src> Parser<'src> {
                         }
                     }
                     Ok(ExprKind::Call {
+                        type_args,
                         callee: reference,
                         args,
                     })

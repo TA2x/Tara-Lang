@@ -8,6 +8,7 @@ use std::rc::Rc;
 pub struct Parser<'src> {
     lexer: Lexer<'src>,
     current: Token,
+    enums: Vec<crate::ast::EnumDef>,
     records: Vec<RecordDef>,
     in_function: bool,
     depth: usize,
@@ -18,6 +19,7 @@ impl<'src> Parser<'src> {
         Self {
             current: lexer.next_token(),
             lexer,
+            enums: vec![],
             records: vec![],
             in_function: false,
             depth: 0,
@@ -31,14 +33,61 @@ impl<'src> Parser<'src> {
                 self.advance();
                 continue;
             }
+            if self.check(&TokenKind::Enum) {
+                self.parse_enum()?;
+                continue;
+            }
             if self.check(&TokenKind::Struct) {
                 self.parse_record(&mut program.stmts)?;
                 continue;
             }
             program.stmts.push(self.parse_stmt()?);
         }
+        program.enums = std::mem::take(&mut self.enums);
         program.records = std::mem::take(&mut self.records);
         Ok(program)
+    }
+
+    fn enumeration(&self, name: &str) -> Option<u16> {
+        self.enums
+            .iter()
+            .position(|e| &*e.name == name)
+            .map(|i| i as u16)
+    }
+
+    fn parse_enum(&mut self) -> Result<(), Diagnostic> {
+        self.advance();
+        let name = self.expect_ident()?;
+        if &*name == "Array"
+            || self.record(&name).is_some()
+            || self.enumeration(&name).is_some()
+            || self.enums.len() >= 4096
+        {
+            return Err(self.error(format!("duplicate, reserved or excess enum '{name}'")));
+        }
+        self.expect(TokenKind::LeftBrace)?;
+        let mut variants = Vec::new();
+        while !self.check(&TokenKind::RightBrace) {
+            let span = self.current.span;
+            let variant = self.expect_ident()?;
+            if variants.contains(&variant) || variants.len() >= 1024 {
+                return Err(Diagnostic::new(
+                    "E4203",
+                    span,
+                    format!("duplicate or excess variant '{variant}'"),
+                ));
+            }
+            variants.push(variant);
+            if matches!(self.peek_kind(), TokenKind::Comma | TokenKind::Semicolon) {
+                self.advance();
+            }
+        }
+        if variants.is_empty() {
+            return Err(self.error("an enum needs at least one variant"));
+        }
+        self.advance();
+        self.enums.push(crate::ast::EnumDef { name, variants });
+        Ok(())
     }
 
     fn record(&self, name: &str) -> Option<u16> {
@@ -51,7 +100,11 @@ impl<'src> Parser<'src> {
     fn parse_record(&mut self, declarations: &mut Vec<Stmt>) -> Result<(), Diagnostic> {
         self.advance();
         let name = self.expect_ident()?;
-        if &*name == "Array" || self.record(&name).is_some() || self.records.len() >= 4096 {
+        if &*name == "Array"
+            || self.record(&name).is_some()
+            || self.enumeration(&name).is_some()
+            || self.records.len() >= 4096
+        {
             return Err(self.error(format!("duplicate, reserved or excess struct '{name}'")));
         }
         self.expect(TokenKind::LeftBrace)?;
@@ -376,6 +429,9 @@ impl<'src> Parser<'src> {
             return Ok(TypeAnnotation::Array(element));
         }
         let annotation = match self.peek_kind() {
+            TokenKind::Identifier(name) if self.enumeration(name).is_some() => {
+                TypeAnnotation::Enum(self.enumeration(name).unwrap())
+            }
             TokenKind::Identifier(name) if self.record(name).is_some() => {
                 let id = self.record(name).unwrap();
                 TypeAnnotation::Record(id, self.records[id as usize].unique)
@@ -622,6 +678,19 @@ impl<'src> Parser<'src> {
                     TokenKind::Identifier(n) => n,
                     _ => unreachable!(),
                 };
+                if let Some(id) = self.enumeration(&name) {
+                    self.expect(TokenKind::Dot)?;
+                    let span = self.current.span;
+                    let variant = self.expect_ident()?;
+                    if !self.enums[id as usize].variants.contains(&variant) {
+                        return Err(Diagnostic::new(
+                            "E4203",
+                            span,
+                            format!("unknown variant '{name}.{variant}'"),
+                        ));
+                    }
+                    return Ok(ExprKind::Variant(id, variant));
+                }
                 let mut reference = Reference::from(name);
                 if self.check(&TokenKind::Dot) {
                     self.advance();

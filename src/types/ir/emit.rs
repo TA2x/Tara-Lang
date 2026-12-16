@@ -33,6 +33,7 @@ impl<'a> Pool<'a> {
             ExprKind::Float(f) => Key::Float(f.to_bits()),
             ExprKind::Boolean(b) => Key::Bool(*b),
             ExprKind::Char(ch) => Key::Char(*ch),
+            ExprKind::Variant(_, s) => Key::Str(s),
             ExprKind::StringLit(s) => Key::Str(s),
             ExprKind::Nil => Key::Nil,
             _ => return Err("expected literal".into()),
@@ -61,6 +62,7 @@ impl<'a> Pool<'a> {
 
 fn kind(ty: Ty) -> Result<Kind, String> {
     Ok(match ty {
+        Ty::Enum(_) => Kind::Str,
         Ty::Record(id, false) => Kind::Record(id),
         Ty::Record(id, true) => Kind::Resource(id),
         Ty::Fixed(k) => k,

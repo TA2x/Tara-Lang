@@ -891,3 +891,34 @@ fn methods_restore_owned_receivers_and_check_arguments() {
         failure(&Case::new(src).invoke(TARA, &["check", "input.tara"]), err);
     }
 }
+
+#[test]
+fn enum_variants_are_nominal_and_work_in_structs_and_functions() {
+    let case = Case::new(
+        "
+        enum Status { Idle, Busy }
+        struct Job {
+            state: Status
+            func start() { state=Status.Busy }
+        }
+        func idle(s:Status):bool { return s==Status.Idle }
+        make j=Job(Status.Idle)
+        show(j.state, idle(j.state))
+        j.start()
+        show(j.state, idle(j.state))
+    ",
+    );
+    let out = case.compare();
+    success(&out);
+    assert_eq!(out.stdout, b"Idletrue\nBusyfalse\n");
+    for (src, msg) in [
+        ("enum A{}", "at least one variant"),
+        ("enum A{X X}", "duplicate"),
+        ("enum A{X} show(A.Y)", "unknown variant"),
+        ("enum A{X} enum B{X} make x:A=B.X", "E4001"),
+        ("enum A{X} enum B{X} show(A.X==B.X)", "E4001"),
+        ("enum A{X} show(A.X==\"X\")", "E4001"),
+    ] {
+        failure(&Case::new(src).invoke(TARA, &["check", "input.tara"]), msg);
+    }
+}

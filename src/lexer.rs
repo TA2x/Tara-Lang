@@ -208,6 +208,7 @@ impl<'src> Lexer<'src> {
         let word = &self.source[start..self.cursor];
 
         match word {
+            "enum" => TokenKind::Enum,
             "struct" => TokenKind::Struct,
             "public" => TokenKind::Public,
             "const" => TokenKind::Const,

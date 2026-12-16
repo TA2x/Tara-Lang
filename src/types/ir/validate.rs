@@ -219,6 +219,7 @@ fn function(plan: &Checked<'_>, module: &Module<'_>, f: &Function<'_>) -> Result
                             Ty::numeric(*k)
                         }
                         Op::Constant(lit) => match lit {
+                            ExprKind::Variant(id, _) => Ty::Enum(*id),
                             ExprKind::Integer(_) => Ty::Int,
                             ExprKind::Float(_) => Ty::Float,
                             ExprKind::Boolean(_) => Ty::Bool,

@@ -20,6 +20,7 @@ pub type Stmt = Node<StmtKind>;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum TypeAnnotation {
+    Enum(u16),
     Record(u16, bool),
     Fixed(tara::format::Kind),
     Array(tara::format::Kind),
@@ -54,6 +55,7 @@ impl From<Rc<str>> for Reference {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum ExprKind {
+    Variant(u16, Rc<str>),
     Construct(u16, Vec<Expr>),
     Integer(i64),
     Wide(u128),
@@ -237,6 +239,12 @@ pub enum StmtKind {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub struct EnumDef {
+    pub name: Rc<str>,
+    pub variants: Vec<Rc<str>>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct RecordDef {
     pub name: Rc<str>,
     pub fields: Vec<(Rc<str>, TypeAnnotation)>,
@@ -245,6 +253,7 @@ pub struct RecordDef {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Program {
+    pub enums: Vec<EnumDef>,
     pub records: Vec<RecordDef>,
     pub stmts: Vec<Stmt>,
 }
@@ -254,6 +263,7 @@ impl Program {
         Self {
             stmts: Vec::new(),
             records: Vec::new(),
+            enums: vec![],
         }
     }
 }

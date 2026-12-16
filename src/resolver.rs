@@ -11,6 +11,9 @@ use std::rc::Rc;
 pub struct ResolvedProgram(Program);
 
 impl ResolvedProgram {
+    pub fn enums(&self) -> &[crate::ast::EnumDef] {
+        &self.0.enums
+    }
     pub fn records(&self) -> &[crate::ast::RecordDef] {
         &self.0.records
     }
@@ -24,6 +27,7 @@ pub fn resolve(mut program: Program) -> Result<ResolvedProgram, Diagnostic> {
         scopes: vec![HashMap::new()],
         function_root: 0,
         receiver: None,
+        enums: &program.enums,
         records: &program.records,
     };
     resolver.statements(&mut program.stmts)?;
@@ -42,6 +46,7 @@ enum Access {
 }
 
 struct Resolver<'a> {
+    enums: &'a [crate::ast::EnumDef],
     records: &'a [crate::ast::RecordDef],
     scopes: Vec<HashMap<Rc<str>, Binding>>,
     function_root: usize,
@@ -56,11 +61,13 @@ impl Resolver<'_> {
         loop_header: bool,
         constant: bool,
     ) -> Result<(), Diagnostic> {
-        if self.records.iter().any(|r| r.name == *name) {
+        if self.records.iter().any(|r| r.name == *name)
+            || self.enums.iter().any(|e| e.name == *name)
+        {
             return Err(Diagnostic::new(
                 "E2002",
                 span,
-                format!("'{name}' is a struct name"),
+                format!("'{name}' is a type name"),
             ));
         }
         if !loop_header {
@@ -300,7 +307,8 @@ impl Resolver<'_> {
                 }
             }
             ExprKind::Builtin { .. } => unreachable!("already resolved"),
-            ExprKind::Wide(_)
+            ExprKind::Variant(..)
+            | ExprKind::Wide(_)
             | ExprKind::Integer(_)
             | ExprKind::Float(_)
             | ExprKind::Char(_)

@@ -438,6 +438,7 @@ impl<'p, 'a> Builder<'p, 'a> {
             return Ok(self.emit(Op::Fixed(n), Ty::Fixed(n.kind())));
         }
         Ok(match &expr.kind {
+            ExprKind::Variant(id, _) => self.emit(Op::Constant(&expr.kind), Ty::Enum(*id)),
             ExprKind::Wide(_) => return Err("missing literal width".into()),
             ExprKind::Cast { target, operand } => {
                 let r = self.expr(scope, operand)?;

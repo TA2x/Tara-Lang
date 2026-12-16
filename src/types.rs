@@ -15,6 +15,7 @@ use crate::{
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum Ty {
+    Enum(u16),
     Record(u16, bool),
     Fixed(Kind),
     Int,
@@ -36,6 +37,7 @@ pub enum Ty {
 impl From<TypeAnnotation> for Ty {
     fn from(annotation: TypeAnnotation) -> Self {
         match annotation {
+            TypeAnnotation::Enum(id) => Ty::Enum(id),
             TypeAnnotation::Record(id, unique) => Ty::Record(id, unique),
             TypeAnnotation::Fixed(k) => Ty::Fixed(k),
             TypeAnnotation::Array(k) => Ty::Array(k),
@@ -53,6 +55,7 @@ impl From<TypeAnnotation> for Ty {
 impl fmt::Display for Ty {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
+            Ty::Enum(id) => return write!(f, "enum#{id}"),
             Ty::Record(id, _) => return write!(f, "struct#{id}"),
             Ty::Fixed(k) => k.numeric_name(),
             Ty::Int => "int",
@@ -160,6 +163,11 @@ fn builtin_type(op: Builtin, args: &[Ty], empty: Option<Kind>) -> Option<Ty> {
 pub fn binary_result(op: &BinOp, left: Ty, right: Ty) -> Option<Ty> {
     use BinOp::*;
     use Ty::*;
+    if matches!(left, Enum(_)) || matches!(right, Enum(_)) {
+        return (matches!(op, Eq | NotEq)
+            && (left == right || left == Unknown || right == Unknown))
+            .then_some(Bool);
+    }
     if matches!(left, Record(..))
         || matches!(right, Record(..))
         || left.collection()
@@ -330,7 +338,7 @@ pub struct Checked<'a> {
 pub fn check(program: &ResolvedProgram) -> Result<Checked<'_>, Diagnostic> {
     let mut checker = Checked {
         records: program.records(),
-        collections: !program.records().is_empty(),
+        collections: !program.records().is_empty() || !program.enums().is_empty(),
         entry: program.statements(),
         ..Checked::default()
     };
@@ -660,6 +668,7 @@ impl<'a> Checked<'a> {
         }
         match &expr.kind {
             ExprKind::Integer(_) => Ok(Ty::Int),
+            ExprKind::Variant(id, _) => Ok(Ty::Enum(*id)),
             ExprKind::Wide(_) => Err(Diagnostic::new(
                 "E1001",
                 expr.span,

@@ -4,6 +4,7 @@ use std::io::{self, Write};
 
 fn suffix(ty: Ty) -> &'static str {
     match ty {
+        Ty::Enum(_) => "enum",
         Ty::Record(..) => "struct",
         Ty::Fixed(k) => k.numeric_name(),
         Ty::Int => "i64",
@@ -52,6 +53,7 @@ fn operation(out: &mut impl Write, op: &Op<'_>, ty: Ty) -> io::Result<()> {
         Op::Fixed(n) => write!(out, "const.{} {n}", suffix(ty)),
         Op::Cast(_, r) => write!(out, "cast.{} r{r}", suffix(ty)),
         Op::Constant(lit) => match lit {
+            ExprKind::Variant(id, n) => write!(out, "variant @{id}.{n}"),
             ExprKind::Integer(n) => write!(out, "const.i64 {n}"),
             ExprKind::Float(n) => write!(out, "const.f64 {n:?}"),
             ExprKind::Char(ch) => write!(out, "const.char {ch:?}"),

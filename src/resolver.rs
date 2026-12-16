@@ -26,6 +26,7 @@ pub fn resolve(mut program: Program) -> Result<ResolvedProgram, Diagnostic> {
     let mut resolver = Resolver {
         scopes: vec![HashMap::new()],
         function_root: 0,
+        base_root: 0,
         receiver: None,
         initializing: false,
         enums: &program.enums,
@@ -51,6 +52,7 @@ struct Resolver<'a> {
     records: &'a [crate::ast::RecordDef],
     scopes: Vec<HashMap<Rc<str>, Binding>>,
     function_root: usize,
+    base_root: usize,
     receiver: Option<u16>,
     initializing: bool,
 }
@@ -103,9 +105,15 @@ impl Resolver<'_> {
         access: Access,
     ) -> Result<(), Diagnostic> {
         for (depth, scope) in self.scopes.iter().rev().enumerate() {
+            let index = self.scopes.len() - 1 - depth;
+            // An inlined initializer shares field slots with the child,
+            // but cannot see any of the child's ordinary bindings.
+            if index != 0 && index < self.base_root && !reference.text.starts_with('#') {
+                continue;
+            }
             // Locals and parameters win. Look for an implicit field
             // before falling through to declarations outside the method.
-            if self.scopes.len() - 1 - depth == self.function_root
+            if index == self.function_root
                 && reference.member.is_none()
                 && !scope.contains_key(&reference.text)
                 && !matches!(access, Access::Call)
@@ -118,9 +126,7 @@ impl Resolver<'_> {
             {
                 reference.member = Some(std::mem::replace(&mut reference.text, "self".into()));
             }
-            if self.scopes.len() - 1 - depth == self.function_root
-                && self.receiver.is_some()
-                && &*reference.text == "self"
+            if index == self.function_root && self.receiver.is_some() && &*reference.text == "self"
             {
                 if self.initializing {
                     let Some(member) = reference.member.take() else {
@@ -148,6 +154,11 @@ impl Resolver<'_> {
                 }
             }
             if let Some(binding) = scope.get(reference.text.as_ref()) {
+                // Preserve the parent's original choice of built-in if a
+                // global with that name appeared between the two classes.
+                if index == 0 && self.base_root != 0 && binding.declaration.start > span.start {
+                    continue;
+                }
                 if matches!(access, Access::Write) && binding.constant {
                     return Err(Diagnostic::new(
                         "E4001",
@@ -203,13 +214,16 @@ impl Resolver<'_> {
                 }
                 let outer = self.function_root;
                 let receiver = self.receiver.replace(*base);
+                let outer_base = self.base_root;
                 self.function_root = self.scopes.len();
+                self.base_root = self.function_root;
                 self.scopes.push(HashMap::new());
                 for p in params {
                     self.declare(&p.name, p.span, false, false)?;
                 }
                 self.statements(body)?;
                 self.scopes.pop();
+                self.base_root = outer_base;
                 self.function_root = outer;
                 self.receiver = receiver;
             }

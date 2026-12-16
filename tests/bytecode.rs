@@ -1255,6 +1255,30 @@ show(p.remaining())
 }
 
 #[test]
+fn inherited_initializers_preserve_lexical_scope_across_three_levels() {
+    let case = Case::new(
+        "
+        func start():int {return 33}
+        class Root {
+            public total:int
+            init(n:int) {
+                make items=array(1,2)
+                total=start()+len(items)+n
+            }
+        }
+        func len(n:int):int {return n}
+        class Middle:Root {init(start:int){super(start)}}
+        class Leaf:Middle {init(start:int){super(start+1)}}
+        make leaf=Leaf(6)
+        show(leaf.total)
+        ",
+    );
+    let out = case.compare();
+    success(&out);
+    assert_eq!(out.stdout, b"42\n");
+}
+
+#[test]
 fn inherited_privacy_and_type_boundaries() {
     let base = "class Base{private n:int init(n:int){self.n=n} public func get():int{return n}} ";
     for (bad, msg) in [

@@ -51,7 +51,9 @@ pub fn disassemble(program: &Verified, out: &mut impl Write) -> io::Result<()> {
                         write!(out, "r{a}, ")?;
                         args(out, &f.lists[b as usize])?;
                     }
-                    Take | Move | ToFloat | NegI | NegF | Not => write!(out, "r{a}, r{b}")?,
+                    Cast | NegN | Take | Move | ToFloat | NegI | NegF | Not => {
+                        write!(out, "r{a}, r{b}")?
+                    }
                     Show => args(out, &f.lists[a as usize])?,
                     Call => {
                         write!(out, "r{a}, @{b}")?;

@@ -19,7 +19,11 @@ pub fn verify_with_context(
     module: Module,
     explain: impl Fn(usize, usize, usize, String) -> String,
 ) -> Result<Verified, String> {
-    if module.constants.iter().any(|v| !v.kind().scalar()) {
+    if module
+        .constants
+        .iter()
+        .any(|v| !v.kind().scalar() || matches!(v, Value::Fixed(n) if !n.kind().extended()))
+    {
         return Err("non-scalar constant".into());
     }
     let entry = module.functions.first().ok_or("missing entry")?;
@@ -260,6 +264,31 @@ fn instruction(
                 }
             }
             callee.result
+        }
+        Cast => {
+            let dest = kind(f, a)?;
+            if c != 0 || get(b)?.width().is_none() || dest.width().is_none() {
+                return Err("invalid numeric cast".into());
+            }
+            dest
+        }
+        NegN => {
+            let k = get(b)?;
+            if c != 0 || !k.extended() || k.unsigned() {
+                return Err("invalid numeric negation".into());
+            }
+            k
+        }
+        AddN | SubN | MulN | DivN | RemN | LtN | LeN | GtN | GeN => {
+            let k = get(b)?;
+            if !k.extended() || get(c)? != k {
+                return Err("invalid numeric operands".into());
+            }
+            if matches!(code, LtN | LeN | GtN | GeN) {
+                Bool
+            } else {
+                k
+            }
         }
         Const | Move | ToFloat | NegI | NegF | Not => {
             if c != 0 {

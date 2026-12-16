@@ -1,7 +1,7 @@
 //! Iterative execution with a single slot stack. No instruction holds a
 //! reference into the stack across a resize, and calls never recurse in Rust.
 mod buffer;
-use crate::{format::*, Verified};
+use crate::{format::*, number::Number, Verified};
 use std::{fmt::Write as _, io::Write};
 
 #[derive(Debug, Clone, Copy)]
@@ -46,6 +46,7 @@ fn show(
     for &r in args {
         match &slots[r as usize] {
             Value::Nil => line.push_str("nil"),
+            Value::Fixed(v) => write!(line, "{v}").unwrap(),
             Value::Int(v) => write!(line, "{v}").unwrap(),
             Value::Float(v) => write!(line, "{v}").unwrap(),
             Value::Bool(v) => line.push_str(if *v { "true" } else { "false" }),
@@ -84,6 +85,13 @@ fn show(
     line.push('\n');
     *remaining = remaining.checked_sub(line.len()).ok_or(error)?;
     out.write_all(line.as_bytes()).map_err(|e| e.to_string())
+}
+
+fn fixed(value: &Value) -> Number {
+    match value {
+        Value::Fixed(n) => *n,
+        _ => unreachable!("verified fixed-width number"),
+    }
 }
 
 fn checked(n: Option<i64>) -> Result<Value, String> {
@@ -168,6 +176,24 @@ fn dispatch(
                         .ok_or("instruction limit exceeded")?;
                     buffer::operate(code, frame, args, limits)?
                 }
+                Cast => {
+                    let n = match left() {
+                        Value::Int(x) => Number::from_int(*x),
+                        Value::Float(x) => Number::float(*x),
+                        other => fixed(other),
+                    }
+                    .cast(f.slots[a as usize])?;
+                    match n.kind() {
+                        Kind::Int => Value::Int(n.signed() as i64),
+                        Kind::Float => Float(n.real().unwrap()),
+                        _ => Value::Fixed(n),
+                    }
+                }
+                NegN => Value::Fixed(fixed(left()).negate()?),
+                AddN | SubN | MulN | DivN | RemN => {
+                    Value::Fixed(fixed(left()).arithmetic(code, fixed(right()))?)
+                }
+                LtN | LeN | GtN | GeN => Bool(fixed(left()).compare(code, fixed(right()))),
                 ToFloat => Float(integer(left()) as f64),
                 NegI => checked(integer(left()).checked_neg())?,
                 NegF => Float(-float(left())),
@@ -219,8 +245,18 @@ fn dispatch(
                     s.push_str(y);
                     Str(s.into())
                 }
-                Eq => Bool(left() == right()),
-                Ne => Bool(left() != right()),
+                Eq | Ne => {
+                    let equal = match (left(), right()) {
+                        (Value::Fixed(a), Value::Fixed(b))
+                            if a.kind() == Kind::F32 && b.kind() == Kind::F32 =>
+                        {
+                            a.real() == b.real()
+                        }
+                        (x, y) => x == y,
+                    };
+                    Bool(equal == (code == Eq))
+                }
+
                 LtI => Bool(integer(left()) < integer(right())),
                 LeI => Bool(integer(left()) <= integer(right())),
                 GtI => Bool(integer(left()) > integer(right())),

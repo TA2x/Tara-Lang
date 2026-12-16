@@ -1,4 +1,5 @@
-//! TBC 1.0 and 1.1. Every wire tag and width is explicit. Never transmute Rust layouts.
+//! TBC 1.0 through 1.2. Every wire tag and width is explicit. Never transmute Rust layouts.
+use crate::number::Number;
 use std::{io::Read, path::Path, rc::Rc};
 
 pub type Id = u16;
@@ -24,7 +25,8 @@ macro_rules! tags {
     };
 }
 
-tags!(Kind { Nil=0, Int=1, Float=2, Bool=3, Str=4, Array=5, Text=6, Slice=7, TextSlice=8, MutSlice=9 });
+tags!(Kind { Nil=0, Int=1, Float=2, Bool=3, Str=4, Array=5, Text=6, Slice=7, TextSlice=8, MutSlice=9,
+    I8=10,I16=11,I32=12,I128=13,U8=14,U16=15,U32=16,U64=17,U128=18,F32=19 });
 impl Kind {
     pub fn owned(self) -> bool {
         matches!(self, Self::Array | Self::Text)
@@ -33,7 +35,7 @@ impl Kind {
         matches!(self, Self::Slice | Self::TextSlice | Self::MutSlice)
     }
     pub fn scalar(self) -> bool {
-        self as u8 <= Self::Str as u8
+        !self.owned() && !self.view()
     }
 }
 tags!(Code {
@@ -44,6 +46,8 @@ tags!(Code {
     LtF=36, LeF=37, GtF=38, GeF=39, Call=40, Show=41,
     Take=42, Drop=43, NewArray=44, NewText=45, CopyBuffer=46, Len=47,
     Get=48, Set=49, Push=50, Borrow=51, BorrowMut=52,
+    Cast=53, NegN=54, AddN=55, SubN=56, MulN=57, DivN=58, RemN=59,
+    LtN=60, LeN=61, GtN=62, GeN=63,
 });
 
 #[derive(Debug, Clone, PartialEq)]
@@ -64,6 +68,7 @@ pub struct View {
 pub enum Value {
     Nil,
     Int(i64),
+    Fixed(Number),
     Float(f64),
     Bool(bool),
     Str(Rc<str>),
@@ -75,6 +80,7 @@ impl Value {
         match self {
             Self::Nil => Kind::Nil,
             Self::Int(_) => Kind::Int,
+            Self::Fixed(n) => n.kind(),
             Self::Float(_) => Kind::Float,
             Self::Bool(_) => Kind::Bool,
             Self::Str(_) => Kind::Str,
@@ -133,6 +139,18 @@ pub struct Module {
 
 impl Module {
     pub fn minor(&self) -> u16 {
+        if self.constants.iter().any(|v| v.kind().extended())
+            || self.functions.iter().any(|f| {
+                f.result.extended()
+                    || f.slots.iter().any(|k| k.extended())
+                    || f.blocks
+                        .iter()
+                        .flat_map(|b| &b.ops)
+                        .any(|op| op.code as u8 >= Code::Cast as u8)
+            })
+        {
+            return 2;
+        }
         u16::from(self.functions.iter().any(|f| {
             !f.result.scalar()
                 || f.slots.iter().any(|k| !k.scalar())
@@ -192,6 +210,7 @@ pub fn encode(module: &Module) -> Result<Vec<u8>, String> {
         w.byte(value.kind() as u8);
         match value {
             Value::Nil => {}
+            Value::Fixed(n) if n.kind().extended() => w.0.extend(n.bytes()),
             Value::Int(i) => w.0.extend(i.to_le_bytes()),
             Value::Float(f) => w.0.extend(f.to_le_bytes()),
             Value::Bool(b) => w.byte(u8::from(*b)),
@@ -308,6 +327,7 @@ impl<'a> Reader<'a> {
     fn constant(&mut self) -> Result<Value, String> {
         Ok(match Kind::try_from(self.byte()?)? {
             Kind::Nil => Value::Nil,
+            k if k.extended() => Value::Fixed(Number::decode(k, self.take(k.width().unwrap())?)?),
             Kind::Int => Value::Int(i64::from_le_bytes(self.array()?)),
             Kind::Float => {
                 let f = f64::from_le_bytes(self.array()?);
@@ -407,7 +427,7 @@ pub fn decode(bytes: &[u8]) -> Result<Module, String> {
     }
     let major = r.id()?;
     let minor = r.id()?;
-    if major != VERSION || minor > 1 {
+    if major != VERSION || minor > 2 {
         return Err("unsupported TBC version".into());
     }
     if r.id()? != 0 || r.id()? != 0 {
@@ -433,7 +453,7 @@ pub fn decode(bytes: &[u8]) -> Result<Module, String> {
     }
     code.done()?;
     if minor < module.minor() {
-        return Err("collection operations require TBC 1.1".into());
+        return Err(format!("module requires TBC 1.{}", module.minor()));
     }
     Ok(module)
 }

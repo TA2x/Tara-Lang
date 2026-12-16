@@ -1,5 +1,6 @@
 //! Portable Tara bytecode. This crate has no dependency on the source compiler.
 pub mod format;
+pub mod number;
 mod verify;
 pub use verify::{verify, verify_with_context, Verified};
 mod vm;

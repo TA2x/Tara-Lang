@@ -7,9 +7,10 @@ Tara compiles a source file into a portable binary file with the extension
 execution. The file contains no host pointers, object layouts or source
 paths. The bytecode version is independent of the language version.
 
-Tara 0.6 writes the lowest required version. The original scalar operations
-use TBC 1.0, collections use [TBC 1.1](#tbc-11-extension), and fixed-width
-numbers, casts and characters use [TBC 1.2](#tbc-12-extension). See [execution modes](tools.md#choose-an-execution-mode)
+Tara 0.7 writes the lowest required version. The original scalar operations
+use TBC 1.0, text and `int64` arrays use [TBC 1.1](#tbc-11-extension), and fixed-width
+numbers, casts and characters use [TBC 1.2](#tbc-12-extension). Other array types
+require [TBC 1.3](#tbc-13-extension). See [execution modes](tools.md#choose-an-execution-mode)
 for supported programs and [the disassembly example](tools.md#read-the-intermediate-representation)
 to follow a program from source to instructions.
 
@@ -25,7 +26,7 @@ are consecutive and must consume the whole file.
 | --- | --- |
 | 0 | Four bytes 54 42 43 00 in hexadecimal |
 | 4 | Major u16 = 1 |
-| 6 | Minor u16 = 0, 1 or 2 |
+| 6 | Minor u16 = 0, 1, 2 or 3 |
 | 8 | Flags u16 = 0 |
 | 10 | Entry function u16 = 0 |
 | 12 | Constant section byte length u32, including its count |
@@ -165,6 +166,41 @@ use checks the bit, so mutation after the last use is legal. Joins keep
 only bits present on every incoming path. Loop back edges are rechecked
 until stable. The verifier charges work for scanning conflicting loans.
 
+## TBC 1.3 extension
+
+Minor version 3 adds one-byte slot and result tags. Each row lists
+the owner, shared slice and mutable slice tags in order. The original
+`int64` row remains valid from 1.1 onward.
+
+| Element | Owner | Shared | Mutable |
+| --- | --- | --- | --- |
+| `int64` | 5 | 7 | 9 |
+| `int8` | 21 | 22 | 23 |
+| `int16` | 24 | 25 | 26 |
+| `int32` | 27 | 28 | 29 |
+| `int128` | 30 | 31 | 32 |
+| `uint8` | 33 | 34 | 35 |
+| `uint16` | 36 | 37 | 38 |
+| `uint32` | 39 | 40 | 41 |
+| `uint64` | 42 | 43 | 44 |
+| `uint128` | 45 | 46 | 47 |
+| `float32` | 48 | 49 | 50 |
+| `float64` | 51 | 52 | 53 |
+| `bool` | 54 | 55 | 56 |
+| `char` | 57 | 58 | 59 |
+
+The instruction layout is unchanged. NewArray takes its element type
+from the result slot, including for an empty argument list. All initial
+values and writes must match it. Get produces the same type. Borrow and
+BorrowMut preserve the element type, and CopyBuffer turns any such
+view into its corresponding owner. Bounds count elements and are checked
+before conversion to byte offsets. The verifier rejects mismatched slot
+types, view escapes and headers below the required minor version.
+
+The bytecode contains no raw array constants. The VM stores each
+[element at its width](collections.md#memory-per-element) with the type
+on the buffer. A Boolean takes one byte and a character takes four bytes.
+
 ## Validation and limits
 
 Only an immutable verified module can enter TVM. Verify all functions
@@ -203,7 +239,10 @@ execution. It compares a 1,024-element array with the same array plus 2,000
 moves and 1,000 views. Both allocate one payload and have equal total
 allocation counts. Explicit copy adds a second payload. Separate compiled
 fixtures count 8 KiB text allocations and releases through loops, branches,
-early returns and nested traps. The adapter is confined to the test binary.
+early returns and nested traps. An additional test measures peak live payload
+bytes for 50,003 elements at widths 1, 2, 4, 8 and 16. It checks that
+the original and one explicit clone account for two buffers, both freed
+on exit. The allocator adapter is confined to the test binary.
 
 `cargo test --locked --test bytecode` exercises invalid programs in all
 five compiler modes, deterministic artifacts, runtime bounds traps and

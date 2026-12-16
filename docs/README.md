@@ -1,4 +1,4 @@
-# The Tara 0.6 language guide
+# The Tara 0.7 language guide
 
 Tara runs a single UTF-8 source file from top to bottom. You can start with
 one line, add types to functions where they help, and compile a program to
@@ -28,12 +28,12 @@ For a fresh checkout, run these commands in PowerShell or in a Linux or
 macOS shell.
 
 ```sh
-git clone https://github.com/TA2x/Tara-Lang.git
+git clone --branch integration/tara-0.7 https://github.com/TA2x/Tara-Lang.git
 cd Tara-Lang
 cargo build --locked --release
 ```
 
-If you already have a 0.6 checkout, run just the build command from the
+If you already have a 0.7 checkout, run just the build command from the
 repository root. Cargo creates two programs in `target/release`. **Tara**
 reads source files and compiles them. **tvm** runs compiled files.
 

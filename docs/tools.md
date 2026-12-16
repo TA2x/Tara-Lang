@@ -12,7 +12,7 @@ The tables below abbreviate the paths to the two programs.
 
 `cargo build` without `--release` writes separate binaries to
 `target/debug`. Rebuild the version you actually invoke after switching
-branches. The [installation instructions](README.md#start-here) target 0.6.
+branches. The [installation instructions](README.md#start-here) target 0.7.
 
 ## Choose an execution mode
 
@@ -86,13 +86,13 @@ hello π!
 **On the receiving machine**, put the downloaded `collections.tbc` next
 to a compatible `tvm.exe` or `tvm`. In that directory run
 `.\tvm.exe collections.tbc` on Windows or `./tvm collections.tbc` on Linux
-or macOS. To build just the runner from a 0.6 checkout, use
+or macOS. To build just the runner from a 0.7 checkout, use
 `cargo build --locked --release --bin tvm`. The runner works without
 the checkout once built.
 
-0.6 emits TBC 1.0 for the original scalar operations, TBC 1.1 for
-collections, and TBC 1.2 for new scalar types or casts. The 0.6 runner
-reads all three versions. Use `disassemble` to
+0.7 emits TBC 1.0 for the original scalar operations, TBC 1.1 for
+text and `int64` arrays, TBC 1.2 for fixed-width scalars or casts, and
+TBC 1.3 for other array types. The 0.7 runner reads all four versions. Use `disassemble` to
 inspect the version in the first line. Verification checks structure,
 types, control flow and ownership. It cannot establish who wrote the
 program or whether it is safe to trust. Run artifacts from trusted sources.

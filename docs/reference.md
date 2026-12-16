@@ -1,6 +1,6 @@
 [Guide](README.md) / Language reference · [Commands and errors](tools.md)
 
-# Tara 0.6 language reference
+# Tara 0.7 language reference
 
 Use this page to look up syntax while writing a program. For complete
 examples, start with the [score report](README.md#build-a-score-report).
@@ -55,26 +55,27 @@ See [arithmetic](values.md#arithmetic) for promotion, rounding and overflow.
 
 ## Collection operations
 
-`Array`, `Slice`, `MutSlice` and `TextSlice` are inferred types
-shown in diagnostics and IR. Leave off type annotations for those values.
+Use [`Array<T>`](collections.md#choose-an-element-type) for an owned array.
+`Array` has special meaning in type annotations only. Leave off annotations
+for views. Tara infers `Slice<T>`, `MutSlice<T>` or `TextSlice`.
 Use `String` for an immutable string and `Text` for an owned, growable buffer. `len`, `view` and `push` on text
 require the corresponding owned or borrowed collection type.
 
-In this table `a` is a named integer array, `t` is named owned text,
-`v` is a named view, `i`, `n`, `lo` and `hi` are integers, and `s` is a
+In this table `a` is a named `Array<T>`, `t` is named owned text,
+`v` is a named view, `n` has type `T`, `i`, `lo` and `hi` are `int`, and `s` is a
 `String`. Ranges include `lo` and exclude `hi`. Omit both bounds for
 the entire buffer.
 
 | Call | Accepted input | Result | Cost |
 | --- | --- | --- | --- |
-| `array()`, `array(2, 4, 6)` | Zero or more integers | Array | Linear in elements, 8 bytes of payload per element |
+| `array()`, `array(2, 4, 6)` | Zero or more values of type `T` | `Array<T>` | Linear in elements, 1–16 bytes each |
 | `text(s)` | Immutable string | Text | Linear in bytes |
 | `move(a)`, `move(t)` | Owner | Same owner type, source consumed | Constant, no element copies |
 | `clone(a)`, `clone(t)`, `clone(v)` | Owner or view | Independent Array or Text | Linear in selected elements or bytes |
 | `len(a)`, `len(t)`, `len(v)` | Owner or view | `int` count of elements or UTF-8 bytes | Constant |
-| `get(a, i)` | Array, Slice or MutSlice | `int` | Constant |
+| `get(a, i)` | Array, Slice or MutSlice | `T` | Constant |
 | `set(a, i, n)` | Array or MutSlice | `nil` | Constant |
-| `push(a, n)` | Array and integer | `nil` | Amortized constant, linear on growth |
+| `push(a, n)` | Array and element of type `T` | `nil` | Amortized constant, linear on growth |
 | `push(t, s)` | Text and immutable string | `nil` | Amortized linear in appended bytes, may also copy existing bytes on growth |
 | `view(a, lo, hi)`, `view(t, lo, hi)` | Array or Text | Slice or TextSlice | Constant, no heap allocation |
 | `view_mut(a, lo, hi)` | Array | MutSlice | Constant, no heap allocation |
@@ -101,7 +102,8 @@ statement   = declaration | "show" "(" [arguments] ")" | "return" [expr]
             | expr ;
 declaration = ("make" | "const") name [":" type] "=" expr ;
 param       = name [":" type] ;
-type        = numeric | "bool" | "String" | "Text" | "char" ;
+type        = element | "String" | "Text" | "Array" "<" element ">" ;
+element     = numeric | "bool" | "char" ;
 numeric     = "int" | "float" | "byte" | "float32" | "float64"
             | ("int" | "uint") ("8" | "16" | "32" | "64" | "128") ;
 arguments   = expr {"," expr} ;
@@ -164,7 +166,7 @@ capacity, descriptors, stacks and other allocations. See
 
 A program consists of one `.tara` source file. Imports, packages,
 user-defined record types, general-purpose file I/O, interactive input
-and native executable generation are outside 0.6. The compiler emits
+and native executable generation are outside 0.7. The compiler emits
 portable `.tbc` files. For the distribution format, see the
 [TBC 1.0 specification](bytecode.md#wire-format) and
 [TBC extensions](bytecode.md#tbc-11-extension).

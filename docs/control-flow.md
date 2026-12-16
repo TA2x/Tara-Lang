@@ -105,7 +105,7 @@ show(n)
 
 ### Leaving early
 
-Tara 0.6 has no `break` or `continue` statements. Include the stopping rule
+Tara 0.7 has no `break` or `continue` statements. Include the stopping rule
 in the loop condition or put the search in a function. A `return` exits the
 entire function, skipping the rest of the body and the loop update.
 

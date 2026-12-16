@@ -35,8 +35,9 @@ Last 19
 [12, 17, 19]
 ```
 
-- `array()` makes an empty growable array. Supply any number of `int`
-  values to initialize it. Arrays currently store only signed 64-bit integers.
+- `array()` makes an empty growable array. Without a type annotation
+  it defaults to `Array<int64>`. A nonempty array takes its element type
+  from the first value unless the surrounding code specifies one.
 - Indices start at zero. For a nonempty array the last index is `len(a) - 1`.
   Check the length first when the array may be empty.
 - `get` reads one element. `set` replaces an existing element. `push`
@@ -45,6 +46,74 @@ Last 19
 - Use a named binding as the first argument of operations on existing
   collections. For example, write `make a = array(1, 2)` before `len(a)`.
   Index brackets and method calls are unsupported.
+
+## Choose an element type
+
+Use `Array<T>` on a binding, parameter or return value. Replace `T` with a
+numeric type, `bool` or `char`. All elements have the same type. An annotation
+also tells Tara what to store when the array starts empty.
+
+```tara
+public func append_alpha(rgb: Array<byte>): Array<byte> {
+    push(rgb, 255)
+    return rgb
+}
+
+make rgba = append_alpha(array(32, 64, 128))
+make colors = view_mut(rgba, 0, 3)
+set(colors, 1, 80)
+show(rgba)
+make samples: Array<float32> = array()
+push(samples, 0.25)
+show(samples)
+```
+
+```text
+[32, 80, 128, 255]
+[0.25]
+```
+
+The parameter supplies the width of the three literals. `byte` and `uint8`
+are the same type. `get` returns the element type. `set` and `push` check
+the supplied value against it. Indices, lengths and bounds always use
+`int`, even in a byte array. Views keep the element type and count
+elements. Cloning a view copies only its range into an independent owner.
+
+```tara
+make flags = array(true, false)
+make letters = array('π', '🎉')
+make offsets = array(int16(-1), 5)
+show(flags, " ", letters, " ", offsets)
+```
+
+```text
+[true, false] [π, 🎉] [-1, 5]
+```
+
+```tara
+make pixels: Array<uint8> = array()
+push(pixels, 256)
+```
+
+**Expected error** `E4006`. A byte holds 0 through 255. For variables of a
+different width, use a [checked conversion](values.md#checked-conversions)
+such as `push(pixels, uint8(count))`. Arrays of strings, owners and nested
+arrays are unsupported. Use `Text` for growable UTF-8 content.
+
+### Memory per element
+
+| Element type | Bytes |
+| --- | --- |
+| `bool`, `byte`, `int8`, `uint8` | 1 |
+| `int16`, `uint16` | 2 |
+| `int32`, `uint32`, `float32`, `char` | 4 |
+| `int64`, `uint64`, `float64` | 8 |
+| `int128`, `uint128` | 16 |
+
+Multiply the element count by the width for the payload size. A million
+`uint8` values use 1,000,000 payload bytes versus 8,000,000 for `int64`.
+The descriptor, spare capacity and allocator overhead are extra. Moving
+the owner and borrowing a view allocate no additional element storage.
 
 ### Build an array in a loop
 

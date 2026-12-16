@@ -139,7 +139,7 @@ Change `wide` to 300 and the conversion fails at runtime. Converting a float
 to an integer requires a finite whole value in range. Conversions to floats
 can round. `float32` rounds after each operation and rejects non-finite
 results. Typed constants use their declared byte widths in bytecode.
-TVM still uses uniform register slots, and array elements are still `int64`.
+TVM uses uniform register slots. [Array payloads](collections.md#memory-per-element) use the element width.
 
 ## Strings and output
 

@@ -2,7 +2,7 @@
 
 Tara supports procedural, object-oriented, functional, and generic programming
 as a design goal. The [language reference](reference.md) describes the syntax
-available in 0.6. Later entries here are plans, and their order may change.
+available in 0.7. Later entries here are plans, and their order may change.
 
 ## 0.6 · Scalar types and function signatures
 
@@ -18,12 +18,12 @@ shows how to write a working version of `damage` now.
 
 ## 0.7 · Packed collections
 
-Carry element types through owners, shared slices, mutable slices, and the
-verifier. Store elements at their declared width. An array of a million
-`uint8` values should use one million payload bytes, exclusive of capacity
-and metadata. Measure allocation counts and peak payload size, and verify
-that moves and borrows still avoid copies. Keep existing `array(...)` calls
-compatible with `int64` arrays.
+[Packed arrays](collections.md#choose-an-element-type) carry a single element
+type through function signatures, owned buffers, shared and mutable slices,
+and the TBC 1.3 verifier. The compiler still infers `int64` for `array(1, 2)`.
+The allocation tests measure payload sizes, moves, borrows and explicit
+copies. The bytecode tests run a million `uint8` elements with a one-million-byte
+payload budget.
 
 ## 0.8–0.11 · Structs, classes, and generics
 

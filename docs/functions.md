@@ -34,7 +34,7 @@ A call can be part of a larger expression or a statement on its own.
 ### Exact types at the boundary
 
 Parameters and results accept [numeric types](values.md#explicit-types-and-constants),
-`char`, `bool`, `String` and owned `Text`. The return type can also be `void`.
+`char`, `bool`, `String`, owned `Text` and [`Array<T>`](collections.md#choose-an-element-type). The return type can also be `void`.
 Typed arguments, assignments and returns require matching types. A literal
 can take its width from the parameter. A variable keeps its declared width.
 
@@ -173,7 +173,7 @@ Here the base case stops recursion. This example assumes a nonnegative
 input. `21!` exceeds the integer range. For long sequences, a loop also
 avoids consuming a call frame per step. A call to a function defined later
 in the file fails name resolution, so mutually recursive forward calls
-are unavailable in 0.6.
+are unavailable in 0.7.
 
 ## Function names and aliases
 

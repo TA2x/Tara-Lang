@@ -7,10 +7,10 @@ Tara compiles a source file into a portable binary file with the extension
 execution. The file contains no host pointers, object layouts or source
 paths. The bytecode version is independent of the language version.
 
-Tara 0.7 writes the lowest required version. The original scalar operations
+Tara 0.8 writes the lowest required version. The original scalar operations
 use TBC 1.0, text and `int64` arrays use [TBC 1.1](#tbc-11-extension), and fixed-width
 numbers, casts and characters use [TBC 1.2](#tbc-12-extension). Other array types
-require [TBC 1.3](#tbc-13-extension). See [execution modes](tools.md#choose-an-execution-mode)
+require [TBC 1.3](#tbc-13-extension). Structs require [TBC 1.4](#tbc-14-extension). See [execution modes](tools.md#choose-an-execution-mode)
 for supported programs and [the disassembly example](tools.md#read-the-intermediate-representation)
 to follow a program from source to instructions.
 
@@ -200,6 +200,41 @@ types, view escapes and headers below the required minor version.
 The bytecode contains no raw array constants. The VM stores each
 [element at its width](collections.md#memory-per-element) with the type
 on the buffer. A Boolean takes one byte and a character takes four bytes.
+
+## TBC 1.4 extension
+
+Between the constants and function count, encode a u16 layout count.
+Each layout is a u16 field count followed by field kinds in declaration
+order. Exclude nil, borrowed views and nested records. Function results
+and slots can use kind 60 (copyable record) or 61 (resource) followed
+by a u16 zero-based layout index. Kind 61 is required exactly when at least
+one field owns a buffer. The verifier checks every reference to a layout.
+
+| Tag | Operation | Operands |
+| --- | --- | --- |
+| 64 | Construct | A receives the struct, B indexes the argument list, C is zero |
+| 65 | Field | A receives field C of B |
+| 66 | Update | Field B of A receives C |
+| 67 | Invoke | A receives the result of function B, list C starts with the receiver |
+
+Field numbers start at zero. Construct and Update take ownership of
+buffer inputs. Extracting an owned field consumes the whole resource.
+CopyBuffer, Len, Get, Set and Push can operate directly on a buffer
+field of their first argument. For these instructions C is zero for a
+plain buffer or view, or one plus the field number for a struct. The
+verifier checks field bounds, ownership and the selected buffer type.
+Borrow and BorrowMut still require C to be zero.
+
+Invoke transfers the receiver to slot zero and restores it on return.
+Every return path must preserve that slot. Copyable records share storage
+until mutation. Construction and copying on write charge the buffer budget
+for the number of fields times the host size of a VM value. The charge
+excludes allocator overhead. Owned records move without copying buffers.
+
+Enum identity and match coverage are checked by the compiler. Variant
+names use pooled immutable strings. A match uses existing equality and
+branch instructions, evaluating the subject once and taking the final arm
+unconditionally. Neither feature by itself requires a new wire tag.
 
 ## Validation and limits
 

@@ -1,6 +1,6 @@
 [Guide](README.md) / Language reference · [Commands and errors](tools.md)
 
-# Tara 0.7 language reference
+# Tara 0.8 language reference
 
 Use this page to look up syntax while writing a program. For complete
 examples, start with the [score report](README.md#build-a-score-report).
@@ -10,7 +10,8 @@ examples, start with the [score report](README.md#build-a-score-report).
 | Purpose | Words |
 | --- | --- |
 | Declaration and output | `make`, `const`, `show` |
-| Control flow | `if`, `else`, `while`, `for` |
+| Control flow | `if`, `else`, `while`, `for`, `match` |
+| Type declarations | `struct`, `enum` |
 | Functions | `public`, `func`, `return` |
 | Logical operators | `and`, `or` |
 | Literal values | `true`, `false`, `nil` |
@@ -40,14 +41,14 @@ Rows run from tightest to loosest binding. Parentheses override grouping.
 
 | Operators | Meaning | Grouping |
 | --- | --- | --- |
-| `name(...)`, `(...)` | Named call, grouped expression | Innermost first |
+| `name(...)`, `name.member`, `name.method(...)`, `(...)` | Call, constructor, member access or grouped expression | Innermost first |
 | `-`, `!` | Numeric negation, Boolean negation | Right |
 | `*`, `/`, `%` | Multiply, divide, remainder | Left |
 | `+`, `-` | Add numbers or join strings, subtract numbers | Left |
 | `==`, `!=`, `<`, `<=`, `>`, `>=` | Equality and numeric ordering | Left |
 | `and`, `&&` | Short-circuit Boolean conjunction | Left |
 | `or`, `\|\|` | Short-circuit Boolean disjunction | Left |
-| `=`, `+=`, `-=`, `*=`, `/=`, `%=` | Assign to a name | Right |
+| `=`, `+=`, `-=`, `*=`, `/=`, `%=` | Assign to a name or field | Right |
 
 For example, `a or b and c` means `a or (b and c)`. Binary operands and
 call arguments evaluate left to right, subject to short-circuiting.
@@ -84,6 +85,8 @@ All collection reads and writes check indices and ranges at runtime.
 Printing takes time proportional to the output and uses a line buffer.
 [Ownership rules](collections.md) explain which accesses can coexist.
 
+See [struct fields](records.md#keep-an-owned-buffer-in-a-struct) for operations that also accept array and text fields.
+
 ## Grammar
 
 This describes one source file. Quoted punctuation is literal. Square
@@ -92,22 +95,27 @@ separates alternatives. The end of a grammar rule is marked with a
 semicolon. In Tara source, only the quoted semicolons represent tokens.
 
 ```text
-program     = { statement | ";" } ;
-block       = "{" program "}" ;
+program     = { statement | record | enumeration | ";" } ;
+record      = "struct" name "{" {name ":" type ["," | ";"]} {function} "}" ;
+enumeration = "enum" name "{" name ["," | ";"] {name ["," | ";"]} "}" ;
+block       = "{" {statement | ";"} "}" ;
 statement   = declaration | "show" "(" [arguments] ")" | "return" [expr]
             | "if" "(" expr ")" block ["else" block]
             | "while" "(" expr ")" block
             | "for" "(" [declaration | expr] ";" [expr] ";" [expr] ")" block
-            | ["public"] "func" name "(" [param {"," param}] ")" [":" (type | "void")] block
-            | expr ;
+            | "match" expr "{" arm {arm} "}"
+            | function | expr ;
+function    = ["public"] "func" name "(" [param {"," param}] ")" [":" (type | "void")] block ;
+arm         = pattern "=>" block [","] ;
+pattern     = "_" | name "." name | ["-"] integer | character | string | "true" | "false" ;
 declaration = ("make" | "const") name [":" type] "=" expr ;
 param       = name [":" type] ;
-type        = element | "String" | "Text" | "Array" "<" element ">" ;
+type        = element | name | "String" | "Text" | "Array" "<" element ">" ;
 element     = numeric | "bool" | "char" ;
 numeric     = "int" | "float" | "byte" | "float32" | "float64"
             | ("int" | "uint") ("8" | "16" | "32" | "64" | "128") ;
 arguments   = expr {"," expr} ;
-expr        = name ("=" | "+=" | "-=" | "*=" | "/=" | "%=") expr | disjunction ;
+expr        = name ["." name] ("=" | "+=" | "-=" | "*=" | "/=" | "%=") expr | disjunction ;
 disjunction = conjunction {("or" | "||") conjunction} ;
 conjunction = comparison {("and" | "&&") comparison} ;
 comparison  = sum {("==" | "!=" | "<" | "<=" | ">" | ">=") sum} ;
@@ -115,10 +123,10 @@ sum         = product {("+" | "-") product} ;
 product     = unary {("*" | "/" | "%") unary} ;
 unary       = ("-" | "!") unary | primary ;
 primary     = integer | float | string | character | numeric "(" expr ")" | "true" | "false" | "nil"
-            | name ["(" [arguments] ")"] | "(" expr ")" ;
+            | name ["." name] ["(" [arguments] ")"] | "(" expr ")" ;
 ```
 
-- `public` is valid only at file scope. The 0.5 prefix return annotation is
+- `public` marks a file-level function or method. The 0.5 prefix return annotation is
   accepted for compatibility. Numeric type names are single tokens.
 - `character` is one [Unicode scalar](values.md#explicit-types-and-constants) in single quotes.
 - `integer` is one or more decimal digits. `float` is decimal digits,
@@ -128,8 +136,8 @@ primary     = integer | float | string | character | numeric "(" expr ")" | "tru
 - Outside strings, ASCII whitespace separates tokens and `#` begins a
   line comment. Newlines can occur inside expressions.
 - `return` is legal only inside a function. A bare return ends at `;`
-  or the closing brace. A call target and an assignment target must each
-  be a name.
+  or the closing brace. A member access needs a named receiver.
+  See [structs, enums and match](records.md) for field and pattern restrictions.
 - This grammar covers parsing. Scope, types, ownership and the selected
   execution mode impose additional checks.
 
@@ -153,7 +161,7 @@ cannot be treated as a guaranteed number of recursive calls.
 | TVM execution | 100 million fuel units |
 | TVM output | 16 MiB |
 | TVM string concatenation | 64 MiB of cumulative result bytes |
-| TVM collection payloads | 64 MiB of cumulative creation, append and copy bytes |
+| TVM collection payloads and struct storage | 64 MiB of cumulative creation, append and copy bytes |
 
 Fuel counts work such as dispatching instructions, setting up call slots
 and processing argument lists. It is independent of elapsed time. Buffer
@@ -165,8 +173,8 @@ capacity, descriptors, stacks and other allocations. See
 ## Scope of this version
 
 A program consists of one `.tara` source file. Imports, packages,
-user-defined record types, general-purpose file I/O, interactive input
-and native executable generation are outside 0.7. The compiler emits
+classes, nested structs, enum payloads, general-purpose file I/O, interactive input
+and native executable generation are outside 0.8. The compiler emits
 portable `.tbc` files. For the distribution format, see the
 [TBC 1.0 specification](bytecode.md#wire-format) and
 [TBC extensions](bytecode.md#tbc-11-extension).

@@ -12,13 +12,13 @@ The tables below abbreviate the paths to the two programs.
 
 `cargo build` without `--release` writes separate binaries to
 `target/debug`. Rebuild the version you actually invoke after switching
-branches. The [installation instructions](README.md#start-here) target 0.7.
+branches. The [installation instructions](README.md#start-here) target 0.8.
 
 ## Choose an execution mode
 
 | Command | What it does |
 | --- | --- |
-| `Tara app.tara` | Run the source directly. Uses the interpreter for scalar programs and TVM for programs using collection operations |
+| `Tara app.tara` | Run the source directly. Uses the interpreter for scalar programs and TVM for collection operations, structs, enums and `match` |
 | `Tara check app.tara` | Check syntax, names, types and control flow, including ownership where applicable. Success is silent |
 | `Tara ir app.tara` | Print the checked intermediate representation without executing the program |
 | `Tara run app.tara` | Compile to verified instructions in memory and execute on TVM |
@@ -39,11 +39,11 @@ to standard error and exit 1. Program output goes to standard output.
 ### Which programs can I compile?
 
 - Scalar values, typed and inferred functions, direct recursion, known
-  function aliases, loops, conditions, printing and collections work on TVM.
+  function aliases, loops, conditions, printing, structs, enums, `match` and collections work on TVM.
 - Passing or returning functions, printing or comparing function values
   and accessing a variable captured from an outer function or script
   require the interpreter. See [interpreter-only functions](functions.md#interpreter-only-functions).
-- Using collection built-ins selects TVM for the entire source file, even
+- Using collection built-ins, structs, enums or `match` selects TVM for the entire source file, even
   with direct execution. Pass outer data explicitly to functions.
 - A scalar program can pass `check` and still depend on interpreter
   features. Use `build` to confirm it can be shipped as bytecode.
@@ -86,13 +86,13 @@ hello π!
 **On the receiving machine**, put the downloaded `collections.tbc` next
 to a compatible `tvm.exe` or `tvm`. In that directory run
 `.\tvm.exe collections.tbc` on Windows or `./tvm collections.tbc` on Linux
-or macOS. To build just the runner from a 0.7 checkout, use
+or macOS. To build just the runner from a 0.8 checkout, use
 `cargo build --locked --release --bin tvm`. The runner works without
 the checkout once built.
 
-0.7 emits TBC 1.0 for the original scalar operations, TBC 1.1 for
+0.8 emits TBC 1.0 for the original scalar operations, TBC 1.1 for
 text and `int64` arrays, TBC 1.2 for fixed-width scalars or casts, and
-TBC 1.3 for other array types. The 0.7 runner reads all four versions. Use `disassemble` to
+TBC 1.3 for other array types. Structs require TBC 1.4. The 0.8 runner reads all five versions. Use `disassemble` to
 inspect the version in the first line. Verification checks structure,
 types, control flow and ownership. It cannot establish who wrote the
 program or whether it is safe to trust. Run artifacts from trusted sources.
@@ -185,6 +185,11 @@ output visible.
 | `E4100` | Invalid collection operation. Check the [operand types](reference.md#collection-operations) and use a named collection |
 | `E4101` | Illegal view transfer. Keep the view local or return owned data |
 | `E4102` | Ownership check failed. Trace the previous move, conflicting access or missing initialization on another path |
+| `E4200` | Check field types and the number of constructor arguments |
+| `E4201` | Check the field name and whether the receiver is mutable |
+| `E4202` | Check the method name and receiver type |
+| `E4203` | Check the enum declaration and qualified variant name |
+| `E4204` | Check pattern syntax, omitted cases, duplicates and unreachable arms |
 | `E5001` | Internal IR failure. Save a minimal reproducing file and the compiler revision for a bug report |
 
 ### TVM traps

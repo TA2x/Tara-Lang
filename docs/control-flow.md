@@ -2,6 +2,8 @@
 
 # Control flow and scope
 
+To check a value against several patterns, see [match every possibility](records.md#match-every-possibility).
+
 ## Choosing a branch
 
 Put the condition in parentheses and each body in braces. `else` is
@@ -105,7 +107,7 @@ show(n)
 
 ### Leaving early
 
-Tara 0.7 has no `break` or `continue` statements. Include the stopping rule
+Tara 0.8 has no `break` or `continue` statements. Include the stopping rule
 in the loop condition or put the search in a function. A `return` exits the
 entire function, skipping the rest of the body and the loop update.
 

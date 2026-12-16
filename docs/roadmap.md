@@ -2,7 +2,7 @@
 
 Tara supports procedural, object-oriented, functional, and generic programming
 as a design goal. The [language reference](reference.md) describes the syntax
-available in 0.7. Later entries here are plans, and their order may change.
+available in 0.8. Later entries here are plans, and their order may change.
 
 ## 0.6 · Scalar types and function signatures
 
@@ -11,7 +11,7 @@ body can specialize its literals for different argument widths. Both the
 interpreter and the TVM compiler use those decisions. TBC 1.2 adds portable
 constants and numeric instructions while keeping older bytecode readable.
 
-Use `func name(parameter: Type): Result` for both free functions and future
+Use `func name(parameter: Type): Result` for both free functions and struct
 methods. `public` marks a file-level declaration. Visibility across files
 will take effect with the module system. The [function guide](functions.md#public-functions-and-captured-variables)
 shows how to write a working version of `damage` now.
@@ -25,7 +25,14 @@ The allocation tests measure payload sizes, moves, borrows and explicit
 copies. The bytecode tests run a million `uint8` elements with a one-million-byte
 payload budget.
 
-## 0.8–0.11 · Structs, classes, and generics
+## 0.8 · Structs, methods, enums and match
+
+[Value structs](records.md) use copy-on-write storage for copyable fields
+and move semantics for owned buffers. Methods receive exclusive access
+to `self`. The compiler checks enum identities and exhaustive matches.
+[TBC 1.4](bytecode.md#tbc-14-extension) adds checked layouts and method calls.
+
+## 0.9–0.11 · Classes and generics
 
 Structs represent values. Classes represent objects with shared identity.
 Both will use a common model for field lookup, method signatures, visibility,
@@ -64,8 +71,6 @@ fields, then outer scopes. Use `self.health` to disambiguate a field from a
 parameter. The compiler must reject access to private fields from outside
 the class and reads of uninitialized fields.
 
-- **0.8** introduces structs, enums, methods, and pattern matching. A struct
-  with copyable fields can be copied by value. Owned fields move by default.
 - **0.9** adds class instances, constructors, access control, and cleanup.
   Shared references use automatic reference counting. Weak references let
   programmers break cycles. Test aliasing, early returns, and cleanup on

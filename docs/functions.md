@@ -34,7 +34,7 @@ A call can be part of a larger expression or a statement on its own.
 ### Exact types at the boundary
 
 Parameters and results accept [numeric types](values.md#explicit-types-and-constants),
-`char`, `bool`, `String`, owned `Text` and [`Array<T>`](collections.md#choose-an-element-type). The return type can also be `void`.
+`char`, `bool`, `String`, [structs and enums](records.md), owned `Text` and [`Array<T>`](collections.md#choose-an-element-type). The return type can also be `void`.
 Typed arguments, assignments and returns require matching types. A literal
 can take its width from the parameter. A variable keeps its declared width.
 
@@ -59,7 +59,7 @@ show(health)
 `public` marks a file-level function in the IR. Programs are still single
 files, so it has no effect on visibility across files. Here `health` is a
 captured variable. For a portable equivalent, [pass health as a parameter
-and return the updated value](../examples/health.tara).
+and return the updated value](../examples/health.tara) or [make `damage` a method](records.md).
 
 The older `func int area(...)` syntax still parses for 0.5 sources. Use
 one return annotation per function.
@@ -173,7 +173,7 @@ Here the base case stops recursion. This example assumes a nonnegative
 input. `21!` exceeds the integer range. For long sequences, a loop also
 avoids consuming a call frame per step. A call to a function defined later
 in the file fails name resolution, so mutually recursive forward calls
-are unavailable in 0.7.
+are unavailable in 0.8.
 
 ## Function names and aliases
 
@@ -196,7 +196,7 @@ show(calculate(7))
 
 Run the remaining examples on this page with `Tara file.tara`. TVM requires
 statically resolved calls and cannot carry function values as ordinary
-data or access variables in another call frame. Using collection operations
+data or access variables in another call frame. Using collection operations, structs, enums or `match`
 anywhere in the program selects TVM. See the
 [execution modes](tools.md#choose-an-execution-mode) before mixing features.
 

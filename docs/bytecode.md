@@ -7,10 +7,10 @@ Tara compiles a source file into a portable binary file with the extension
 execution. The file contains no host pointers, object layouts or source
 paths. The bytecode version is independent of the language version.
 
-Tara 0.8 writes the lowest required version. The original scalar operations
+Tara 0.9 writes the lowest required version. The original scalar operations
 use TBC 1.0, text and `int64` arrays use [TBC 1.1](#tbc-11-extension), and fixed-width
 numbers, casts and characters use [TBC 1.2](#tbc-12-extension). Other array types
-require [TBC 1.3](#tbc-13-extension). Structs require [TBC 1.4](#tbc-14-extension). See [execution modes](tools.md#choose-an-execution-mode)
+require [TBC 1.3](#tbc-13-extension). Structs require [TBC 1.4](#tbc-14-extension). Classes and weak references use [TBC 1.5](#tbc-15-extension). See [execution modes](tools.md#choose-an-execution-mode)
 for supported programs and [the disassembly example](tools.md#read-the-intermediate-representation)
 to follow a program from source to instructions.
 
@@ -235,6 +235,40 @@ Enum identity and match coverage are checked by the compiler. Variant
 names use pooled immutable strings. A match uses existing equality and
 branch instructions, evaluating the subject once and taking the final arm
 unconditionally. Neither feature by itself requires a new wire tag.
+
+## TBC 1.5 extension
+
+Add kind 62 for an object and 63 for a weak reference. Both carry a
+u16 layout index. A layout can now contain weak references to valid
+layouts. Strong object fields, nested records, nil and views remain
+invalid. The compiler checks member visibility before emission.
+
+A class constructor is a function. Its field slots start uninitialized.
+The verifier intersects initialized slots at control-flow joins. Only
+after all fields are available can Construct publish the object. The VM
+charges the buffer budget for two reference counters and one mutable
+cell per field. Copying a handle increments the strong count. Eq and Ne
+compare identity between handles of the same class. A method uses Call
+with the handle as its first argument. Invoke remains specific to structs.
+
+Field and Update read and write through the handle. Extracting a buffer
+by value through a shared handle is invalid. In-place buffer operations
+and CopyBuffer use the field operand from TBC 1.4. Drop releases a
+reference. Frames also release their slots on return or error.
+
+For each instruction below, A receives the result, B indexes a list with
+one source slot and C must be zero.
+
+| Tag | Instruction | Input and result |
+| --- | --- | --- |
+| 68 | Downgrade | Object to weak reference of the same layout |
+| 69 | Alive | Weak reference to Boolean |
+| 70 | Upgrade | Weak reference to a strong handle of the same layout, trapping on expiry |
+
+All three operations take constant time. When the last strong handle
+goes away the VM drops all fields, including buffers. The allocation for
+the reference counts and field cells stays reserved while weak references
+exist. No serialized object can appear in the constant pool.
 
 ## Validation and limits
 

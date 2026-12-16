@@ -4,7 +4,7 @@ See [Tara’s design principles and library plan](philosophy.md) for the decisio
 
 Tara supports procedural, object-oriented, functional, and generic programming
 as a design goal. The [language reference](reference.md) describes the syntax
-available in 0.8. Later entries here are plans, and their order may change.
+available in 0.9. Later entries here are plans, and their order may change.
 
 ## 0.6 · Scalar types and function signatures
 
@@ -34,49 +34,17 @@ and move semantics for owned buffers. Methods receive exclusive access
 to `self`. The compiler checks enum identities and exhaustive matches.
 [TBC 1.4](bytecode.md#tbc-14-extension) adds checked layouts and method calls.
 
-## 0.9–0.11 · Classes and generics
+## 0.9 · Classes and shared identity
 
-Structs represent values. Classes represent objects with shared identity.
-Both will use a common model for field lookup, method signatures, visibility,
-and generic specialization. These examples illustrate the proposed syntax.
+[Classes](classes.md) add typed constructors, public and private members,
+reference identity and automatic reference counting. Weak references let a
+scoreboard observe a player without extending its lifetime. TBC 1.5
+verifies the target layouts, initialization and reference operations.
+See the [class](../examples/classes.tara) and [observer](../examples/weak.tara)
+examples.
 
-```text
-struct Point {
-    x: float32
-    y: float32
-}
+## 0.10–0.11 · Inheritance and generics
 
-class Player {
-    private health: int32
-
-    init(health: int32) {
-        self.health = health
-    }
-
-    public func damage(amount: int32): void {
-        health -= amount
-    }
-
-    public func remaining(): int32 {
-        return health
-    }
-}
-
-make a = Player(100)
-make b = a
-b.damage(25)
-show(a.remaining())  # 75
-```
-
-A method resolves a name against locals and parameters first, then instance
-fields, then outer scopes. Use `self.health` to disambiguate a field from a
-parameter. The compiler must reject access to private fields from outside
-the class and reads of uninitialized fields.
-
-- **0.9** adds class instances, constructors, access control, and cleanup.
-  Shared references use automatic reference counting. Weak references let
-  programmers break cycles. Test aliasing, early returns, and cleanup on
-  every exit path before enabling object bytecode.
 - **0.10** adds single inheritance, abstract classes, explicit virtual
   methods and overrides, and traits for multiple independent behaviors.
 - **0.11** adds explicit type parameters and constraints. Reuse the compiler's

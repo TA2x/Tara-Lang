@@ -34,7 +34,7 @@ A call can be part of a larger expression or a statement on its own.
 ### Exact types at the boundary
 
 Parameters and results accept [numeric types](values.md#explicit-types-and-constants),
-`char`, `bool`, `String`, [structs and enums](records.md), owned `Text` and [`Array<T>`](collections.md#choose-an-element-type). The return type can also be `void`.
+`char`, `bool`, `String`, [classes](classes.md), [structs and enums](records.md), owned `Text` and [`Array<T>`](collections.md#choose-an-element-type). The return type can also be `void`.
 Typed arguments, assignments and returns require matching types. A literal
 can take its width from the parameter. A variable keeps its declared width.
 
@@ -173,7 +173,7 @@ Here the base case stops recursion. This example assumes a nonnegative
 input. `21!` exceeds the integer range. For long sequences, a loop also
 avoids consuming a call frame per step. A call to a function defined later
 in the file fails name resolution, so mutually recursive forward calls
-are unavailable in 0.8.
+are unavailable in 0.9.
 
 ## Function names and aliases
 
@@ -196,7 +196,7 @@ show(calculate(7))
 
 Run the remaining examples on this page with `Tara file.tara`. TVM requires
 statically resolved calls and cannot carry function values as ordinary
-data or access variables in another call frame. Using collection operations, structs, enums or `match`
+data or access variables in another call frame. Using collection operations, structs, classes, enums or `match`
 anywhere in the program selects TVM. See the
 [execution modes](tools.md#choose-an-execution-mode) before mixing features.
 

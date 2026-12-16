@@ -1,6 +1,6 @@
 [Guide](README.md) / Language reference · [Commands and errors](tools.md)
 
-# Tara 0.8 language reference
+# Tara 0.9 language reference
 
 Use this page to look up syntax while writing a program. For complete
 examples, start with the [score report](README.md#build-a-score-report).
@@ -11,7 +11,8 @@ examples, start with the [score report](README.md#build-a-score-report).
 | --- | --- |
 | Declaration and output | `make`, `const`, `show` |
 | Control flow | `if`, `else`, `while`, `for`, `match` |
-| Type declarations | `struct`, `enum` |
+| Type declarations | `struct`, `class`, `enum` |
+| Member visibility | `public`, `private` |
 | Functions | `public`, `func`, `return` |
 | Logical operators | `and`, `or` |
 | Literal values | `true`, `false`, `nil` |
@@ -95,8 +96,12 @@ separates alternatives. The end of a grammar rule is marked with a
 semicolon. In Tara source, only the quoted semicolons represent tokens.
 
 ```text
-program     = { statement | record | enumeration | ";" } ;
+program     = { statement | record | class | enumeration | ";" } ;
 record      = "struct" name "{" {name ":" type ["," | ";"]} {function} "}" ;
+class       = "class" name "{" {field} ["public"] "init" "(" [typed {"," typed}] ")" block {method} "}" ;
+field       = ["public" | "private"] name ":" type ["," | ";"] ;
+typed       = name ":" type ;
+method      = ["public" | "private"] "func" name "(" [param {"," param}] ")" [":" (type | "void")] block ;
 enumeration = "enum" name "{" name ["," | ";"] {name ["," | ";"]} "}" ;
 block       = "{" {statement | ";"} "}" ;
 statement   = declaration | "show" "(" [arguments] ")" | "return" [expr]
@@ -110,7 +115,7 @@ arm         = pattern "=>" block [","] ;
 pattern     = "_" | name "." name | ["-"] integer | character | string | "true" | "false" ;
 declaration = ("make" | "const") name [":" type] "=" expr ;
 param       = name [":" type] ;
-type        = element | name | "String" | "Text" | "Array" "<" element ">" ;
+type        = element | name | "String" | "Text" | "Array" "<" element ">" | "Weak" "<" name ">" ;
 element     = numeric | "bool" | "char" ;
 numeric     = "int" | "float" | "byte" | "float32" | "float64"
             | ("int" | "uint") ("8" | "16" | "32" | "64" | "128") ;
@@ -126,7 +131,8 @@ primary     = integer | float | string | character | numeric "(" expr ")" | "tru
             | name ["." name] ["(" [arguments] ")"] | "(" expr ")" ;
 ```
 
-- `public` marks a file-level function or method. The 0.5 prefix return annotation is
+- `public` marks a file-level function, field or method. Class members default to private.
+  `init` is contextual. See [classes](classes.md) for `self`, `weak`, `alive` and `upgrade`. The 0.5 prefix return annotation is
   accepted for compatibility. Numeric type names are single tokens.
 - `character` is one [Unicode scalar](values.md#explicit-types-and-constants) in single quotes.
 - `integer` is one or more decimal digits. `float` is decimal digits,
@@ -137,7 +143,7 @@ primary     = integer | float | string | character | numeric "(" expr ")" | "tru
   line comment. Newlines can occur inside expressions.
 - `return` is legal only inside a function. A bare return ends at `;`
   or the closing brace. A member access needs a named receiver.
-  See [structs, enums and match](records.md) for field and pattern restrictions.
+  See [structs, classes, enums and match](records.md) for field and pattern restrictions.
 - This grammar covers parsing. Scope, types, ownership and the selected
   execution mode impose additional checks.
 
@@ -161,7 +167,7 @@ cannot be treated as a guaranteed number of recursive calls.
 | TVM execution | 100 million fuel units |
 | TVM output | 16 MiB |
 | TVM string concatenation | 64 MiB of cumulative result bytes |
-| TVM collection payloads and struct storage | 64 MiB of cumulative creation, append and copy bytes |
+| TVM collection payloads, struct and object storage | 64 MiB of cumulative creation, append and copy bytes |
 
 Fuel counts work such as dispatching instructions, setting up call slots
 and processing argument lists. It is independent of elapsed time. Buffer
@@ -173,8 +179,8 @@ capacity, descriptors, stacks and other allocations. See
 ## Scope of this version
 
 A program consists of one `.tara` source file. Imports, packages,
-classes, nested structs, enum payloads, general-purpose file I/O, interactive input
-and native executable generation are outside 0.8. The compiler emits
+inheritance, nested structs, enum payloads, general-purpose file I/O, interactive input
+and native executable generation are outside 0.9. The compiler emits
 portable `.tbc` files. For the distribution format, see the
 [TBC 1.0 specification](bytecode.md#wire-format) and
 [TBC extensions](bytecode.md#tbc-11-extension).

@@ -101,8 +101,8 @@ exclusive access to a mutable receiver, even if it only reads a field.
 Use `make` for a receiver. A `const` value permits field reads only.
 The method must leave `self` initialized on every return. `public` marks
 a declaration for future visibility rules. All fields and methods are
-accessible within the current file. Classes and access modifiers such
-as `private` are planned for [0.9](roadmap.md).
+accessible within the current file. Use a [class](classes.md) for shared
+identity and private members.
 
 ## Keep an owned buffer in a struct
 

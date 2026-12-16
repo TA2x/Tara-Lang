@@ -76,7 +76,7 @@ only the standard library. Run these commands in PowerShell or a Linux
 or macOS terminal.
 
 ```sh
-git clone --branch integration/tara-0.8 https://github.com/TA2x/Tara-Lang.git
+git clone --branch integration/tara-0.9 https://github.com/TA2x/Tara-Lang.git
 cd Tara-Lang
 cargo build --locked --release
 cargo run --locked --release -- examples/demo.tara
@@ -148,7 +148,7 @@ programs, it generates and verifies bytecode instructions. The standalone
 `tvm` runner also verifies each bytecode file it loads.
 
 - **Direct execution** with `Tara app.tara` uses the interpreter for scalar
-  programs. Files with collection operations, structs, enums or `match` run on TVM.
+  programs. Files with collection operations, structs, classes, enums or `match` run on TVM.
 - **In-memory compilation** with `Tara run app.tara` runs the program on
   TVM without writing a bytecode file.
 - **Portable builds** with `Tara build app.tara` produce a `.tbc` file.
@@ -175,7 +175,12 @@ After installing the extension, use **Tara: Select Compiler** to choose the
 [examples/comprehensive.tara](examples/comprehensive.tara) and use the
 editor’s Run or Build button to try the complete score report.
 
-## Explore Tara 0.8
+## Explore Tara 0.9
+
+Use a [class](docs/classes.md) when several parts of a program need to
+work with the same object. Run [classes.tara](examples/classes.tara) to
+see two names share one player's health. The [scoreboard](examples/weak.tara)
+uses a weak reference so a player can leave without staying in memory.
 
 [Run the player example](examples/player.tara) to see a `Player` struct,
 a `damage` method and an exhaustive `match` over a status enum. Copying a
@@ -186,20 +191,21 @@ Choose the width of a whole array with `make pixels: Array<uint8> = array(0, 255
 A million such values use one million bytes of element data. A borrowed slice
 shares those bytes and a clone copies just its selected range. Try
 [packed.tara](examples/packed.tara) or see the [roadmap](docs/roadmap.md)
-for upcoming work on classes and functional programming.
+for upcoming work on inheritance and functional programming.
 
 | Topic | Where to start |
 | --- | --- |
 | Numbers, booleans, strings, and type inference | [Values and expressions](docs/values.md) |
 | Conditions, loops, and block scope | [Control flow](docs/control-flow.md) |
 | Typed functions, recursion, and generic functions | [Functions and types](docs/functions.md) · [Example](examples/functions.tara) |
+| Classes, constructors, private fields and weak references | [Shared objects](docs/classes.md) |
 | Structs, methods, enums and pattern matching | [Model a player](docs/records.md) |
 | Typed arrays, UTF-8 text, moves, and borrowing | [Collections and ownership](docs/collections.md) · [Example](examples/collections.tara) |
 | A complete program with a step-by-step explanation | [Build a score report](docs/README.md#build-a-score-report) |
 | Keywords, grammar, built-ins, and operation costs | [Language reference](docs/reference.md) |
 | Bytecode layout, verification, and execution limits | [TVM bytecode reference](docs/bytecode.md) |
 
-Tara 0.8 runs single-file programs. Borrowed views stay within the function that creates them. Captures and
+Tara 0.9 runs single-file programs. Borrowed views stay within the function that creates them. Captures and
 higher-order functions currently require the interpreter. See
 [which programs compile to TVM](docs/tools.md#which-programs-can-i-compile)
 and the [current language limits](docs/reference.md#scope-of-this-version).

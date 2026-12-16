@@ -1,13 +1,13 @@
 # Tara for Visual Studio Code
 
-Write and run [Tara 0.5](https://github.com/TA2x/Tara-Lang) programs in
+Write and run [Tara 0.6](https://github.com/TA2x/Tara-Lang) programs in
 VS Code desktop 1.90 or newer. The extension provides syntax highlighting,
 snippets, completion, hover help and formatting. Connect the Tara compiler
 for live error messages, ownership checks, execution and bytecode builds.
 
 ## Install
 
-1. Get `tara-language-0.1.2.vsix` from a successful
+1. Get `tara-language-0.2.0.vsix` from a successful
    [Tara for VS Code build](https://github.com/TA2x/Tara-Lang/actions/workflows/vscode.yml).
    Download the `tara-language-vsix` artifact and extract the ZIP. You can
    also [build the extension locally](#build-and-test).
@@ -31,22 +31,22 @@ highlighting, turn off **Tara: Syntax Colors** in Settings or set
 
 | Code | Color |
 | --- | --- |
-| `make`, `func`, `return`, `if` | Purple |
+| `make`, `const`, `public`, `func`, `return`, `if` | Purple |
 | Variables and parameters | Blue |
-| Types such as `int` | Teal |
+| Types such as `int32`, `float32` and `Text` | Teal |
 | Functions you define and call | Gold |
 | Built-ins such as `show` and `len` | Orange |
-| Strings | Green |
+| Strings and characters | Green |
 | Numbers, booleans and `nil` | Pink |
 | Comments | Gray |
 
 ### Connect the compiler
 
-If Tara 0.5 is on the editor's `PATH`, you're ready. Otherwise, install
+If Tara 0.6 is on the editor's `PATH`, you're ready. Otherwise, install
 [Rust](https://rustup.rs/) and run these commands from a terminal.
 
 ```sh
-git clone https://github.com/TA2x/Tara-Lang.git
+git clone --branch integration/tara-0.6 https://github.com/TA2x/Tara-Lang.git
 cd Tara-Lang
 cargo build --locked --release --bin Tara
 ```
@@ -83,12 +83,25 @@ Tara reports `E4102` in the Problems panel because assigning `scores` to
   and built-ins. Suggestions follow declarations before the cursor in the
   current document. They don't infer types or search other files.
 - Hover over `clone` or `view_mut` for a signature and description.
-- Choose a snippet such as `func`, `generic`, `ifelse`, `forarray` or `slice`
+- Choose a snippet such as `func`, `public`, `typed`, `const`, `generic`, `ifelse`, `forarray` or `slice`
   from the suggestions. Press **Tab** to move between fields.
 - Use **Format Document** to normalize spaces and indentation. The formatter
   respects the editor's tab settings and leaves multiline string contents intact.
 - Use **Toggle Line Comment** to add or remove `#`. File icons depend on
   the active icon theme.
+
+The `public` snippet inserts a free function with a trailing return type.
+For example, this program works with both **Run** and **Build**.
+
+```tara
+public func display(value: int32): void {
+    show(value)
+}
+
+make health: int32 = 100
+health -= 25
+display(health)
+```
 
 ## Commands
 

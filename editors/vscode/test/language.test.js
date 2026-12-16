@@ -42,6 +42,18 @@ test('TextMate recognizes Tara types, functions, comments, and multiline strings
   for (const name of ['when', 'otherwise', 'during']) {
     assert.equal(lex(name)[0][1], 'variable.other.readwrite.tara');
   }
+  const typed = Object.fromEntries(lex('public func damage(amount: int32): void { health -= 1 }'));
+  assert.equal(typed.public, 'storage.type.tara');
+  assert.equal(typed.damage, 'entity.name.function.tara');
+  assert.equal(typed.amount, 'variable.parameter.tara');
+  assert.equal(typed['-='], 'keyword.operator.tara');
+  for (const type of require('../src/editing').types) {
+    assert.equal(lex(type)[0][1], 'support.type.primitive.tara', type);
+  }
+  const literal = Object.fromEntries(lex("const mark: char = '#' # note"));
+  assert.equal(literal.mark, 'variable.other.definition.tara');
+  assert.equal(literal['#'], 'string.quoted.single.tara');
+  assert.equal(literal['# note'], 'comment.line.number-sign.tara');
   registry.dispose();
 });
 

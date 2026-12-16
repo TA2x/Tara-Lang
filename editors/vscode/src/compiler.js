@@ -65,7 +65,7 @@ function parseError(stderr, source, file) {
   return { message, ...position(lines, 1, 1) };
 }
 
-// Tara 0.5 checks files. Give each revision a private snapshot so unsaved
+// Tara checks files. Give each revision a private snapshot so unsaved
 // text never replaces a source file, even when cancellation races a check.
 async function check(compiler, source, signal) {
   signal.throwIfAborted();

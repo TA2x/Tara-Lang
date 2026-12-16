@@ -57,3 +57,14 @@ test('folds, scrolling and edits keep multiline state without recoloring hidden 
   states.length = 1;
   assert.deepEqual(render(range(2, 8), range(10, 11)), [['# comment', 'Comments']]);
 });
+
+test('public signatures, numeric widths and single-quoted characters get semantic colors', () => {
+  assert.deepEqual(colors("public func damage(amount: int32): void { health -= amount }"), [
+    ['public', 'Keywords'], ['func', 'Keywords'], ['damage', 'Functions'], ['amount', 'Names'],
+    ['int32', 'Types'], ['void', 'Types'], ['health', 'Names'], ['-=', 'Operators'], ['amount', 'Names'],
+  ]);
+  assert.deepEqual(colors("const mark: char = '#' # note"), [
+    ['const', 'Keywords'], ['mark', 'Names'], ['char', 'Types'], ['=', 'Operators'],
+    ["'#'", 'Strings'], ['# note', 'Comments'],
+  ]);
+});

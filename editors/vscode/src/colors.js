@@ -4,7 +4,7 @@ const { builtins, keywords, scan, types } = require('./editing');
 
 const words = new Set(keywords);
 
-function role(word, previous, line, end) {
+function role(word, previous, beforePrevious, line, end) {
   if (word === '#') return 'Comments';
   if (word === '"') return 'Strings';
   if (types.has(word)) return 'Types';
@@ -13,24 +13,25 @@ function role(word, previous, line, end) {
   if (/^[=!<>+*/%-]/.test(word)) return 'Operators';
   // Leave punctuation and bracket-pair colors to the current theme.
   if (!/^[a-zA-Z_]/.test(word)) return;
-  if (previous === 'func' || types.has(previous)) return 'Functions';
+  if (previous === 'func' || (beforePrevious === 'func' && types.has(previous))) return 'Functions';
   if (word === 'show') return 'Built-ins';
-  if (previous !== 'make' && /^\s*\(/.test(line.slice(end))) {
+  if (previous !== 'make' && previous !== 'const' && /^\s*\(/.test(line.slice(end))) {
     return Object.hasOwn(builtins, word) ? 'Built-ins' : 'Functions';
   }
   return 'Names';
 }
 
 function colorLine(line, inString, emit) {
-  let previous;
+  let previous, beforePrevious;
   return scan(line, inString, (word, start, end) => {
-    const name = role(word, previous, line, end);
+    const name = role(word, previous, beforePrevious, line, end);
+    beforePrevious = previous;
     previous = word;
     if (!name) return;
     if (name === 'Strings') {
       const base = start;
       for (const match of line.slice(start, end).matchAll(/\\./g)) {
-        if (!/^\\[nrt"\\]$/.test(match[0])) continue;
+        if (!/^\\[nrt"'\\]$/.test(match[0])) continue;
         const offset = base + match.index;
         if (start < offset) emit(name, start, offset);
         emit('Escapes', offset, offset + 2);

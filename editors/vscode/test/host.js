@@ -50,7 +50,11 @@ async function run() {
   await replace('show("🎉", missing)');
   await waitFor(() => diagnostics().some(d => d.code === 'E2001'), 'unicode check');
   assert.equal(diagnostics()[0].range.start.character, 11);
-  await replace('show(42)\n');
+  await replace('make health: uint8 = 300');
+  await waitFor(() => diagnostics().some(d => d.code === 'E4006'), 'checked width');
+  const typed = 'public func showHealth(value: int32): void { show(value) }\n' +
+    'make health: int32 = 100\nhealth -= 25\nshowHealth(health)\n';
+  await replace(typed);
   await commands.executeCommand('tara.check');
   assert.deepEqual(diagnostics(), []);
   console.log('Tara language, completions, hover, formatting, and diagnostics passed');
@@ -69,7 +73,7 @@ async function run() {
   } finally {
     listener.dispose();
   }
-  assert.equal(await fs.readFile(file, 'utf8'), 'show(42)\n');
+  assert.equal(await fs.readFile(file, 'utf8'), typed);
   assert.equal((await fs.readFile(output)).subarray(0, 4).toString(), 'TBC\0');
 }
 

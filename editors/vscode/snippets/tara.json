@@ -3,13 +3,25 @@
     "prefix": "make",
     "body": "make ${1:name} = ${2:0}$0"
   },
+  "Declare a typed variable": {
+    "prefix": "typed",
+    "body": "make ${1:health}: ${2:int32} = ${3:100}$0"
+  },
+  "Declare a constant": {
+    "prefix": "const",
+    "body": "const ${1:maximum}: ${2:int32} = ${3:100}$0"
+  },
   "Print a line": {
     "prefix": "show",
     "body": "show(${1:\"Hello, World!\"})$0"
   },
   "Typed function": {
     "prefix": "func",
-    "body": ["func ${1:int} ${2:square}(${3:n}: ${4:int}) {", "\treturn ${5:$3 * $3}", "}$0"]
+    "body": ["func ${1:square}(${2:n}: ${3:int32}): ${4:int32} {", "\treturn ${5:$2 * $2}", "}$0"]
+  },
+  "Public function": {
+    "prefix": "public",
+    "body": ["public func ${1:display}(${2:value}: ${3:int32}): ${4:void} {", "\t${5:show($2)}", "}$0"]
   },
   "Generic function": {
     "prefix": "generic",

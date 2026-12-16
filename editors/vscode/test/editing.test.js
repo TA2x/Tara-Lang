@@ -27,3 +27,17 @@ test('formatting preserves comments, newlines and strings and is idempotent', ()
   assert.equal(format(multiline,'  '), multiline);
   assert.equal(format('make a=-1- -2\nfor(;;){}','  '), 'make a = -1 - -2\nfor (;;) {}');
 });
+
+test('typed signatures, constants and compound assignments survive formatting', () => {
+  const prefix = "const max:int32=100\nmake health=max\npublic func damage(amount:int32):void{\n";
+  assert.deepEqual([...contextAt(prefix)], [
+    ['max', 'Constant'], ['health', 'Variable'], ['damage', 'Function'], ['amount', 'Variable'],
+  ]);
+  const body = "health-=amount\nhealth+=-1\nshow('#','\\'', '🦀')\n}";
+  const expected = "const max: int32 = 100\nmake health = max\npublic func damage(amount: int32): void {\n" +
+    "  health -= amount\n  health += -1\n  show('#', '\\'', '🦀')\n}";
+  assert.equal(format(prefix + body, '  '), expected);
+  assert.equal(format(expected, '  '), expected);
+  assert.equal(contextAt("show('"), undefined);
+  assert.ok(contextAt("show('a\nmake x=1").has('x'));
+});

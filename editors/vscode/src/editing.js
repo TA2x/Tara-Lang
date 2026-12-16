@@ -15,10 +15,10 @@ const builtins = {
   set: ['set(array, index: int, value: int) → nil', 'Replace one element in an array or mutable slice.'],
   push: ['push(owner, value) → nil', 'Append an integer to an array or an immutable string to owned text.'],
 };
-const keywords = 'make func if else for while return and or true false nil int float bool String void'.split(' ');
-const types = new Set(['int', 'float', 'bool', 'String', 'void']);
+const types = new Set('int int8 int16 int32 int64 int128 uint8 uint16 uint32 uint64 uint128 byte float float32 float64 bool char String Text void'.split(' '));
+const keywords = [...'make const public func if else for while return and or true false nil'.split(' '), ...types];
 const identifier = /^[A-Za-z_][A-Za-z_0-9]*$/;
-const token = /[a-zA-Z_][a-zA-Z_0-9]*|\d+(?:\.\d+)?|&&|\|\||[=!<>]=?|\S/y;
+const token = /[a-zA-Z_][a-zA-Z_0-9]*|\d+(?:\.\d+)?|&&|\|\||[-+*/%]=|[=!<>]=?|\S/y;
 
 function scan(line, inString, visit) {
   const tokens = [];
@@ -35,6 +35,18 @@ function scan(line, inString, visit) {
       }
       visit?.('"', start, i);
       tokens.push(line[start] === '"' ? line.slice(start, i) : '"');
+    } else if (line[i] === "'") {
+      // A character literal cannot continue on the next line.
+      i++;
+      let closed = false;
+      while (i < line.length) {
+        const c = line[i++];
+        if (c === '\\' && i < line.length) i++;
+        if (c === "'") { closed = true; break; }
+      }
+      visit?.('"', start, i);
+      tokens.push(line.slice(start, i));
+      if (!closed) return { tokens, inString, inChar: true, comment: '' };
     } else if (line[i] === '#') {
       visit?.('#', start, line.length);
       return { tokens, inString, comment: line.slice(i) };
@@ -55,13 +67,14 @@ function scan(line, inString, visit) {
 function contextAt(prefix) {
   const scopes = [new Map()];
   let inString = false;
+  let inChar;
   let comment = '';
   let last;
   let header;
   let depth = 0;
   for (const line of prefix.split(/\r?\n/)) {
     const result = scan(line, inString);
-    ({ inString, comment } = result);
+    ({ inString, inChar, comment } = result);
     for (const t of result.tokens) {
       const scope = scopes.at(-1);
       if (t === 'func' || t === 'for') {
@@ -77,8 +90,8 @@ function contextAt(prefix) {
       } else if (t === ')') {
         depth = Math.max(0, depth - 1);
       } else if (identifier.test(t) && !types.has(t)) {
-        if (last === 'make') {
-          (header?.names ?? scope).set(t, 'Variable');
+        if (last === 'make' || last === 'const') {
+          (header?.names ?? scope).set(t, last === 'const' ? 'Constant' : 'Variable');
         } else if (header?.kind === 'func') {
           if (depth === header.depth && (last === 'func' || types.has(last))) {
             scope.set(t, 'Function');
@@ -90,14 +103,14 @@ function contextAt(prefix) {
       last = t;
     }
   }
-  if (comment || inString) return undefined;
+  if (comment || inString || inChar) return undefined;
   const names = new Map();
   for (const scope of scopes) for (const [name, kind] of scope) names.set(name, kind);
   if (header) for (const entry of header.names) names.set(...entry);
   return names;
 }
 
-const binary = /^(?:[=!<>]=|[=<>+*/%]|&&|\|\|)$/;
+const binary = /^(?:[-+*/%=!<>]=|[=<>+*/%]|&&|\|\|)$/;
 function spaced(tokens) {
   let result = '';
   let previous;

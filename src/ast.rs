@@ -303,6 +303,7 @@ pub struct Method {
 #[derive(Debug, Clone, PartialEq)]
 pub struct RecordDef {
     pub abstract_type: bool,
+    pub is_trait: bool,
     pub name: Rc<str>,
     pub fields: Vec<(Rc<str>, TypeAnnotation)>,
     pub unique: bool,
@@ -315,7 +316,18 @@ pub struct RecordDef {
 }
 
 impl RecordDef {
-    pub fn method<'a>(defs: &'a [Self], mut id: u16, name: &str) -> Option<&'a Method> {
+    pub fn method<'a>(defs: &'a [Self], id: u16, name: &str) -> Option<&'a Method> {
+        Self::class_method(defs, id, name).or_else(|| {
+            defs[id as usize]
+                .supers
+                .iter()
+                .map(|&i| &defs[i as usize])
+                .filter(|def| def.is_trait)
+                .filter_map(|def| def.methods.get(name))
+                .min_by_key(|method| method.required)
+        })
+    }
+    pub fn class_method<'a>(defs: &'a [Self], mut id: u16, name: &str) -> Option<&'a Method> {
         loop {
             let def = &defs[id as usize];
             if let Some(method) = def.methods.get(name) {

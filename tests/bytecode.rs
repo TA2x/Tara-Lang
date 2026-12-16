@@ -1350,3 +1350,61 @@ fn invalid_overrides_are_rejected_before_execution() {
         failure(&Case::new(source).invoke(TARA,&["check","input.tara"]),err);
     }
 }
+
+#[test]
+fn traits_combine_defaults_and_dynamic_arguments_with_single_inheritance() {
+    let case = Case::new(
+        "
+        trait Measure {func get():int func doubled():int{return self.get()*2}}
+        trait Reset {func reset():void}
+        class A:Measure,Reset {
+            private n:int
+            init(n:int){self.n=n}
+            public func get():int{return n}
+            public func reset():void {n=0}
+        }
+        class B:A{}
+        class C:Measure {
+            public func get():int{return 8}
+            public func doubled():int{return 21}
+        }
+        func clear(r:Reset){r.reset()}
+        func observe(m:Measure):Weak<Measure>{return weak(m)}
+        make b=B(4)
+        make m:Measure=b
+        make w=observe(m)
+        show(m.doubled(),b==m)
+        clear(b)
+        m=C()
+        make back=upgrade(w)
+        show(m.doubled(),back.get(),back==b)
+    ",
+    );
+    let out = case.compare();
+    success(&out);
+    assert_eq!(out.stdout, b"8true\n210true\n");
+}
+
+#[test]
+fn traits_reject_missing_or_ambiguous_implementations() {
+    for (src, msg) in [
+        ("trait A{func f():int} class B:A{}", "E4402"),
+        (
+            "trait A{func f():int} class B:A{func f():int{return 1}}",
+            "E4403",
+        ),
+        (
+            "trait A{func f():int} class B:A{public func f():bool{return false}}",
+            "E4403",
+        ),
+        (
+            "trait A{func f():int{return 1}} trait B{func f():int{return 2}} class C:A,B{}",
+            "E4403",
+        ),
+        ("trait A{} make a=A()", "E4402"),
+        ("class A{} class B{} class C:A,B{}", "one base"),
+        ("trait A{} class B:A,A{}", "duplicate"),
+    ] {
+        failure(&Case::new(src).invoke(TARA, &["check", "input.tara"]), msg);
+    }
+}

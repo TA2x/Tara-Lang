@@ -39,7 +39,7 @@ impl<'src> Parser<'src> {
             }
             if matches!(
                 self.peek_kind(),
-                TokenKind::Struct | TokenKind::Class | TokenKind::Abstract
+                TokenKind::Struct | TokenKind::Class | TokenKind::Abstract | TokenKind::Trait
             ) {
                 self.parse_record(&mut program.stmts)?;
                 continue;
@@ -108,7 +108,9 @@ impl<'src> Parser<'src> {
                 return Err(self.error("expected class after abstract"));
             }
         }
-        let class = self.check(&TokenKind::Class);
+        let is_trait = self.check(&TokenKind::Trait);
+        let abstract_type = abstract_type || is_trait;
+        let class = is_trait || self.check(&TokenKind::Class);
         let mut private = std::collections::HashSet::new();
         self.advance();
         let name = self.expect_ident()?;
@@ -119,37 +121,55 @@ impl<'src> Parser<'src> {
         {
             return Err(self.error(format!("duplicate, reserved or excess struct '{name}'")));
         }
-        let base = if class && self.check(&TokenKind::Colon) {
-            self.advance();
-            let parent = self.expect_ident()?;
-            let id = self
-                .record(&parent)
-                .filter(|&i| self.records[i as usize].class)
-                .ok_or_else(|| {
-                    self.error(format!(
-                        "expected a previously declared base class, got '{parent}'"
-                    ))
-                })?;
-            Some(id)
-        } else {
-            None
-        };
+        let mut base = None;
         let mut supers = Vec::new();
+        if class && !is_trait && self.check(&TokenKind::Colon) {
+            self.advance();
+            loop {
+                let parent = self.expect_ident()?;
+                let id = self
+                    .record(&parent)
+                    .filter(|&i| self.records[i as usize].class)
+                    .ok_or_else(|| {
+                        self.error(format!(
+                            "expected a previously declared class or trait, got '{parent}'"
+                        ))
+                    })?;
+                let def = &self.records[id as usize];
+                if !def.is_trait {
+                    if !supers.is_empty() {
+                        return Err(self.error("list one base class before any traits"));
+                    }
+                    base = Some(id);
+                    supers.extend_from_slice(&def.supers);
+                }
+                if supers.contains(&id) {
+                    return Err(self.error("duplicate or already inherited trait"));
+                }
+                supers.push(id);
+                if supers.len() > 32 {
+                    return Err(self.error("supertype limit exceeded"));
+                }
+                if !self.check(&TokenKind::Comma) {
+                    break;
+                }
+                self.advance();
+            }
+            supers.sort_unstable();
+        }
         let mut fields = vec![];
         let mut unique = false;
         if let Some(id) = base {
             let parent = &self.records[id as usize];
-            if parent.supers.len() >= 32 {
-                return Err(self.error("inheritance depth limit exceeded"));
-            }
-            supers.extend_from_slice(&parent.supers);
-            supers.push(id);
             fields.clone_from(&parent.fields);
             unique = parent.unique;
         }
         self.expect(TokenKind::LeftBrace)?;
         let mut visibility = None;
         loop {
+            if is_trait {
+                break;
+            }
             if class && matches!(self.peek_kind(), TokenKind::Public | TokenKind::Private) {
                 visibility = Some(self.check(&TokenKind::Public));
                 self.advance();
@@ -210,14 +230,15 @@ impl<'src> Parser<'src> {
             unique,
             class,
             abstract_type,
+            is_trait,
             base,
             supers,
             methods: Default::default(),
-            constructor: class.then_some(declarations.len()),
+            constructor: (class && !is_trait).then_some(declarations.len()),
             private,
         });
         let annotation = self.records[id as usize].annotation(id);
-        if class {
+        if class && !is_trait {
             let explicit = matches!(self.peek_kind(),TokenKind::Identifier(n) if &**n=="init");
             if explicit && visibility == Some(false) {
                 return Err(self.error("init must be accessible"));
@@ -244,12 +265,13 @@ impl<'src> Parser<'src> {
             } else {
                 None
             };
-            let required = class && self.check(&TokenKind::Abstract);
+            let mut required = class && self.check(&TokenKind::Abstract);
             let overrides = class && self.check(&TokenKind::Override);
             let dynamic = required || overrides || (class && self.check(&TokenKind::Virtual));
             if dynamic {
                 self.advance();
             }
+            let dynamic = dynamic || is_trait;
             let public = access.unwrap_or(dynamic);
             if dynamic && !public || required && !abstract_type {
                 return Err(Diagnostic::new(
@@ -258,19 +280,29 @@ impl<'src> Parser<'src> {
                     "virtual members are public and abstract methods require an abstract class",
                 ));
             }
-            let mut method = if required {
+            let mut method = if required || is_trait {
                 self.expect(TokenKind::Func)?;
                 let name = self.expect_ident()?;
                 let (params, return_type) = self.signature(None)?;
-                if self.check(&TokenKind::Semicolon) {
-                    self.advance();
-                }
+                let body = if is_trait && !required && self.check(&TokenKind::LeftBrace) {
+                    let outer = self.in_function;
+                    self.in_function = true;
+                    let body = self.parse_block()?;
+                    self.in_function = outer;
+                    body
+                } else {
+                    required = true;
+                    if self.check(&TokenKind::Semicolon) {
+                        self.advance();
+                    }
+                    vec![]
+                };
                 StmtKind::FuncDef {
                     public,
                     name,
                     params,
                     return_type,
-                    body: vec![],
+                    body,
                 }
             } else {
                 self.parse_func_def(public)?
@@ -310,7 +342,7 @@ impl<'src> Parser<'src> {
                 ));
             }
             if let Some(parent) =
-                base.and_then(|b| RecordDef::method(&self.records, b, method_name))
+                base.and_then(|b| RecordDef::class_method(&self.records, b, method_name))
             {
                 if !parent.dynamic || !overrides {
                     return Err(Diagnostic::new(
@@ -363,22 +395,57 @@ impl<'src> Parser<'src> {
             );
             declarations.push(Stmt::new(span, method));
         }
-        if !abstract_type {
-            for &ancestor in &self.records[id as usize].supers {
-                for (method, spec) in &self.records[ancestor as usize].methods {
-                    if spec.required
-                        && RecordDef::method(&self.records, id, method).is_none_or(|m| m.required)
+        self.check_contracts(id)?;
+        self.advance();
+        Ok(())
+    }
+
+    fn check_contracts(&self, id: u16) -> Result<(), Diagnostic> {
+        let def = &self.records[id as usize];
+        let mut defaults = std::collections::HashSet::new();
+        for &ancestor in &def.supers {
+            let parent = &self.records[ancestor as usize];
+            for (name, spec) in &parent.methods {
+                if !spec.required && !parent.is_trait {
+                    continue;
+                }
+                let implementation = RecordDef::method(&self.records, id, name);
+                if !def.abstract_type && implementation.is_none_or(|m| m.required) {
+                    return Err(Diagnostic::new(
+                        "E4402",
+                        self.current.span,
+                        format!("'{}' must implement '{name}'", def.name),
+                    ));
+                }
+                if parent.is_trait {
+                    let compatible = implementation.is_some_and(|m| {
+                        m.public && m.params == spec.params && m.result == spec.result
+                    });
+                    if !compatible || def.fields.iter().any(|(n, _)| n == name) {
+                        return Err(Diagnostic::new(
+                            "E4403",
+                            self.current.span,
+                            format!(
+                                "'{name}' must match the public signature in '{}'",
+                                parent.name
+                            ),
+                        ));
+                    }
+                    if !spec.required
+                        && !defaults.insert(name)
+                        && RecordDef::class_method(&self.records, id, name).is_none()
                     {
                         return Err(Diagnostic::new(
-                            "E4402",
+                            "E4403",
                             self.current.span,
-                            format!("'{name}' must implement '{method}'"),
+                            format!(
+                                "conflicting trait defaults for '{name}'. Define a public method"
+                            ),
                         ));
                     }
                 }
             }
         }
-        self.advance();
         Ok(())
     }
 

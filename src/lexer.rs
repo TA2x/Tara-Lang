@@ -217,6 +217,7 @@ impl<'src> Lexer<'src> {
             "abstract" => TokenKind::Abstract,
             "virtual" => TokenKind::Virtual,
             "override" => TokenKind::Override,
+            "trait" => TokenKind::Trait,
             "class" => TokenKind::Class,
             "private" => TokenKind::Private,
             "public" => TokenKind::Public,

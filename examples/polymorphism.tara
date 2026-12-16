@@ -1,0 +1,48 @@
+trait Named {
+    func name(): String
+    func greet(): void { show("Hello, ", self.name()) }
+}
+
+trait Scored {
+    func score(): int32
+}
+
+abstract class Player {
+    private points: int32
+
+    init(points: int32) { self.points = points }
+
+    public func score(): int32 { return points }
+    abstract func name(): String
+    virtual func bonus(): int32 { return 0 }
+}
+
+class Scout: Player, Named, Scored {
+    override func name(): String { return "Scout" }
+}
+
+class Captain: Player, Named, Scored {
+    private rank: int32
+
+    init(points: int32, rank: int32) {
+        super(points)
+        self.rank = rank
+    }
+
+    override func name(): String { return "Captain" }
+    override func bonus(): int32 { return rank * 5 }
+}
+
+func report(p: Player) {
+    show(p.name(), " earned ", p.score() + p.bonus())
+}
+
+func welcome(p: Named) { p.greet() }
+func baseScore(p: Scored) { show("Base score ", p.score()) }
+
+make scout = Scout(40)
+make captain = Captain(40, 2)
+welcome(captain)
+baseScore(captain)
+report(scout)
+report(captain)

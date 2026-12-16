@@ -444,13 +444,19 @@ impl<'a> Checked<'a> {
             require(expected, actual, span, context)
         }
     }
-    fn method(&self, mut id: u16, name: &str) -> Option<usize> {
-        loop {
-            if let Some(&def) = self.methods.get(&(id, name)) {
+    fn method(&self, id: u16, name: &str) -> Option<usize> {
+        let mut current = Some(id);
+        while let Some(i) = current {
+            if let Some(&def) = self.methods.get(&(i, name)) {
                 return Some(def);
             }
-            id = self.records[id as usize].base?;
+            current = self.records[i as usize].base;
         }
+        self.records[id as usize]
+            .supers
+            .iter()
+            .filter(|&&i| self.records[i as usize].is_trait)
+            .find_map(|&i| self.methods.get(&(i, name)).copied())
     }
 
     fn visibility(

@@ -29,6 +29,10 @@ function activate(context) {
           array.detail = 'Packed array of a numeric type, bool or char';
           array.insertText = new vscode.SnippetString('Array<${1:uint8}>$0');
           items.push(array);
+          const weak = new vscode.CompletionItem('Weak', kinds.Class);
+          weak.detail = 'Non-owning reference to a class instance';
+          weak.insertText = new vscode.SnippetString('Weak<${1:Player}>$0');
+          items.push(weak);
         }
         for (const word of keywords) {
           if (names.has(word)) continue;

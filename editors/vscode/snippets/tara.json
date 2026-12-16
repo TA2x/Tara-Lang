@@ -1,4 +1,20 @@
 {
+  "Define a class with a constructor": {
+    "prefix": "class",
+    "body": [
+      "class ${1:Player} {",
+      "\tprivate ${2:health}: ${3:int32}",
+      "",
+      "\tinit($2: $3) {",
+      "\t\tself.$2 = $2",
+      "\t}",
+      "",
+      "\tpublic func ${4:remaining}(): $3 {",
+      "\t\treturn $2",
+      "\t}",
+      "}$0"
+    ]
+  },
   "Define a value struct": {
     "prefix": "struct",
     "body": ["struct ${1:Player} {", "\t${2:health}: ${3:int32}", "", "\tpublic func ${4:damage}(amount: $3): void {", "\t\t$2 -= amount", "\t}", "}$0"]

@@ -36,7 +36,7 @@
       ]
     },
     {
-      "match": "\\b(struct|enum)\\s+([A-Za-z_][A-Za-z_0-9]*)\\b",
+      "match": "\\b(class|struct|enum)\\s+([A-Za-z_][A-Za-z_0-9]*)\\b",
       "captures": {
         "1": { "name": "storage.type.tara" },
         "2": { "name": "entity.name.type.tara" }
@@ -51,21 +51,21 @@
       }
     },
     { "include": "#type" },
-    { "name": "storage.type.tara", "match": "\\b(?:make|const|public|func|struct|enum)\\b" },
+    { "name": "storage.type.tara", "match": "\\b(?:make|const|public|private|init|func|class|struct|enum)\\b" },
     { "name": "keyword.control.tara", "match": "\\b(?:if|else|for|while|match|return)\\b" },
     { "name": "constant.language.tara", "match": "\\b(?:true|false|nil)\\b" },
     { "name": "constant.numeric.tara", "match": "\\b[0-9]+(?:\\.[0-9]+)?\\b" },
     { "name": "keyword.operator.logical.tara", "match": "\\b(?:and|or)\\b|&&|\\|\\||!(?!=)" },
     { "name": "keyword.operator.tara", "match": "=>|[=!<>]=?|[-+*/%]=?" },
     { "name": "entity.name.function.call.tara", "match": "(?<=\\.)[A-Za-z_][A-Za-z_0-9]*(?=\\s*\\()" },
-    { "name": "support.function.builtin.tara", "match": "\\b(?:show|array|text|move|clone|view_mut|view|len|get|set|push)\\b(?=\\s*\\()" },
+    { "name": "support.function.builtin.tara", "match": "\\b(?:show|weak|alive|upgrade|array|text|move|clone|view_mut|view|len|get|set|push)\\b(?=\\s*\\()" },
     { "name": "entity.name.function.call.tara", "match": "\\b[A-Za-z_][A-Za-z_0-9]*(?=\\s*\\()" },
     { "name": "variable.other.readwrite.tara", "match": "\\b[A-Za-z_][A-Za-z_0-9]*\\b" },
     { "include": "#separator" }
   ],
   "repository": {
     "comment": { "name": "comment.line.number-sign.tara", "match": "#.*$" },
-    "type": { "name": "support.type.primitive.tara", "match": "\\b(?:Array(?=\\s*<)|int|u?int(?:8|16|32|64|128)|byte|float(?:32|64)?|bool|char|String|Text|void)\\b" },
+    "type": { "name": "support.type.primitive.tara", "match": "\\b(?:(?:Weak|Array)(?=\\s*<)|int|u?int(?:8|16|32|64|128)|byte|float(?:32|64)?|bool|char|String|Text|void)\\b" },
     "separator": { "name": "punctuation.separator.tara", "match": "[,;:]" }
   }
 }

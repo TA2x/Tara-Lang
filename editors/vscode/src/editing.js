@@ -3,6 +3,9 @@
 // Keep offsets in JavaScript's UTF-16 units, like VS Code. Incomplete input
 // is normal while editing. The compiler remains responsible for validation.
 const builtins = {
+  weak: ['weak(object) → Weak<T>', 'Observe an object without extending its lifetime.'],
+  alive: ['alive(reference) → bool', 'Check whether the target of a weak reference still exists.'],
+  upgrade: ['upgrade(reference) → T', 'Get a strong reference. Check alive first to avoid an expired reference error.'],
   show: ['show(values...)', 'Print values side by side and finish the line.'],
   array: ['array(values...) → Array<T>', 'Use an annotation such as Array<uint8> or infer the element type from the first value. Empty arrays default to Array<int64>.'],
   text: ['text(value: String) → Text', 'Copy an immutable string into growable UTF-8 storage.'],
@@ -16,7 +19,7 @@ const builtins = {
   push: ['push(owner, value) → nil', 'Append a matching element to an array or an immutable string to owned text.'],
 };
 const types = new Set('int int8 int16 int32 int64 int128 uint8 uint16 uint32 uint64 uint128 byte float float32 float64 bool char String Text void'.split(' '));
-const keywords = [...'make const public func struct enum match self if else for while return and or true false nil'.split(' '), ...types];
+const keywords = [...'make const public private func class init struct enum match self if else for while return and or true false nil'.split(' '), ...types];
 const identifier = /^[A-Za-z_][A-Za-z_0-9]*$/;
 const token = /[a-zA-Z_][a-zA-Z_0-9]*|\d+(?:\.\d+)?|&&|\|\||=>|[-+*/%]=|[=!<>]=?|\S/y;
 
@@ -70,6 +73,7 @@ function contextAt(prefix, receiver) {
   const declarations = new Map();
   const bindings = new WeakMap();
   const enums = new Map();
+  const publicMembers = new WeakMap();
   function bind(scope, name, fields) {
     if (!bindings.has(scope)) bindings.set(scope, new Map());
     bindings.get(scope).set(name, fields);
@@ -91,11 +95,12 @@ function contextAt(prefix, receiver) {
     ({ inString, inChar, comment } = result);
     for (const t of result.tokens) {
       const scope = scopes.at(-1);
-      if (t === 'func' || t === 'for') {
-        header = { kind: t, names: new Map(), depth };
+      const visible = publicMembers.get(scope);
+      if (t === 'func' || t === 'for' || (visible && t === 'init' && !header)) {
+        header = { kind: t, names: new Map(), depth, public: last === 'public' };
       } else if (t === '{') {
         const inner = header?.names ?? new Map();
-        if (header?.kind === 'struct') {
+        if (header?.kind === 'struct' || header?.kind === 'class') {
           inner.set('self', 'Variable');
           bind(inner, 'self', inner);
         }
@@ -110,12 +115,14 @@ function contextAt(prefix, receiver) {
         depth = Math.max(0, depth - 1);
       } else if (t === ':' && !header && scopes.length === 2 && scope.has('self')) {
         scope.set(last, 'Field');
+        if (beforeLast === 'public') visible?.add(last);
       } else if (identifier.test(t) && !types.has(t)) {
-        if (last === 'struct' || last === 'enum') {
-          const kind = last === 'struct' ? 'Struct' : 'Enum';
+        if (['class', 'struct', 'enum'].includes(last)) {
+          const kind = { class: 'Class', struct: 'Struct', enum: 'Enum' }[last];
           scope.set(t, kind);
           header = { kind: last, names: new Map(), depth };
           (kind === 'Enum' ? enums : declarations).set(t, header.names);
+          if (kind === 'Class') publicMembers.set(header.names, new Set());
         } else if (scopes.length === 2 && scope === enums.get(receiver)) {
           scope.set(t, 'EnumMember');
         } else if (last === ':' || last === '=') {
@@ -126,8 +133,9 @@ function contextAt(prefix, receiver) {
           }
         } else if (last === 'make' || last === 'const') {
           (header?.names ?? scope).set(t, last === 'const' ? 'Constant' : 'Variable');
-        } else if (header?.kind === 'func') {
+        } else if (header?.kind === 'func' || header?.kind === 'init') {
           if (depth === header.depth && (last === 'func' || types.has(last))) {
+            if (header.public) visible?.add(t);
             scope.set(t, scope.has('self') && scopes.length === 2 ? 'Method' : 'Function');
           } else if (depth === header.depth + 1 && (last === '(' || last === ',')) {
             header.names.set(t, 'Variable');
@@ -141,7 +149,12 @@ function contextAt(prefix, receiver) {
   if (comment || inString || inChar) return undefined;
   if (receiver) {
     if (enums.has(receiver)) return enums.get(receiver);
-    const members = new Map(lookup(receiver));
+    const fields = lookup(receiver);
+    const members = new Map(fields);
+    const visible = publicMembers.get(fields);
+    if (visible && !scopes.includes(fields)) {
+      for (const name of members.keys()) if (!visible.has(name)) members.delete(name);
+    }
     members.delete('self');
     return members;
   }
@@ -160,9 +173,9 @@ function spaced(tokens) {
     let t = tokens[i];
     // Only compact angle brackets in annotations. The scanner reads
     // the final two characters of Array<byte>= as a single operator.
-    if (previous === ':' && t === 'Array' && tokens[i + 1] === '<' &&
-        types.has(tokens[i + 2]) && ['>', '>='].includes(tokens[i + 3])) {
-      t = 'Array<' + tokens[i + 2] + '>';
+    if (previous === ':' && tokens[i + 1] === '<' && ['>', '>='].includes(tokens[i + 3]) &&
+        ((t === 'Array' && types.has(tokens[i + 2])) || (t === 'Weak' && identifier.test(tokens[i + 2])))) {
+      t += '<' + tokens[i + 2] + '>';
       i += 3;
       if (tokens[i] === '>=') t += ' =';
     }

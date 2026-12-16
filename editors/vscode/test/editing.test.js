@@ -69,3 +69,15 @@ test('member and match formatting is idempotent', () => {
   assert.equal(format(source, '  '), expected);
   assert.equal(format(expected, '  '), expected);
 });
+
+test('class completion respects privacy, init parameters and weak types', () => {
+  const start = 'class Meter { private n:int public unit:String init(n:int){';
+  assert.equal(contextAt(start).get('n'), 'Variable');
+  assert.equal(contextAt(start+'self.', 'self').get('n'), 'Field');
+  const body = start + 'self.n=n unit="s"} func tick(){n+=1} public func get(){';
+  assert.equal(contextAt(body+'self.', 'self').get('tick'), 'Method');
+  const code = body + 'return n}} make m=Meter(0) ';
+  assert.equal(contextAt(code).get('Meter'), 'Class');
+  assert.deepEqual([...contextAt(code+'m.', 'm')], [['unit','Field'],['get','Method']]);
+  assert.equal(format('make w:Weak < Meter >=weak(m)', '  '), 'make w: Weak<Meter> = weak(m)');
+});

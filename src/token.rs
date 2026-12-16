@@ -5,7 +5,7 @@ use std::rc::Rc;
 #[derive(Debug, Clone, PartialEq)]
 pub enum TokenKind {
     // Literals
-    Integer(u64),
+    Integer(u128),
     Float(f64),
     Boolean(bool),
     Nil,
@@ -28,6 +28,7 @@ pub enum TokenKind {
     Or,
 
     // Type names used by function declarations
+    Fixed(tara::format::Kind),
     TypeInt,
     TypeFloat,
     TypeBool,
@@ -91,6 +92,7 @@ impl TokenKind {
             TokenKind::Func => "func".into(),
             TokenKind::And => "and".into(),
             TokenKind::Or => "or".into(),
+            TokenKind::Fixed(k) => k.numeric_name().into(),
             TokenKind::TypeInt => "int".into(),
             TokenKind::TypeFloat => "float".into(),
             TokenKind::TypeBool => "bool".into(),

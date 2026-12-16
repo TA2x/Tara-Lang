@@ -100,7 +100,7 @@ fn main() {
         }
     };
 
-    let checked = match types::check(&program) {
+    let mut checked = match types::check(&program) {
         Ok(checked) => checked,
         Err(err) => {
             eprintln!("{}", err.render(path, &source));
@@ -142,9 +142,9 @@ fn main() {
         }
         return;
     }
+    let numbers = std::mem::take(&mut checked.numbers);
     drop(checked);
-
-    if let Err(err) = Interpreter::new().run(&program) {
+    if let Err(err) = Interpreter::new(numbers).run(&program) {
         eprintln!("{}", err.render(path, &source));
         process::exit(1);
     }

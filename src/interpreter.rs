@@ -3,7 +3,9 @@ use crate::ast::{
 };
 use crate::diagnostic::{Diagnostic, Span};
 use crate::resolver::ResolvedProgram;
+use crate::types::NumericPlan;
 use std::{io::Write, rc::Rc};
+use tara::{format::Kind, number::Number};
 
 // A call consumes at least a statement and an expression frame. Leave
 // headroom for the Rust debug build on targets with a 1 MiB main stack.
@@ -12,6 +14,7 @@ const MAX_DEPTH: usize = 128;
 #[derive(Debug, Clone, PartialEq)]
 enum Value<'a> {
     Integer(i64),
+    Fixed(Number),
     Float(f64),
     Str(Rc<str>),
     Bool(bool),
@@ -27,6 +30,8 @@ enum Value<'a> {
 impl Value<'_> {
     fn check_type(&self, annotation: Option<TypeAnnotation>) -> Result<(), String> {
         let expected = match (annotation, self) {
+            (Some(TypeAnnotation::Fixed(k)), Self::Fixed(n)) if k == n.kind() => return Ok(()),
+            (Some(TypeAnnotation::Fixed(k)), _) => k.numeric_name(),
             (None, _)
             | (Some(TypeAnnotation::Int), Self::Integer(_))
             | (Some(TypeAnnotation::Float), Self::Float(_))
@@ -40,6 +45,7 @@ impl Value<'_> {
             (Some(TypeAnnotation::Void), _) => "nil",
         };
         let actual = match self {
+            Self::Fixed(n) => n.kind().numeric_name(),
             Self::Integer(_) => "int",
             Self::Float(_) => "float",
             Self::Bool(_) => "bool",
@@ -54,6 +60,7 @@ impl Value<'_> {
 impl std::fmt::Display for Value<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::Fixed(n) => write!(f, "{n}"),
             Self::Integer(n) => write!(f, "{n}"),
             Self::Float(n) => write!(f, "{n}"),
             Self::Str(s) => f.write_str(s),
@@ -86,6 +93,8 @@ struct Scope<'a> {
 }
 
 pub struct Interpreter<'a> {
+    numbers: NumericPlan,
+    instance: usize,
     scopes: Vec<Scope<'a>>,
     generation: u64,
     depth: usize,
@@ -93,8 +102,10 @@ pub struct Interpreter<'a> {
 }
 
 impl<'a> Interpreter<'a> {
-    pub fn new() -> Self {
+    pub fn new(numbers: NumericPlan) -> Self {
         Self {
+            numbers,
+            instance: 0,
             scopes: vec![Scope::default()],
             generation: 0,
             depth: 0,
@@ -320,7 +331,25 @@ impl<'a> Interpreter<'a> {
     }
 
     fn eval_inner(&mut self, expr: &'a Expr) -> Result<Value<'a>, String> {
+        if let Some(&n) = self.numbers.literals.get(&(self.instance, expr.span.start)) {
+            return Ok(Value::Fixed(n));
+        }
         match &expr.kind {
+            ExprKind::Wide(_) => Err("missing literal width".into()),
+            ExprKind::Cast { target, operand } => {
+                let n = match self.eval(operand)? {
+                    Value::Fixed(n) => n,
+                    Value::Integer(v) => Number::from_int(v),
+                    Value::Float(v) => Number::float(v),
+                    _ => return Err("expected number".into()),
+                }
+                .cast(*target)?;
+                Ok(match target {
+                    Kind::Int => Value::Integer(n.signed() as i64),
+                    Kind::Float => Value::Float(n.real().unwrap()),
+                    _ => Value::Fixed(n),
+                })
+            }
             ExprKind::Integer(n) => Ok(Value::Integer(*n)),
             ExprKind::Float(f) => Ok(Value::Float(*f)),
             ExprKind::StringLit(s) => Ok(Value::Str(Rc::from(s.as_str()))),
@@ -345,6 +374,7 @@ impl<'a> Interpreter<'a> {
             },
             ExprKind::UnaryOp { op, operand } => match op {
                 UnOp::Neg => match self.eval(operand)? {
+                    Value::Fixed(n) => Ok(Value::Fixed(n.negate()?)),
                     Value::Integer(n) => checked(n.checked_neg()),
                     Value::Float(f) => Ok(Value::Float(-f)),
                     val => Err(format!("unary `-` on non-numeric value: {val}")),
@@ -355,11 +385,16 @@ impl<'a> Interpreter<'a> {
             ExprKind::Grouped(inner) => self.eval(inner),
 
             ExprKind::Builtin { .. } => Err("collections require TVM execution".into()),
-            ExprKind::Call { callee, args } => self.call_function(callee, args),
+            ExprKind::Call { callee, args } => self.call_function(callee, args, expr.span),
         }
     }
 
-    fn call_function(&mut self, callee: &Reference, args: &'a [Expr]) -> Result<Value<'a>, String> {
+    fn call_function(
+        &mut self,
+        callee: &Reference,
+        args: &'a [Expr],
+        span: Span,
+    ) -> Result<Value<'a>, String> {
         let func = self.get(callee);
         let callee = &callee.text;
         let Value::Func {
@@ -395,12 +430,21 @@ impl<'a> Interpreter<'a> {
             bindings.push((value, param.annotation));
         }
 
+        let caller = self.instance;
+        if !self.numbers.literals.is_empty() {
+            self.instance = *self
+                .numbers
+                .calls
+                .get(&(caller, span.start))
+                .ok_or("missing function instance")?;
+        }
         let signal = self.scoped(parent, |this| {
             let index = this.current();
             this.scopes[index].bindings = bindings;
             this.exec_statements(body)
-        })?;
-        let result = match signal {
+        });
+        self.instance = caller;
+        let result = match signal? {
             Signal::Return(value) => value,
             Signal::Continue => Value::Nil,
         };
@@ -419,6 +463,20 @@ fn checked<'a>(value: Option<i64>) -> Result<Value<'a>, String> {
 
 fn apply_binop<'a>(left: &Value<'a>, op: &BinOp, right: &Value<'a>) -> Result<Value<'a>, String> {
     match (left, op, right) {
+        (Value::Fixed(x), op, Value::Fixed(y)) => match op {
+            BinOp::Eq | BinOp::NotEq => {
+                let same = if x.kind() == Kind::F32 && y.kind() == Kind::F32 {
+                    x.real() == y.real()
+                } else {
+                    x == y
+                };
+                Ok(Value::Bool(same == (*op == BinOp::Eq)))
+            }
+            BinOp::Lt | BinOp::LtEq | BinOp::Gt | BinOp::GtEq => {
+                Ok(Value::Bool(x.compare(op.fixed_code(), *y)))
+            }
+            _ => Ok(Value::Fixed(x.arithmetic(op.fixed_code(), *y)?)),
+        },
         (Value::Integer(a), BinOp::Add, Value::Integer(b)) => checked(a.checked_add(*b)),
         (Value::Integer(a), BinOp::Sub, Value::Integer(b)) => checked(a.checked_sub(*b)),
         (Value::Integer(a), BinOp::Mul, Value::Integer(b)) => checked(a.checked_mul(*b)),

@@ -20,6 +20,7 @@ pub type Stmt = Node<StmtKind>;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum TypeAnnotation {
+    Fixed(tara::format::Kind),
     Int,
     Float,
     Bool,
@@ -48,6 +49,11 @@ impl From<Rc<str>> for Reference {
 #[derive(Debug, Clone, PartialEq)]
 pub enum ExprKind {
     Integer(i64),
+    Wide(u128),
+    Cast {
+        target: tara::format::Kind,
+        operand: Box<Expr>,
+    },
     Float(f64),
     StringLit(String),
     Boolean(bool),
@@ -145,6 +151,24 @@ pub enum BinOp {
     LogicalOr,
 }
 
+impl BinOp {
+    pub fn fixed_code(&self) -> tara::format::Code {
+        use tara::format::Code::*;
+        match self {
+            Self::Add => AddN,
+            Self::Sub => SubN,
+            Self::Mul => MulN,
+            Self::Div => DivN,
+            Self::Mod => RemN,
+            Self::Lt => LtN,
+            Self::LtEq => LeN,
+            Self::Gt => GtN,
+            Self::GtEq => GeN,
+            _ => unreachable!("not a fixed-width arithmetic or ordering operation"),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum UnOp {
     Neg,
@@ -194,6 +218,7 @@ pub enum StmtKind {
     },
 
     FuncDef {
+        public: bool,
         name: Rc<str>,
         return_type: Option<TypeAnnotation>,
         params: Vec<Parameter>,

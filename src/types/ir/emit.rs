@@ -4,6 +4,7 @@ use tara::format::{self as bc, Code, Id, Kind, Value, NONE};
 
 #[derive(Hash, Eq, PartialEq)]
 enum Key<'a> {
+    Fixed(Number),
     Int(i64),
     Float(u64),
     Bool(bool),
@@ -34,11 +35,16 @@ impl<'a> Pool<'a> {
             ExprKind::Nil => Key::Nil,
             _ => return Err("expected literal".into()),
         };
+        self.intern(key)
+    }
+
+    fn intern(&mut self, key: Key<'a>) -> Result<Id, String> {
         if let Some(&n) = self.ids.get(&key) {
             return Ok(n);
         }
         let n = id(self.values.len())?;
         self.values.push(match key {
+            Key::Fixed(n) => Value::Fixed(n),
             Key::Int(i) => Value::Int(i),
             Key::Float(bits) => Value::Float(f64::from_bits(bits)),
             Key::Bool(b) => Value::Bool(b),
@@ -52,6 +58,7 @@ impl<'a> Pool<'a> {
 
 fn kind(ty: Ty) -> Result<Kind, String> {
     Ok(match ty {
+        Ty::Fixed(k) => k,
         Ty::Int => Kind::Int,
         Ty::Float => Kind::Float,
         Ty::Bool => Kind::Bool,
@@ -134,7 +141,7 @@ impl Layout {
                     Instruction::Let(r, op) => {
                         touch(*r, pos);
                         match op {
-                            Op::Unary(_, a) => touch(*a, pos),
+                            Op::Cast(_, a) | Op::Unary(_, a) => touch(*a, pos),
                             Op::Binary(_, a, b) => {
                                 touch(*a, pos);
                                 touch(*b, pos);
@@ -301,6 +308,7 @@ impl Layout {
         let code = match op {
             Eq => Code::Eq,
             NotEq => Code::Ne,
+            _ if left.extended() => op.fixed_code(),
             Add if left == Kind::Str => Code::Concat,
             Add if float => Code::AddF,
             Sub if float => Code::SubF,
@@ -411,6 +419,8 @@ fn function<'a>(
                 Instruction::Let(r, op) => {
                     let a = layout.regs[*r];
                     let (code, b, c) = match op {
+                        Op::Fixed(n) => (Code::Const, pool.intern(Key::Fixed(*n))?, 0),
+                        Op::Cast(_, src) => (Code::Cast, layout.regs[*src], 0),
                         Op::Constant(lit) => (Code::Const, pool.constant(lit)?, 0),
                         Op::Closure(_) | Op::Access(_) => continue,
                         Op::Take(p, _) => (Code::Take, layout.local(plan, f.root, *p)?, 0),
@@ -434,6 +444,7 @@ fn function<'a>(
                         Op::Unary(op, src) => {
                             let code = match op {
                                 UnOp::Not => Code::Not,
+                                UnOp::Neg if matches!(f.registers[*r], Ty::Fixed(_)) => Code::NegN,
                                 UnOp::Neg if f.registers[*r] == Ty::Int => Code::NegI,
                                 UnOp::Neg => Code::NegF,
                             };

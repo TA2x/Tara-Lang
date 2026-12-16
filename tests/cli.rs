@@ -433,3 +433,43 @@ fn annotated_bindings_and_lexical_constants() {
     rejects("const x=3 func update(){x=2}", "cannot assign to constant");
     rejects("const a=array(1)", "const requires a scalar");
 }
+
+#[test]
+fn public_damage_uses_typed_capture_and_compound_assignment() {
+    let source = "make health: int32 = 100
+public func damage(amount: int32): void {
+    health -= amount
+}
+damage(25)
+show(health)";
+    expect(source, "75\n");
+    assert!(invoke(&["check"], source).status.success());
+    rejects(
+        "func f(x:int32):int32{return x} make x:int8=1 f(x)",
+        "expected int32, got int8",
+    );
+    rejects("func f():int32 {return false}", "return: expected int32");
+    rejects("make x:int8=10 x-=200", "out of range for int8");
+    rejects("make x:uint8=-1", "out of range for uint8");
+    rejects(
+        "make a:uint64=18446744073709551616",
+        "out of range for uint64",
+    );
+    rejects(
+        "make a:int128=170141183460469231731687303715884105728",
+        "out of range for int128",
+    );
+    rejects(
+        "make a:uint128=340282366920938463463374607431768211456",
+        "literal out of range",
+    );
+    rejects("make a:int8=1 make b:int16=2 show(a+b)", "cannot apply Add");
+    rejects("make a:uint8=1 show(-a)", "cannot negate uint8");
+    rejects("show(int32(true))", "cannot convert bool");
+    rejects("show(byte(256))", "out of range for uint8");
+    rejects(
+        "show(1) make a:float32=99999999999999999999999999999999999999999.0",
+        "out of range for float32",
+    );
+    rejects("make a:int32=1 make b:int=a", "expected int, got int32");
+}

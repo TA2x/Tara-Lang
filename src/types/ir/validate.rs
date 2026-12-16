@@ -179,6 +179,13 @@ fn function(plan: &Checked<'_>, module: &Module<'_>, f: &Function<'_>) -> Result
                 }
                 Instruction::Let(r, op) => {
                     let expected = match op {
+                        Op::Fixed(n) => Ty::Fixed(n.kind()),
+                        Op::Cast(k, r) => {
+                            if !get(r)?.number() || k.width().is_none() {
+                                return Err("invalid cast".into());
+                            }
+                            Ty::numeric(*k)
+                        }
                         Op::Constant(lit) => match lit {
                             ExprKind::Integer(_) => Ty::Int,
                             ExprKind::Float(_) => Ty::Float,
@@ -203,7 +210,7 @@ fn function(plan: &Checked<'_>, module: &Module<'_>, f: &Function<'_>) -> Result
                         }
                         Op::Unary(op, arg) => match (op, get(arg)?) {
                             (UnOp::Not, Ty::Bool) => Ty::Bool,
-                            (UnOp::Neg, t @ (Ty::Int | Ty::Float)) => t,
+                            (UnOp::Neg, t) if t.can_negate() => t,
                             _ => return Err("invalid unary operand".into()),
                         },
                         Op::Binary(op, a, b) => {

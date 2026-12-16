@@ -479,3 +479,101 @@ fn language_guide_examples() {
     }
     assert!(count >= 50, "missing guide examples");
 }
+
+#[test]
+fn fixed_width_values_survive_calls_loops_specialization_and_round_trips() {
+    let cases = [
+        (
+            "func inc(x){return x+1} show(inc(int8(3)),inc(5),inc(uint128(8)))",
+            "469\n",
+        ),
+        (
+            "func f(x:int32):int32 {if(x==0){return 1} return x*f(x-1)} show(f(5))",
+            "120\n",
+        ),
+        (
+            "make x:int8=-128 make y:int16=-32768 make z:int32=-2147483648 show(x,\",\",y,\",\",z)",
+            "-128,-32768,-2147483648\n",
+        ),
+        (
+            "make x:uint64=18446744073709551615 show(x-1)",
+            "18446744073709551614\n",
+        ),
+        (
+            "make x:uint128=340282366920938463463374607431768211455 show(x)",
+            "340282366920938463463374607431768211455\n",
+        ),
+        (
+            "make x:int128=-170141183460469231731687303715884105728 show(x)",
+            "-170141183460469231731687303715884105728\n",
+        ),
+        (
+            "make x:float32=16777216.0 x+=1.0 show(x,\",\",float64(x)+1.0)",
+            "16777216,16777217\n",
+        ),
+        (
+            "make x:float32=-0.0 show(x==0.0,x<0.0,x>=0.0)",
+            "truefalsetrue\n",
+        ),
+        (
+            "make x:byte=1 for(make i:uint8=0;i<3;i+=1){x*=2} show(x,1<x,x>1)",
+            "8truetrue\n",
+        ),
+        (
+            "const n:uint16=9 make a=array(int(n)) show(int32(get(a,0)))",
+            "9\n",
+        ),
+        ("make x:int32=7 x*=2 x/=3 x%=3 show(x)", "1\n"),
+        ("make s:String=\"a\" s+=\"b\" show(s)", "ab\n"),
+    ];
+    for (source, expected) in cases {
+        let out = Case::new(source).compare();
+        success(&out);
+        assert_eq!(out.stdout, expected.as_bytes(), "{source}");
+    }
+}
+
+#[test]
+fn fixed_width_traps_are_checked_in_all_modes() {
+    for (source, error) in [
+        ("make x:uint8=0 x-=1", "integer overflow"),
+        ("make x:int8=127 x+=1", "integer overflow"),
+        ("make x:int8=-128 show(-x)", "integer overflow"),
+        ("make x:int16=-32768 show(x/-1)", "integer overflow"),
+        ("make x:uint32=100000 show(x*x)", "integer overflow"),
+        ("make x:uint64=1 x/=0", "division by zero"),
+        ("make x:float32=1.0 x/=0.0", "division by zero"),
+        (
+            "make x:float32=1000000000000000000000.0 x*=x",
+            "float32 overflow",
+        ),
+        ("make x:int64=300 show(byte(x))", "integer overflow"),
+        (
+            "make x:float64=2.5 show(int32(x))",
+            "expected a finite integer",
+        ),
+    ] {
+        let case = Case::new(source);
+        failure(&case.invoke(TARA, &["input.tara"]), error);
+        failure(&case.compare(), error);
+    }
+}
+
+#[test]
+fn tbc_12_rejects_downgrades_and_mismatched_numeric_instructions() {
+    let case = Case::new("make a:int8=2 make b:uint8=3 show(a+a,b)");
+    let mut bytes = fs::read(case.build()).unwrap();
+    assert_eq!(&bytes[4..8], &[1, 0, 2, 0]);
+    let mut module = format::decode(&bytes).unwrap();
+    bytes[6] = 1;
+    assert!(format::decode(&bytes).is_err());
+    let f = &mut module.functions[0];
+    let bad_slot = f.slots.iter().position(|k| *k == format::Kind::U8).unwrap();
+    let op = f.blocks[0]
+        .ops
+        .iter_mut()
+        .find(|op| op.code == format::Code::AddN)
+        .unwrap();
+    op.c = bad_slot as u16;
+    assert!(verify(module).is_err());
+}

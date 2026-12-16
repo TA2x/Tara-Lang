@@ -228,9 +228,9 @@ impl Resolver {
                 self.expr(left, depth + 1)?;
                 self.expr(right, depth + 1)?;
             }
-            ExprKind::UnaryOp { operand, .. } | ExprKind::Grouped(operand) => {
-                self.expr(operand, depth + 1)?
-            }
+            ExprKind::Cast { operand, .. }
+            | ExprKind::UnaryOp { operand, .. }
+            | ExprKind::Grouped(operand) => self.expr(operand, depth + 1)?,
             ExprKind::Call { callee, args } => {
                 // Ordinary declarations take precedence over builtins.
                 let builtin = match self.bind(callee, expr.span, Access::Call) {
@@ -248,7 +248,8 @@ impl Resolver {
                 }
             }
             ExprKind::Builtin { .. } => unreachable!("already resolved"),
-            ExprKind::Integer(_)
+            ExprKind::Wide(_)
+            | ExprKind::Integer(_)
             | ExprKind::Float(_)
             | ExprKind::StringLit(_)
             | ExprKind::Boolean(_)

@@ -1,0 +1,10 @@
+public func damage(health: int32, amount: int32): int32 {
+    health -= amount
+    return health
+}
+
+const maximum: int32 = 100
+make health = damage(maximum, 25)
+make remaining: float32 = float32(health) / float32(maximum)
+show("Health ", health)
+show("Fraction ", remaining)

@@ -40,6 +40,8 @@ enum Instruction<'a> {
 
 enum Op<'a> {
     Constant(&'a ExprKind),
+    Fixed(Number),
+    Cast(Kind, Reg),
     Load(Place),
     Take(Place, Span),
     Access(Place),
@@ -80,6 +82,7 @@ struct Builder<'p, 'a> {
     pending: &'p mut BTreeSet<(usize, usize)>,
     function: Function<'a>,
     at: BlockId,
+    instance: usize,
 }
 
 pub fn verify(plan: &Checked<'_>, dump: bool, path: &str, source: &str) -> Result<(), String> {
@@ -135,6 +138,7 @@ impl<'p, 'a> Builder<'p, 'a> {
             pending,
             function,
             at: 0,
+            instance: index,
         };
         builder.statements(root, body, count)?;
         if builder.open() {
@@ -401,7 +405,25 @@ impl<'p, 'a> Builder<'p, 'a> {
     }
 
     fn expr(&mut self, scope: usize, expr: &'a Expr) -> Result<Reg, String> {
+        if let Some(&n) = self
+            .plan
+            .numbers
+            .literals
+            .get(&(self.instance, expr.span.start))
+        {
+            return Ok(self.emit(Op::Fixed(n), Ty::Fixed(n.kind())));
+        }
         Ok(match &expr.kind {
+            ExprKind::Wide(_) => return Err("missing literal width".into()),
+            ExprKind::Cast { target, operand } => {
+                let r = self.expr(scope, operand)?;
+                let ty = Ty::numeric(*target);
+                if self.ty(r) == ty {
+                    r
+                } else {
+                    self.emit(Op::Cast(*target, r), ty)
+                }
+            }
             ExprKind::Integer(_) => self.emit(Op::Constant(&expr.kind), Ty::Int),
             ExprKind::Float(_) => self.emit(Op::Constant(&expr.kind), Ty::Float),
             ExprKind::StringLit(_) => self.emit(Op::Constant(&expr.kind), Ty::Str),

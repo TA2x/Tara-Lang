@@ -2,6 +2,7 @@ use crate::diagnostic::Span;
 use crate::token::{Token, TokenKind};
 use std::collections::HashSet;
 use std::rc::Rc;
+use tara::format::Kind;
 
 pub struct Lexer<'src> {
     source: &'src str,
@@ -217,8 +218,18 @@ impl<'src> Lexer<'src> {
             "true" => TokenKind::Boolean(true),
             "false" => TokenKind::Boolean(false),
             "nil" => TokenKind::Nil,
-            "int" => TokenKind::TypeInt,
-            "float" => TokenKind::TypeFloat,
+            "int" | "int64" => TokenKind::TypeInt,
+            "float" | "float64" => TokenKind::TypeFloat,
+            "int8" => TokenKind::Fixed(Kind::I8),
+            "int16" => TokenKind::Fixed(Kind::I16),
+            "int32" => TokenKind::Fixed(Kind::I32),
+            "int128" => TokenKind::Fixed(Kind::I128),
+            "byte" | "uint8" => TokenKind::Fixed(Kind::U8),
+            "uint16" => TokenKind::Fixed(Kind::U16),
+            "uint32" => TokenKind::Fixed(Kind::U32),
+            "uint64" => TokenKind::Fixed(Kind::U64),
+            "uint128" => TokenKind::Fixed(Kind::U128),
+            "float32" => TokenKind::Fixed(Kind::F32),
             "bool" => TokenKind::TypeBool,
             "String" => TokenKind::TypeString,
             "void" => TokenKind::TypeVoid,

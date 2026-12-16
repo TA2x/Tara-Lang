@@ -3,6 +3,7 @@
 pub mod ir;
 
 use std::{collections::HashMap, fmt};
+use tara::{format::Kind, number::Number};
 
 use crate::{
     ast::{
@@ -14,6 +15,7 @@ use crate::{
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum Ty {
+    Fixed(Kind),
     Int,
     Float,
     Bool,
@@ -32,6 +34,7 @@ pub enum Ty {
 impl From<TypeAnnotation> for Ty {
     fn from(annotation: TypeAnnotation) -> Self {
         match annotation {
+            TypeAnnotation::Fixed(k) => Ty::Fixed(k),
             TypeAnnotation::Int => Ty::Int,
             TypeAnnotation::Float => Ty::Float,
             TypeAnnotation::Bool => Ty::Bool,
@@ -44,6 +47,7 @@ impl From<TypeAnnotation> for Ty {
 impl fmt::Display for Ty {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
+            Ty::Fixed(k) => k.numeric_name(),
             Ty::Int => "int",
             Ty::Float => "float",
             Ty::Bool => "bool",
@@ -61,6 +65,21 @@ impl fmt::Display for Ty {
 }
 
 impl Ty {
+    fn numeric(kind: Kind) -> Ty {
+        match kind {
+            Kind::Int => Ty::Int,
+            Kind::Float => Ty::Float,
+            _ => Ty::Fixed(kind),
+        }
+    }
+    fn can_negate(self) -> bool {
+        matches!(self, Ty::Int | Ty::Float | Ty::Unknown)
+            || matches!(self,Ty::Fixed(k) if !k.unsigned())
+    }
+    fn number(self) -> bool {
+        matches!(self, Ty::Int | Ty::Float | Ty::Fixed(_))
+    }
+
     fn owned(self) -> bool {
         matches!(self, Self::Array | Self::Text)
     }
@@ -107,6 +126,19 @@ pub fn binary_result(op: &BinOp, left: Ty, right: Ty) -> Option<Ty> {
     if left.collection() || right.collection() {
         return None;
     }
+    if matches!(left, Fixed(_)) || matches!(right, Fixed(_)) {
+        if matches!(op, Eq | NotEq) {
+            return Some(Bool);
+        }
+        if left != right && left != Unknown && right != Unknown {
+            return None;
+        }
+        return match op {
+            Add | Sub | Mul | Div | Mod => Some(if left == Unknown { right } else { left }),
+            Lt | LtEq | Gt | GtEq => Some(Bool),
+            _ => None,
+        };
+    }
     let numeric = |t| matches!(t, Int | Float | Unknown);
     match op {
         Eq | NotEq => Some(Bool),
@@ -130,6 +162,43 @@ pub fn binary_result(op: &BinOp, left: Ty, right: Ty) -> Option<Ty> {
             } else {
                 Some(Int)
             }
+        }
+        _ => None,
+    }
+}
+
+fn is_literal(expr: &Expr) -> bool {
+    match &expr.kind {
+        ExprKind::Integer(_) | ExprKind::Wide(_) | ExprKind::Float(_) => true,
+        ExprKind::Grouped(e)
+        | ExprKind::UnaryOp {
+            op: UnOp::Neg,
+            operand: e,
+        } => is_literal(e),
+        _ => false,
+    }
+}
+
+fn fixed_literal(expr: &Expr, k: Kind) -> Option<Result<Number, &'static str>> {
+    let (negative, mut inner) = match &expr.kind {
+        ExprKind::UnaryOp {
+            op: UnOp::Neg,
+            operand,
+        } => (true, operand.as_ref()),
+        _ => (false, expr),
+    };
+    while let ExprKind::Grouped(group) = &inner.kind {
+        inner = group;
+    }
+    match inner.kind {
+        ExprKind::Integer(v) if k != Kind::F32 => Some(Number::integer(
+            k,
+            negative ^ (v < 0),
+            v.unsigned_abs() as u128,
+        )),
+        ExprKind::Wide(v) if k != Kind::F32 => Some(Number::integer(k, negative, v)),
+        ExprKind::Float(v) if k == Kind::F32 => {
+            Some(Number::single(if negative { -v as f32 } else { v as f32 }))
         }
         _ => None,
     }
@@ -160,6 +229,7 @@ struct Scope {
 
 #[derive(Clone, Copy)]
 struct Definition<'a> {
+    public: bool,
     name: &'a str,
     span: Span,
     parent: usize,
@@ -172,6 +242,14 @@ struct Definition<'a> {
 struct Context {
     scope: usize,
     function: usize,
+}
+
+// A generic function can give the same literal a different width at each
+// specialization. Both execution paths consume exactly these decisions.
+#[derive(Default)]
+pub struct NumericPlan {
+    pub literals: HashMap<(usize, u32), Number>,
+    pub calls: HashMap<(usize, u32), usize>,
 }
 
 #[derive(Default)]
@@ -187,6 +265,7 @@ pub struct Checked<'a> {
     entry: &'a [Stmt],
     depth: usize,
     pub collections: bool,
+    pub numbers: NumericPlan,
 }
 
 pub fn check(program: &ResolvedProgram) -> Result<Checked<'_>, Diagnostic> {
@@ -237,10 +316,21 @@ impl<'a> Checked<'a> {
         self.scopes[place.scope].slots[place.slot]
     }
 
-    fn instantiate(&mut self, id: usize, args: Vec<Ty>, span: Span) -> Result<Ty, Diagnostic> {
+    fn instantiate(
+        &mut self,
+        id: usize,
+        args: Vec<Ty>,
+        span: Span,
+        caller: Option<usize>,
+    ) -> Result<Ty, Diagnostic> {
         let def = self.definitions[id];
         let key = (id, args);
-        if let Some(&instance) = self.instances.get(&key) {
+        let existing = self.instances.get(&key).copied();
+        if let Some(caller) = caller {
+            let target = existing.unwrap_or(self.results.len());
+            self.numbers.calls.insert((caller, span.start), target);
+        }
+        if let Some(instance) = existing {
             return self.results[instance].ok_or_else(||Diagnostic::new("E4004",span,
                 format!("recursive call to '{}' needs a return annotation or an earlier base return",def.name)));
         }
@@ -318,7 +408,7 @@ impl<'a> Checked<'a> {
                 annotation,
                 constant,
             } => {
-                let actual = self.expr(ctx, init)?;
+                let actual = self.contextual(ctx, init, annotation.map(Ty::from))?;
                 let ty = annotation.map(Ty::from).unwrap_or(actual);
                 require(ty, actual, init.span, name)?;
                 if *constant && ty.collection() {
@@ -344,7 +434,7 @@ impl<'a> Checked<'a> {
             }
             StmtKind::Return { value } => {
                 let ty = match value {
-                    Some(v) => self.expr(ctx, v)?,
+                    Some(v) => self.contextual(ctx, v, self.results[ctx.function])?,
                     None => Ty::Nil,
                 };
                 self.return_type(ctx, ty, stmt.span)?;
@@ -390,6 +480,7 @@ impl<'a> Checked<'a> {
                     .is_some_and(|c| !matches!(c.kind, ExprKind::Boolean(true))));
             }
             StmtKind::FuncDef {
+                public,
                 name,
                 params,
                 body,
@@ -398,6 +489,7 @@ impl<'a> Checked<'a> {
                 let id = self.definitions.len();
                 self.scopes[ctx.scope].slots.push(Ty::Function(id));
                 self.definitions.push(Definition {
+                    public: *public,
                     name,
                     params,
                     body,
@@ -409,7 +501,7 @@ impl<'a> Checked<'a> {
                     .iter()
                     .map(|p| p.annotation.map_or(Ty::Unknown, Ty::from))
                     .collect();
-                self.instantiate(id, args, stmt.span)?;
+                self.instantiate(id, args, stmt.span, None)?;
             }
             StmtKind::Expression(expr) => {
                 self.expr(ctx, expr)?;
@@ -423,6 +515,15 @@ impl<'a> Checked<'a> {
     }
 
     fn expr(&mut self, ctx: Context, expr: &Expr) -> Result<Ty, Diagnostic> {
+        self.contextual(ctx, expr, None)
+    }
+
+    fn contextual(
+        &mut self,
+        ctx: Context,
+        expr: &Expr,
+        hint: Option<Ty>,
+    ) -> Result<Ty, Diagnostic> {
         if self.depth >= 128 {
             return Err(Diagnostic::new(
                 "E4005",
@@ -431,14 +532,56 @@ impl<'a> Checked<'a> {
             ));
         }
         self.depth += 1;
-        let ty = self.expr_inner(ctx, expr);
+        let ty = self.expr_inner(ctx, expr, hint);
         self.depth -= 1;
         ty
     }
 
-    fn expr_inner(&mut self, ctx: Context, expr: &Expr) -> Result<Ty, Diagnostic> {
+    fn expr_inner(
+        &mut self,
+        ctx: Context,
+        expr: &Expr,
+        hint: Option<Ty>,
+    ) -> Result<Ty, Diagnostic> {
+        if let Some(Ty::Fixed(k)) = hint {
+            if let Some(value) = fixed_literal(expr, k) {
+                let n = value.map_err(|_| {
+                    Diagnostic::new(
+                        "E4006",
+                        expr.span,
+                        format!("literal out of range for {}", k.numeric_name()),
+                    )
+                })?;
+                self.numbers
+                    .literals
+                    .insert((ctx.function, expr.span.start), n);
+                return Ok(Ty::Fixed(k));
+            }
+        }
         match &expr.kind {
             ExprKind::Integer(_) => Ok(Ty::Int),
+            ExprKind::Wide(_) => Err(Diagnostic::new(
+                "E1001",
+                expr.span,
+                "integer literal out of range for int64. Specify a wider type",
+            )),
+            ExprKind::Cast { target, operand } => {
+                let to = Ty::numeric(*target);
+                let from = self.contextual(ctx, operand, Some(to))?;
+                if !from.number() && from != Ty::Unknown {
+                    return Err(Diagnostic::new(
+                        "E4001",
+                        expr.span,
+                        format!("cannot convert {from} to {to}"),
+                    ));
+                }
+                if let ExprKind::Float(v) = operand.kind {
+                    Number::float(v)
+                        .cast(*target)
+                        .map_err(|err| Diagnostic::new("E4006", operand.span, err))?;
+                }
+                Ok(to)
+            }
             ExprKind::Float(_) => Ok(Ty::Float),
             ExprKind::Boolean(_) => Ok(Ty::Bool),
             ExprKind::StringLit(_) => Ok(Ty::Str),
@@ -446,7 +589,7 @@ impl<'a> Checked<'a> {
             ExprKind::Identifier(name) => Ok(self.lookup(ctx.scope, name)),
             ExprKind::Assignment { name, value } => {
                 let expected = self.lookup(ctx.scope, name);
-                let actual = self.expr(ctx, value)?;
+                let actual = self.contextual(ctx, value, Some(expected))?;
                 if expected.view() || actual.view() {
                     return Err(Diagnostic::new(
                         "E4101",
@@ -457,7 +600,7 @@ impl<'a> Checked<'a> {
                 require(expected, actual, expr.span, &name.text)?;
                 Ok(if actual.owned() { Ty::Nil } else { actual })
             }
-            ExprKind::Grouped(inner) => self.expr(ctx, inner),
+            ExprKind::Grouped(inner) => self.contextual(ctx, inner, hint),
             ExprKind::UnaryOp {
                 op: UnOp::Not,
                 operand,
@@ -469,8 +612,8 @@ impl<'a> Checked<'a> {
                 op: UnOp::Neg,
                 operand,
             } => {
-                let ty = self.expr(ctx, operand)?;
-                if matches!(ty, Ty::Int | Ty::Float | Ty::Unknown) {
+                let ty = self.contextual(ctx, operand, hint)?;
+                if ty.can_negate() {
                     Ok(ty)
                 } else {
                     Err(Diagnostic::new(
@@ -486,8 +629,15 @@ impl<'a> Checked<'a> {
                     self.condition(ctx, right)?;
                     return Ok(Ty::Bool);
                 }
-                let lhs = self.expr(ctx, left)?;
-                let rhs = self.expr(ctx, right)?;
+                // Literal operands adopt a typed neighbour's width. Only
+                // the checking order changes, never the evaluation order.
+                let (lhs, rhs) = if is_literal(left) && !is_literal(right) {
+                    let rhs = self.contextual(ctx, right, hint)?;
+                    (self.contextual(ctx, left, Some(rhs))?, rhs)
+                } else {
+                    let lhs = self.contextual(ctx, left, hint)?;
+                    (lhs, self.contextual(ctx, right, Some(lhs))?)
+                };
                 binary_result(op, lhs, rhs).ok_or_else(|| {
                     Diagnostic::new(
                         "E4001",
@@ -548,7 +698,7 @@ impl<'a> Checked<'a> {
                 }
                 let mut types = Vec::with_capacity(args.len());
                 for (param, arg) in def.params.iter().zip(args) {
-                    let actual = self.expr(ctx, arg)?;
+                    let actual = self.contextual(ctx, arg, param.annotation.map(Ty::from))?;
                     if actual.view() {
                         return Err(Diagnostic::new("E4101",arg.span,"cannot pass a view across a function boundary. Use clone for an owned copy"));
                     }
@@ -565,7 +715,7 @@ impl<'a> Checked<'a> {
                         types.push(actual);
                     }
                 }
-                self.instantiate(id, types, expr.span)
+                self.instantiate(id, types, expr.span, Some(ctx.function))
             }
         }
     }

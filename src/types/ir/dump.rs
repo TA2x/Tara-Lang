@@ -4,6 +4,7 @@ use std::io::{self, Write};
 
 fn suffix(ty: Ty) -> &'static str {
     match ty {
+        Ty::Fixed(k) => k.numeric_name(),
         Ty::Int => "i64",
         Ty::Float => "f64",
         Ty::Bool => "bool",
@@ -40,6 +41,8 @@ fn edge(out: &mut impl Write, e: &Edge) -> io::Result<()> {
 
 fn operation(out: &mut impl Write, op: &Op<'_>, ty: Ty) -> io::Result<()> {
     match op {
+        Op::Fixed(n) => write!(out, "const.{} {n}", suffix(ty)),
+        Op::Cast(_, r) => write!(out, "cast.{} r{r}", suffix(ty)),
         Op::Constant(lit) => match lit {
             ExprKind::Integer(n) => write!(out, "const.i64 {n}"),
             ExprKind::Float(n) => write!(out, "const.f64 {n:?}"),
@@ -57,6 +60,9 @@ fn operation(out: &mut impl Write, op: &Op<'_>, ty: Ty) -> io::Result<()> {
         Op::Load(p) => write!(out, "load s{}.{}", p.scope, p.slot),
         Op::Closure(id) => write!(out, "closure fn#{id}"),
         Op::Unary(UnOp::Not, r) => write!(out, "not.bool r{r}"),
+        Op::Unary(UnOp::Neg, r) if matches!(ty, Ty::Fixed(_)) => {
+            write!(out, "neg.checked.{} r{r}", suffix(ty))
+        }
         Op::Unary(UnOp::Neg, r) => write!(
             out,
             "neg.{} r{r}",
@@ -79,7 +85,7 @@ fn operation(out: &mut impl Write, op: &Op<'_>, ty: Ty) -> io::Result<()> {
                 BinOp::LogicalAnd | BinOp::LogicalOr => unreachable!("lowered to branches"),
             };
             write!(out, "{name}")?;
-            if ty == Ty::Int {
+            if matches!(ty, Ty::Int | Ty::Fixed(_)) {
                 write!(out, ".checked")?;
             }
             if ty != Ty::Bool {
@@ -107,6 +113,9 @@ pub(super) fn write(
         let name = f
             .definition
             .map_or("entry", |def| plan.definitions[def].name);
+        if f.definition.is_some_and(|def| plan.definitions[def].public) {
+            write!(out, "public ")?;
+        }
         write!(out, "func @{id} {name}(")?;
         for (i, ty) in f.parameters.iter().enumerate() {
             if i > 0 {

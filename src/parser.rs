@@ -42,13 +42,13 @@ impl<'src> Parser<'src> {
             TokenKind::If => self.parse_if()?,
             TokenKind::While => self.parse_while()?,
             TokenKind::For => self.parse_for()?,
-            TokenKind::Func => self.parse_func_def()?,
+            TokenKind::Func => self.parse_func_def(false)?,
             TokenKind::Public => {
                 if self.depth != 0 {
                     return Err(self.error("public functions must be declared at file scope"));
                 }
                 self.advance();
-                self.parse_func_def()?
+                self.parse_func_def(true)?
             }
             _ => self.parse_expr_stmt()?,
         };
@@ -175,7 +175,7 @@ impl<'src> Parser<'src> {
         })
     }
 
-    fn parse_func_def(&mut self) -> Result<StmtKind, Diagnostic> {
+    fn parse_func_def(&mut self, public: bool) -> Result<StmtKind, Diagnostic> {
         self.expect(TokenKind::Func)?;
 
         let legacy_type = if self.peek_is_type() {
@@ -218,6 +218,7 @@ impl<'src> Parser<'src> {
         let body = self.parse_block()?;
         self.in_function = outer;
         Ok(StmtKind::FuncDef {
+            public,
             name,
             return_type,
             params,
@@ -246,6 +247,7 @@ impl<'src> Parser<'src> {
 
     fn parse_type_annotation(&mut self) -> Result<TypeAnnotation, Diagnostic> {
         let annotation = match self.peek_kind() {
+            TokenKind::Fixed(kind) => TypeAnnotation::Fixed(*kind),
             TokenKind::TypeInt => TypeAnnotation::Int,
             TokenKind::TypeFloat => TypeAnnotation::Float,
             TokenKind::TypeBool => TypeAnnotation::Bool,
@@ -410,7 +412,9 @@ impl<'src> Parser<'src> {
         if let Some(op) = op {
             let span = self.advance().span;
             // The magnitude of i64::MIN is one larger than i64::MAX.
-            if op == UnOp::Neg && self.peek_kind() == &TokenKind::Integer(i64::MIN.unsigned_abs()) {
+            if op == UnOp::Neg
+                && self.peek_kind() == &TokenKind::Integer(i64::MIN.unsigned_abs() as u128)
+            {
                 self.advance();
                 return Ok(Expr::new(span, ExprKind::Integer(i64::MIN)));
             }
@@ -430,12 +434,26 @@ impl<'src> Parser<'src> {
 
     fn parse_primary(&mut self) -> Result<ExprKind, Diagnostic> {
         match self.peek_kind() {
+            TokenKind::Fixed(_) | TokenKind::TypeInt | TokenKind::TypeFloat => {
+                let target = match self.advance().kind {
+                    TokenKind::Fixed(k) => k,
+                    TokenKind::TypeInt => tara::format::Kind::Int,
+                    TokenKind::TypeFloat => tara::format::Kind::Float,
+                    _ => unreachable!(),
+                };
+                self.expect(TokenKind::LeftParen)?;
+                let operand = Box::new(self.parse_expr()?);
+                self.expect(TokenKind::RightParen)?;
+                Ok(ExprKind::Cast { target, operand })
+            }
             TokenKind::Invalid(message) => Err(self.error(*message)),
             TokenKind::Integer(n) => {
-                let value =
-                    i64::try_from(*n).map_err(|_| self.error("integer literal out of range"))?;
+                let value = match i64::try_from(*n) {
+                    Ok(i) => ExprKind::Integer(i),
+                    Err(_) => ExprKind::Wide(*n),
+                };
                 self.advance();
-                Ok(ExprKind::Integer(value))
+                Ok(value)
             }
             TokenKind::Float(n) => {
                 let value = *n;
@@ -528,7 +546,8 @@ impl<'src> Parser<'src> {
     fn peek_is_type(&self) -> bool {
         matches!(
             self.peek_kind(),
-            TokenKind::TypeInt
+            TokenKind::Fixed(_)
+                | TokenKind::TypeInt
                 | TokenKind::TypeFloat
                 | TokenKind::TypeBool
                 | TokenKind::TypeString

@@ -6,6 +6,7 @@ fn op(code: Code, a: Id, b: Id) -> Op {
 
 fn program(ops: Vec<Op>) -> Module {
     Module {
+        dispatch: vec![],
         hierarchy: vec![],
         shapes: vec![],
         constants: vec![Value::Int(0), Value::Str("π".into())],

@@ -189,7 +189,7 @@ fn function(plan: &Checked<'_>, module: &Module<'_>, f: &Function<'_>) -> Result
                                     return Err("field type mismatch".into());
                                 }
                             }
-                            Ty::from(def.annotation(*id))
+                            Ty::from(def.construction(*id))
                         }
                         Op::Field(p, i, _) | Op::Update(p, i, _, _) => {
                             let (Ty::Record(id, _) | Ty::Object(id)) = slot(p)? else {
@@ -274,7 +274,27 @@ fn function(plan: &Checked<'_>, module: &Module<'_>, f: &Function<'_>) -> Result
                             if matches!(op, BinOp::LogicalAnd | BinOp::LogicalOr) {
                                 return Err("eager logical operation".into());
                             }
-                            binary_result(op, get(a)?, get(b)?).ok_or("invalid binary operands")?
+                            plan.binary(op, get(a)?, get(b)?)
+                                .ok_or("invalid binary operands")?
+                        }
+                        Op::Virtual(base, name, args) => {
+                            let spec = crate::ast::RecordDef::method(plan.records, *base, name)
+                                .filter(|s| s.dynamic)
+                                .ok_or("missing virtual method")?;
+                            if args.len() != spec.params.len() + 1
+                                || get(&args[0])? != Ty::Object(*base)
+                            {
+                                return Err("invalid dispatch arguments".into());
+                            }
+                            for (arg, param) in args[1..].iter().zip(&spec.params) {
+                                if !plan.accepts(
+                                    Ty::from(param.ok_or("untyped virtual parameter")?),
+                                    get(arg)?,
+                                ) {
+                                    return Err("dispatch type mismatch".into());
+                                }
+                            }
+                            Ty::from(spec.result.ok_or("untyped virtual result")?)
                         }
                         Op::Call {
                             target,

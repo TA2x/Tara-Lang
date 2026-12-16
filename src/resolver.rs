@@ -320,7 +320,11 @@ impl Resolver<'_> {
                 let initializing = self.initializing;
                 self.initializing = name.ends_with("#init");
                 self.receiver = if self.initializing {
-                    let Some(crate::ast::TypeAnnotation::Object(id)) = return_type else {
+                    let Some(
+                        crate::ast::TypeAnnotation::Object(id)
+                        | crate::ast::TypeAnnotation::Record(id, _),
+                    ) = return_type
+                    else {
                         unreachable!()
                     };
                     Some(*id)

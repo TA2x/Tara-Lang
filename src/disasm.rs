@@ -30,6 +30,13 @@ pub fn disassemble(program: &Verified, out: &mut impl Write) -> io::Result<()> {
         let label = if minor >= 5 { "layout" } else { "struct" };
         writeln!(out, "{label} @{i} {fields:?}")?;
     }
+    for (i, table) in m.dispatch.iter().enumerate() {
+        writeln!(
+            out,
+            "dispatch @{i} {:?} -> {:?} {:?}",
+            table.params, table.result, table.targets
+        )?;
+    }
     for (i, v) in m.constants.iter().enumerate() {
         writeln!(out, "#{i} = {v:?}")?;
     }
@@ -65,7 +72,7 @@ pub fn disassemble(program: &Verified, out: &mut impl Write) -> io::Result<()> {
                         write!(out, "r{a}, r{b}")?
                     }
                     Show => args(out, &f.lists[a as usize])?,
-                    Invoke | Call => {
+                    Invoke | Call | Dispatch => {
                         write!(out, "r{a}, @{b}")?;
                         args(out, &f.lists[c as usize])?;
                     }

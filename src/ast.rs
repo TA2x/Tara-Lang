@@ -292,7 +292,17 @@ pub struct EnumDef {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub struct Method {
+    pub params: Vec<Option<TypeAnnotation>>,
+    pub result: Option<TypeAnnotation>,
+    pub public: bool,
+    pub dynamic: bool,
+    pub required: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct RecordDef {
+    pub abstract_type: bool,
     pub name: Rc<str>,
     pub fields: Vec<(Rc<str>, TypeAnnotation)>,
     pub unique: bool,
@@ -300,11 +310,30 @@ pub struct RecordDef {
     pub base: Option<u16>,
     pub supers: Vec<u16>,
     pub constructor: Option<usize>,
-    pub methods: std::collections::HashSet<Rc<str>>,
+    pub methods: std::collections::BTreeMap<Rc<str>, Method>,
     pub private: std::collections::HashSet<Rc<str>>,
 }
 
 impl RecordDef {
+    pub fn method<'a>(defs: &'a [Self], mut id: u16, name: &str) -> Option<&'a Method> {
+        loop {
+            let def = &defs[id as usize];
+            if let Some(method) = def.methods.get(name) {
+                return Some(method);
+            }
+            id = def.base?;
+        }
+    }
+    // Check abstract initializers like concrete ones, without materializing
+    // a class instance. Only concrete constructors can be named by a user.
+    pub fn construction(&self, id: u16) -> TypeAnnotation {
+        if self.abstract_type {
+            TypeAnnotation::Record(id, self.unique)
+        } else {
+            self.annotation(id)
+        }
+    }
+
     pub fn annotation(&self, id: u16) -> TypeAnnotation {
         if self.class {
             TypeAnnotation::Object(id)

@@ -113,7 +113,7 @@ tags!(Code {
     Get=48, Set=49, Push=50, Borrow=51, BorrowMut=52,
     Cast=53, NegN=54, AddN=55, SubN=56, MulN=57, DivN=58, RemN=59,
     LtN=60, LeN=61, GtN=62, GeN=63,
-    Construct=64, Field=65, Update=66, Invoke=67, Downgrade=68, Alive=69, Upgrade=70,
+    Construct=64, Field=65, Update=66, Invoke=67, Downgrade=68, Alive=69, Upgrade=70, Dispatch=71,
 });
 
 #[derive(Debug, Clone, PartialEq)]
@@ -245,8 +245,18 @@ pub struct Hierarchy {
     pub abstract_type: bool,
 }
 
+#[derive(Debug, PartialEq)]
+pub struct DispatchTable {
+    // First parameter is the static receiver. Sorted (concrete type, function)
+    // pairs keep the table proportional to the number of implementations.
+    pub params: Vec<Kind>,
+    pub result: Kind,
+    pub targets: Vec<(Id, Id)>,
+}
+
 #[derive(Debug, PartialEq, Default)]
 pub struct Module {
+    pub dispatch: Vec<DispatchTable>,
     pub hierarchy: Vec<Hierarchy>,
     pub shapes: Vec<Vec<Kind>>,
     pub constants: Vec<Value>,
@@ -262,7 +272,15 @@ impl Module {
                 .is_some_and(|h| h.supers.binary_search(&parent).is_ok())
     }
     pub fn minor(&self) -> u16 {
-        if !self.hierarchy.is_empty() {
+        if !self.hierarchy.is_empty()
+            || !self.dispatch.is_empty()
+            || self
+                .functions
+                .iter()
+                .flat_map(|f| &f.blocks)
+                .flat_map(|b| &b.ops)
+                .any(|o| o.code == Code::Dispatch)
+        {
             return 6;
         }
         if self
@@ -411,6 +429,19 @@ pub fn encode(module: &Module) -> Result<Vec<u8>, String> {
             w.count(h.supers.len())?;
             for &id in &h.supers {
                 w.id(id);
+            }
+        }
+        w.count(module.dispatch.len())?;
+        for table in &module.dispatch {
+            w.count(table.params.len())?;
+            for &p in &table.params {
+                w.kind(p);
+            }
+            w.kind(table.result);
+            w.count(table.targets.len())?;
+            for &(class, function) in &table.targets {
+                w.id(class);
+                w.id(function);
             }
         }
     }
@@ -668,6 +699,18 @@ pub fn decode(bytes: &[u8]) -> Result<Module, String> {
                 abstract_type,
             });
         }
+        for _ in 0..code.id()? {
+            let params = code.kinds()?;
+            let result = code.kind()?;
+            let targets = (0..code.id()?)
+                .map(|_| Ok((code.id()?, code.id()?)))
+                .collect::<Result<Vec<_>, String>>()?;
+            module.dispatch.push(DispatchTable {
+                params,
+                result,
+                targets,
+            });
+        }
     }
     let n = code.id()? as usize;
     if !(1..=MAX_FUNCTIONS).contains(&n) {
@@ -699,6 +742,7 @@ mod tests {
 
     fn sample() -> Module {
         Module {
+            dispatch: vec![],
             hierarchy: vec![],
             shapes: vec![],
             constants: vec![

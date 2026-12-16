@@ -17,6 +17,8 @@ enum Key<'a> {
 struct Pool<'a> {
     ids: HashMap<Key<'a>, Id>,
     values: Vec<Value>,
+    dispatch: Vec<bc::DispatchTable>,
+    calls: HashMap<(u16, &'a str), (Code, Id)>,
 }
 
 fn id(n: usize) -> Result<Id, String> {
@@ -27,6 +29,62 @@ fn id(n: usize) -> Result<Id, String> {
 }
 
 impl<'a> Pool<'a> {
+    fn dispatch(
+        &mut self,
+        plan: &Checked,
+        ids: &HashMap<usize, Id>,
+        base: u16,
+        name: &'a str,
+    ) -> Result<(Code, Id), String> {
+        if let Some(&entry) = self.calls.get(&(base, name)) {
+            return Ok(entry);
+        }
+        let spec =
+            crate::ast::RecordDef::method(plan.records, base, name).ok_or("unknown method")?;
+        let mut signature = vec![Ty::Object(base)];
+        signature.extend(spec.params.iter().map(|p| Ty::from(p.unwrap())));
+        let mut targets = vec![];
+        let mut direct = None;
+        for (i, record) in plan.records.iter().enumerate() {
+            let concrete = i as u16;
+            if record.abstract_type || !plan.accepts(Ty::Object(base), Ty::Object(concrete)) {
+                continue;
+            }
+            let def = plan
+                .method(concrete, name)
+                .ok_or("missing virtual implementation")?;
+            let receiver = Ty::from(plan.definitions[def].params[0].annotation.unwrap());
+            signature[0] = receiver;
+            let instance = plan
+                .instances
+                .get(&(def, signature.clone()))
+                .ok_or("uncompiled virtual method")?;
+            let target = *ids.get(instance).ok_or("missing virtual target")?;
+            if plan.accepts(receiver, Ty::Object(base)) {
+                direct = Some(target);
+            }
+            targets.push((concrete, target));
+        }
+        // A closed module with one reachable implementation can call it
+        // directly if the static receiver satisfies its parameter type.
+        let entry = if let Some(target) = direct.filter(|&t| targets.iter().all(|&(_, f)| f == t)) {
+            (Code::Call, target)
+        } else {
+            signature[0] = Ty::Object(base);
+            let params = signature.into_iter().map(kind).collect::<Result<_, _>>()?;
+            let result = kind(Ty::from(spec.result.unwrap()))?;
+            let index = id(self.dispatch.len())?;
+            self.dispatch.push(bc::DispatchTable {
+                params,
+                result,
+                targets,
+            });
+            (Code::Dispatch, index)
+        };
+        self.calls.insert((base, name), entry);
+        Ok(entry)
+    }
+
     fn constant(&mut self, expr: &'a ExprKind) -> Result<Id, String> {
         let key = match expr {
             ExprKind::Integer(i) => Key::Int(*i),
@@ -189,6 +247,7 @@ impl Layout {
                                 touch(*b, pos);
                             }
                             Op::Construct(_, args)
+                            | Op::Virtual(_, _, args)
                             | Op::Builtin(_, args, ..)
                             | Op::Call { args, .. } => {
                                 for &a in args {
@@ -579,6 +638,10 @@ fn function<'a>(
                             emit_drops(&layout, position, &mut ops);
                             continue;
                         }
+                        Op::Virtual(base, name, args) => {
+                            let (code, target) = pool.dispatch(plan, ids, *base, name)?;
+                            (code, target, list(&layout, &mut lists, args)?)
+                        }
                         Op::Call {
                             target,
                             callee,
@@ -656,12 +719,17 @@ pub(super) fn translate<'a>(
         .collect::<Result<_, _>>()?;
     tara::verify_with_context(
         bc::Module {
-            hierarchy: if plan.records.iter().any(|r| !r.supers.is_empty()) {
+            hierarchy: if !pool.dispatch.is_empty()
+                || plan
+                    .records
+                    .iter()
+                    .any(|r| r.abstract_type || !r.supers.is_empty())
+            {
                 plan.records
                     .iter()
                     .map(|r| bc::Hierarchy {
                         supers: r.supers.clone(),
-                        abstract_type: false,
+                        abstract_type: r.abstract_type,
                     })
                     .collect()
             } else {
@@ -672,6 +740,7 @@ pub(super) fn translate<'a>(
                 .iter()
                 .map(|def| def.fields.iter().map(|(_, t)| kind((*t).into())).collect())
                 .collect::<Result<_, _>>()?,
+            dispatch: pool.dispatch,
             constants: pool.values,
             functions,
         },

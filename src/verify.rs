@@ -103,6 +103,47 @@ pub fn verify_with_context(
             }
         }
     }
+    // Establish total coverage once. A dispatch then needs only the
+    // concrete type ID, with no name lookup, parent walk or heap work.
+    for table in &module.dispatch {
+        let Some(&Kind::Object(base)) = table.params.first() else {
+            return Err("missing dispatch receiver".into());
+        };
+        if base as usize >= module.hierarchy.len()
+            || table.params.iter().chain([&table.result]).any(|k| {
+                k.view()
+                    || k.shape()
+                        .is_some_and(|id| id as usize >= module.shapes.len())
+            })
+        {
+            return Err("invalid dispatch signature".into());
+        }
+        charge(&mut budget, module.hierarchy.len())?;
+        let mut targets = table.targets.iter();
+        for (id, h) in module.hierarchy.iter().enumerate() {
+            if h.abstract_type || !module.subtype(id as Id, base) {
+                continue;
+            }
+            let &(actual, func) = targets.next().ok_or("incomplete dispatch table")?;
+            let callee = module
+                .functions
+                .get(func as usize)
+                .filter(|_| func != 0)
+                .ok_or("invalid dispatch target")?;
+            charge(&mut budget, table.params.len())?;
+            if actual as usize != id
+                || callee.arity as usize != table.params.len()
+                || callee.result != table.result
+                || callee.slots[1..callee.arity as usize] != table.params[1..]
+            {
+                return Err("incompatible dispatch target".into());
+            }
+            assign(&module, Kind::Object(actual), callee.slots[0])?;
+        }
+        if targets.next().is_some() {
+            return Err("unexpected dispatch target".into());
+        }
+    }
     let mut methods = vec![false; module.functions.len()];
     for op in module
         .functions
@@ -423,18 +464,24 @@ fn instruction(
             }
             return Ok(());
         }
-        Call | Invoke => {
-            let callee = m
-                .functions
-                .get(b as usize)
-                .filter(|_| b != 0)
-                .ok_or("invalid call target")?;
+        Call | Invoke | Dispatch => {
+            let (params, result) = if code == Dispatch {
+                let table = m.dispatch.get(b as usize).ok_or("invalid dispatch table")?;
+                (table.params.as_slice(), table.result)
+            } else {
+                let callee = m
+                    .functions
+                    .get(b as usize)
+                    .filter(|_| b != 0)
+                    .ok_or("invalid call target")?;
+                (&callee.slots[..callee.arity as usize], callee.result)
+            };
             let args = list(c)?;
-            if args.len() != callee.arity as usize {
+            if args.len() != params.len() {
                 return Err("call arity mismatch".into());
             }
             charge(budget, args.len())?;
-            for (&r, &k) in args.iter().zip(&callee.slots) {
+            for (&r, &k) in args.iter().zip(params) {
                 assign(m, read(f, bits, r)?, k)?;
                 if k.owned() {
                     loans.access(bits, r, true, budget)?;
@@ -448,7 +495,7 @@ fn instruction(
                 }
                 mark(bits, receiver);
             }
-            callee.result
+            result
         }
         Cast => {
             let dest = kind(f, a)?;
@@ -508,7 +555,7 @@ fn instruction(
         }
         Eq | Ne => {
             let (x, y) = (get(b)?, get(c)?);
-            let identity = matches!(x, Object(_)) && x == y;
+            let identity = matches!((x,y),(Object(a),Object(b)) if m.subtype(a,b)||m.subtype(b,a));
             if !identity
                 && (!x.scalar() || !y.scalar() || x.shape().is_some() || y.shape().is_some())
             {
@@ -654,6 +701,7 @@ mod tests {
     }
     fn fixture() -> Module {
         Module {
+            dispatch: vec![],
             hierarchy: vec![],
             shapes: vec![],
             constants: vec![Value::Bool(true), Value::Int(1)],

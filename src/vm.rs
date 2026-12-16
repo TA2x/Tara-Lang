@@ -371,10 +371,23 @@ fn dispatch(
                     show(&mut line, args, frame, &mut limits.output_bytes, out)?;
                     continue;
                 }
-                Call | Invoke => {
+                Call | Invoke | Dispatch => {
                     if callers.len() + 1 >= limits.frames {
                         return Err("frame limit exceeded".into());
                     }
+                    let args = &f.lists[c as usize];
+                    let b = if code == Dispatch {
+                        let Object(id, _) = frame[args[0] as usize] else {
+                            unreachable!("verified receiver")
+                        };
+                        let targets = &m.dispatch[b as usize].targets;
+                        let index = targets
+                            .binary_search_by_key(&id, |entry| entry.0)
+                            .expect("verified dispatch coverage");
+                        targets[index].1
+                    } else {
+                        b
+                    };
                     let target = &m.functions[b as usize];
                     let base = slots.len();
                     let size = target.slots.len();
@@ -386,7 +399,6 @@ fn dispatch(
                         .checked_sub(size as u64)
                         .ok_or("instruction limit exceeded")?;
                     slots.reserve(size);
-                    let args = &f.lists[c as usize];
                     let receiver = (code == Invoke).then(|| args[0]);
                     for &arg in args {
                         let value = buffer::transfer(&mut slots[pc.base + arg as usize]);

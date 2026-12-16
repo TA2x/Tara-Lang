@@ -109,6 +109,10 @@ fn operation(out: &mut impl Write, op: &Op<'_>, ty: Ty) -> io::Result<()> {
             }
             write!(out, " r{a}, r{b}")
         }
+        Op::Virtual(base, name, args) => {
+            write!(out, "dispatch @{base}.{name}")?;
+            registers(out, args)
+        }
         Op::Call {
             target,
             callee,

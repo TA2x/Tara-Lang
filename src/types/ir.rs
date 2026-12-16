@@ -39,6 +39,7 @@ enum Instruction<'a> {
 }
 
 enum Op<'a> {
+    Virtual(u16, &'a str, Vec<Reg>),
     Construct(u16, Vec<Reg>),
     Field(Place, usize, Span),
     Update(Place, usize, Reg, Span),
@@ -518,7 +519,7 @@ impl<'p, 'a> Builder<'p, 'a> {
                 let args = self.args(scope, args)?;
                 self.emit(
                     Op::Construct(*id, args),
-                    Ty::from(self.plan.records[*id as usize].annotation(*id)),
+                    Ty::from(self.plan.records[*id as usize].construction(*id)),
                 )
             }
             ExprKind::Identifier(name) => self.load(scope, name, expr.span),
@@ -572,7 +573,9 @@ impl<'p, 'a> Builder<'p, 'a> {
                     result
                 } else {
                     let rhs = self.expr(scope, right)?;
-                    let ty = binary_result(op, self.ty(lhs), self.ty(rhs))
+                    let ty = self
+                        .plan
+                        .binary(op, self.ty(lhs), self.ty(rhs))
                         .ok_or("invalid binary operands")?;
                     self.emit(Op::Binary(op, lhs, rhs), ty)
                 }
@@ -591,8 +594,6 @@ impl<'p, 'a> Builder<'p, 'a> {
                     let (Ty::Record(id, _) | Ty::Object(id)) = receiver else {
                         return Err("missing receiver".into());
                     };
-                    let def = self.plan.method(id, member).ok_or("missing method")?;
-                    let callee_reg = self.emit(Op::Closure(def), Ty::Function(def));
                     // A class call snapshots the handle before evaluating the
                     // arguments. Only value structs need receiver writeback.
                     let place = self.plan.place(scope, callee);
@@ -603,6 +604,16 @@ impl<'p, 'a> Builder<'p, 'a> {
                     };
                     let mut regs = vec![self.emit(op, receiver)];
                     regs.extend(self.args(scope, args)?);
+                    if let Some(spec) = crate::ast::RecordDef::method(self.plan.records, id, member)
+                        .filter(|s| s.dynamic)
+                    {
+                        return Ok(self.emit(
+                            Op::Virtual(id, member, regs),
+                            Ty::from(spec.result.unwrap()),
+                        ));
+                    }
+                    let def = self.plan.method(id, member).ok_or("missing method")?;
+                    let callee_reg = self.emit(Op::Closure(def), Ty::Function(def));
                     let target =
                         self.specialize(def, regs.iter().map(|&r| self.ty(r)).collect())?;
                     let ty = self.plan.results[target].ok_or("unresolved method result")?;

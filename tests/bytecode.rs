@@ -1273,3 +1273,80 @@ fn inherited_privacy_and_type_boundaries() {
         );
     }
 }
+
+#[test]
+fn abstract_calls_and_inherited_virtual_methods_dispatch_on_concrete_type() {
+    let case = Case::new(
+        r#"
+abstract class Shape {
+    public abstract func area(): int32
+    public func twice():int32 {return self.area()*2}
+    virtual func name():String {return "shape"}
+}
+class Square: Shape {
+    private size:int32
+    init(size:int32){ self.size=size }
+    override func area():int32{return size*size}
+    override func name():String{return "square"}
+}
+class Unit: Shape {
+    override func area():int32{return 1}
+}
+func describe(s:Shape){show(s.name()," ",s.area()," ",s.twice())}
+make s:Shape=Square(4)
+describe(s)
+s=Unit()
+describe(s)
+    make another=Square(3)
+    s=another
+    make w=weak(s)
+    make original=upgrade(w)
+    show(s==another,original.area())
+    "#,
+    );
+    let bytes = fs::read(case.build()).unwrap();
+    let decode = || format::decode(&bytes).unwrap();
+    let mut m = decode();
+    assert_eq!(m.dispatch.len(), 2);
+    m.dispatch[0].targets.pop();
+    assert!(verify(m).is_err());
+    let mut m = decode();
+    m.dispatch[0].targets[0].1 = m.dispatch[0].targets[1].1;
+    assert!(verify(m).is_err());
+    let mut m = decode();
+    m.dispatch[0].result = format::Kind::Str;
+    assert!(verify(m).is_err());
+    let mut m = decode();
+    m.dispatch[1].params.clear();
+    assert!(verify(m).is_err());
+    let out = case.compare();
+    success(&out);
+    assert_eq!(out.stdout, b"square 16 32\nshape 1 2\ntrue9\n");
+}
+
+#[test]
+fn monomorphic_virtual_calls_need_no_dispatch_table() {
+    let case =
+        Case::new("class A{virtual func n():int{return 3}} class B:A{} make a:A=B() show(a.n())");
+    let m = format::decode(&fs::read(case.build()).unwrap()).unwrap();
+    assert!(m.dispatch.is_empty());
+    let out = case.compare();
+    success(&out);
+    assert_eq!(out.stdout, b"3\n");
+}
+
+#[test]
+fn invalid_overrides_are_rejected_before_execution() {
+    for (source,err) in [
+        ("abstract class A{} make a=A()","E4402"),
+        ("abstract class A{abstract func f():int} class B:A{}","E4402"),
+        ("class A{abstract func f():int}","E4401"),
+        ("class A{override func f():int{return 1}}","E4401"),
+        ("class A{private virtual func f():int{return 1}}","E4401"),
+        ("class A{virtual func f():int{return 1}} class B:A{public func f():int{return 2}}","E4401"),
+        ("abstract class A{abstract func f(n:int):int} class B:A{override func f(n:int32):int{return 1}}","E4401"),
+        ("abstract class A{abstract func f():int} class B:A{override func f():bool{return false}}","E4401"),
+    ]{
+        failure(&Case::new(source).invoke(TARA,&["check","input.tara"]),err);
+    }
+}

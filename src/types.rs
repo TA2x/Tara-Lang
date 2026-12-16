@@ -418,6 +418,14 @@ impl<'a> Checked<'a> {
             .map(|(i, (_, t))| (i, Ty::from(*t)))
     }
 
+    fn binary(&self, op: &BinOp, lhs: Ty, rhs: Ty) -> Option<Ty> {
+        if matches!(op, BinOp::Eq | BinOp::NotEq)
+            && matches!((lhs, rhs), (Ty::Object(_), Ty::Object(_)))
+        {
+            return (self.accepts(lhs, rhs) || self.accepts(rhs, lhs)).then_some(Ty::Bool);
+        }
+        binary_result(op, lhs, rhs)
+    }
     fn accepts(&self, expected: Ty, actual: Ty) -> bool {
         expected == actual
             || matches!((expected,actual),(Ty::Object(parent),Ty::Object(child))
@@ -525,7 +533,7 @@ impl<'a> Checked<'a> {
                 }
             } else if def.name.ends_with("#init") {
                 match def.result {
-                    Some(Ty::Object(id)) => Some(id),
+                    Some(Ty::Object(id) | Ty::Record(id, _)) => Some(id),
                     _ => None,
                 }
             } else {
@@ -899,7 +907,7 @@ impl<'a> Checked<'a> {
                     let actual = self.contextual(ctx, arg, Some(ty))?;
                     require(ty, actual, arg.span, name)?;
                 }
-                Ok(Ty::from(def.annotation(*id)))
+                Ok(Ty::from(def.construction(*id)))
             }
             ExprKind::Identifier(name) => self.reference_type(ctx, name, expr.span),
             ExprKind::Assignment { name, value } => {
@@ -957,7 +965,7 @@ impl<'a> Checked<'a> {
                     let lhs = self.contextual(ctx, left, hint)?;
                     (lhs, self.contextual(ctx, right, Some(lhs))?)
                 };
-                binary_result(op, lhs, rhs).ok_or_else(|| {
+                self.binary(op, lhs, rhs).ok_or_else(|| {
                     Diagnostic::new(
                         "E4001",
                         expr.span,
@@ -1020,6 +1028,25 @@ impl<'a> Checked<'a> {
                 let receiver = self.lookup(ctx.scope, callee);
                 let target = if let Some(method) = &callee.member {
                     self.visibility(ctx, receiver, method, expr.span)?;
+                    if let Ty::Object(id) = receiver {
+                        if let Some(spec) = crate::ast::RecordDef::method(self.records, id, method)
+                            .filter(|s| s.dynamic)
+                        {
+                            if spec.params.len() != args.len() {
+                                return Err(Diagnostic::new(
+                                    "E4002",
+                                    expr.span,
+                                    format!("'{method}' expects {} argument(s)", spec.params.len()),
+                                ));
+                            }
+                            for (arg, param) in args.iter().zip(&spec.params) {
+                                let ty = Ty::from(param.unwrap());
+                                let actual = self.contextual(ctx, arg, Some(ty))?;
+                                self.require(ty, actual, arg.span, method)?;
+                            }
+                            return Ok(Ty::from(spec.result.unwrap()));
+                        }
+                    }
                     match receiver {
                         Ty::Unknown => Ty::Unknown,
                         Ty::Record(id, _) | Ty::Object(id) => {

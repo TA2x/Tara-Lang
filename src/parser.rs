@@ -37,7 +37,10 @@ impl<'src> Parser<'src> {
                 self.parse_enum()?;
                 continue;
             }
-            if matches!(self.peek_kind(), TokenKind::Struct | TokenKind::Class) {
+            if matches!(
+                self.peek_kind(),
+                TokenKind::Struct | TokenKind::Class | TokenKind::Abstract
+            ) {
                 self.parse_record(&mut program.stmts)?;
                 continue;
             }
@@ -98,6 +101,13 @@ impl<'src> Parser<'src> {
     }
 
     fn parse_record(&mut self, declarations: &mut Vec<Stmt>) -> Result<(), Diagnostic> {
+        let abstract_type = self.check(&TokenKind::Abstract);
+        if abstract_type {
+            self.advance();
+            if !self.check(&TokenKind::Class) {
+                return Err(self.error("expected class after abstract"));
+            }
+        }
         let class = self.check(&TokenKind::Class);
         let mut private = std::collections::HashSet::new();
         self.advance();
@@ -146,7 +156,12 @@ impl<'src> Parser<'src> {
             }
             if matches!(
                 self.peek_kind(),
-                TokenKind::RightBrace | TokenKind::Func | TokenKind::Public
+                TokenKind::RightBrace
+                    | TokenKind::Func
+                    | TokenKind::Public
+                    | TokenKind::Virtual
+                    | TokenKind::Override
+                    | TokenKind::Abstract
             ) || (class && matches!(self.peek_kind(), TokenKind::Identifier(n) if &**n=="init"))
             {
                 break;
@@ -158,7 +173,7 @@ impl<'src> Parser<'src> {
             }
             if supers
                 .iter()
-                .any(|&i| self.records[i as usize].methods.contains(&field))
+                .any(|&i| self.records[i as usize].methods.contains_key(&field))
             {
                 return Err(self.error("field conflicts with inherited method"));
             }
@@ -194,6 +209,7 @@ impl<'src> Parser<'src> {
             fields,
             unique,
             class,
+            abstract_type,
             base,
             supers,
             methods: Default::default(),
@@ -221,19 +237,48 @@ impl<'src> Parser<'src> {
         // hidden first parameter, and the internal name cannot be shadowed.
         while !self.check(&TokenKind::RightBrace) {
             let span = self.current.span;
-            let public = if let Some(flag) = visibility.take() {
-                flag
+            let access = if visibility.is_some() {
+                visibility.take()
+            } else if self.check(&TokenKind::Public) || (class && self.check(&TokenKind::Private)) {
+                Some(self.advance().kind == TokenKind::Public)
             } else {
-                let public = self.check(&TokenKind::Public);
-                if public || (class && self.check(&TokenKind::Private)) {
+                None
+            };
+            let required = class && self.check(&TokenKind::Abstract);
+            let overrides = class && self.check(&TokenKind::Override);
+            let dynamic = required || overrides || (class && self.check(&TokenKind::Virtual));
+            if dynamic {
+                self.advance();
+            }
+            let public = access.unwrap_or(dynamic);
+            if dynamic && !public || required && !abstract_type {
+                return Err(Diagnostic::new(
+                    "E4401",
+                    span,
+                    "virtual members are public and abstract methods require an abstract class",
+                ));
+            }
+            let mut method = if required {
+                self.expect(TokenKind::Func)?;
+                let name = self.expect_ident()?;
+                let (params, return_type) = self.signature(None)?;
+                if self.check(&TokenKind::Semicolon) {
                     self.advance();
                 }
-                public
+                StmtKind::FuncDef {
+                    public,
+                    name,
+                    params,
+                    return_type,
+                    body: vec![],
+                }
+            } else {
+                self.parse_func_def(public)?
             };
-            let mut method = self.parse_func_def(public)?;
             let StmtKind::FuncDef {
                 name: method_name,
                 params,
+                return_type,
                 ..
             } = &mut method
             else {
@@ -250,20 +295,58 @@ impl<'src> Parser<'src> {
                     "method conflicts with a field",
                 ));
             }
-            if self.records[id as usize]
-                .supers
-                .iter()
-                .any(|&i| self.records[i as usize].methods.contains(method_name))
-            {
+            let spec = crate::ast::Method {
+                params: params.iter().map(|p| p.annotation).collect(),
+                result: *return_type,
+                public,
+                dynamic,
+                required,
+            };
+            if dynamic && (spec.result.is_none() || spec.params.iter().any(Option::is_none)) {
                 return Err(Diagnostic::new(
                     "E4401",
                     span,
-                    "cannot replace an inherited non-virtual method",
+                    "virtual methods need parameter and result types",
                 ));
             }
-            self.records[id as usize]
+            if let Some(parent) =
+                base.and_then(|b| RecordDef::method(&self.records, b, method_name))
+            {
+                if !parent.dynamic || !overrides {
+                    return Err(Diagnostic::new(
+                        "E4401",
+                        span,
+                        "only virtual methods can be replaced. Use override func",
+                    ));
+                }
+                if spec.params != parent.params || spec.result != parent.result {
+                    return Err(Diagnostic::new(
+                        "E4401",
+                        span,
+                        format!("override of '{method_name}' must match the inherited signature"),
+                    ));
+                }
+            } else if overrides {
+                return Err(Diagnostic::new(
+                    "E4401",
+                    span,
+                    format!("no virtual method '{method_name}' to override"),
+                ));
+            }
+            if self.records[id as usize]
                 .methods
-                .insert(method_name.clone());
+                .insert(method_name.clone(), spec)
+                .is_some()
+            {
+                return Err(Diagnostic::new(
+                    "E2002",
+                    span,
+                    format!("duplicate method '{method_name}'"),
+                ));
+            }
+            if required {
+                continue;
+            }
             if class && !public {
                 self.records[id as usize]
                     .private
@@ -279,6 +362,21 @@ impl<'src> Parser<'src> {
                 },
             );
             declarations.push(Stmt::new(span, method));
+        }
+        if !abstract_type {
+            for &ancestor in &self.records[id as usize].supers {
+                for (method, spec) in &self.records[ancestor as usize].methods {
+                    if spec.required
+                        && RecordDef::method(&self.records, id, method).is_none_or(|m| m.required)
+                    {
+                        return Err(Diagnostic::new(
+                            "E4402",
+                            self.current.span,
+                            format!("'{name}' must implement '{method}'"),
+                        ));
+                    }
+                }
+            }
         }
         self.advance();
         Ok(())
@@ -588,7 +686,7 @@ impl<'src> Parser<'src> {
                 ),
             );
         }
-        *return_type = Some(TypeAnnotation::Object(id));
+        *return_type = Some(self.records[id as usize].construction(id));
         // Build a factory. Only the final Construct instruction publishes
         // an object, so a partially initialized self can never escape.
         let mut slots = Vec::new();
@@ -621,6 +719,24 @@ impl<'src> Parser<'src> {
         name: Rc<str>,
         legacy_type: Option<TypeAnnotation>,
     ) -> Result<StmtKind, Diagnostic> {
+        let (params, return_type) = self.signature(legacy_type)?;
+        let outer = self.in_function;
+        self.in_function = true;
+        let body = self.parse_block()?;
+        self.in_function = outer;
+        Ok(StmtKind::FuncDef {
+            public,
+            name,
+            return_type,
+            params,
+            body,
+        })
+    }
+
+    fn signature(
+        &mut self,
+        legacy_type: Option<TypeAnnotation>,
+    ) -> Result<(Vec<Parameter>, Option<TypeAnnotation>), Diagnostic> {
         self.expect(TokenKind::LeftParen)?;
         let mut params: Vec<Parameter> = Vec::new();
         if !self.check(&TokenKind::RightParen) {
@@ -648,17 +764,7 @@ impl<'src> Parser<'src> {
         } else {
             legacy_type
         };
-        let outer = self.in_function;
-        self.in_function = true;
-        let body = self.parse_block()?;
-        self.in_function = outer;
-        Ok(StmtKind::FuncDef {
-            public,
-            name,
-            return_type,
-            params,
-            body,
-        })
+        Ok((params, return_type))
     }
 
     fn parse_parameter(&mut self) -> Result<Parameter, Diagnostic> {
@@ -994,6 +1100,13 @@ impl<'src> Parser<'src> {
                     self.expect(TokenKind::RightParen)?;
                     if reference.member.is_none() {
                         if let Some(id) = self.record(&reference.text) {
+                            if self.records[id as usize].abstract_type {
+                                return Err(Diagnostic::new(
+                                    "E4402",
+                                    tok.span,
+                                    "cannot construct an abstract type",
+                                ));
+                            }
                             if self.records[id as usize].class {
                                 reference.text = format!("{}#init", reference.text).into();
                             } else {

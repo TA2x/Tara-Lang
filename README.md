@@ -26,6 +26,8 @@ maintaining the language, the runtime, and the tools around them. My
 long-term goal is to combine Python’s ease of use, Rust’s performance and
 memory efficiency, and Java’s portability through a virtual machine.
 
+Read the [design principles and library plan](docs/philosophy.md) and the [roadmap](docs/roadmap.md).
+
 ## Tara at a glance
 
 ```tara

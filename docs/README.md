@@ -17,6 +17,8 @@ portable bytecode when you want to share it.
 | Look up a keyword, operator, built-in or syntax rule | [Language reference](reference.md) |
 | Put everything together | [Build a score report](#build-a-score-report) |
 
+See [design principles and planned libraries](philosophy.md) for future work.
+
 ## Start here
 
 Install [Git](https://git-scm.com/downloads) and the current stable

@@ -1,5 +1,7 @@
 # Tara language roadmap
 
+See [Tara’s design principles and library plan](philosophy.md) for the decisions behind this roadmap.
+
 Tara supports procedural, object-oriented, functional, and generic programming
 as a design goal. The [language reference](reference.md) describes the syntax
 available in 0.8. Later entries here are plans, and their order may change.
@@ -80,15 +82,22 @@ the class and reads of uninitialized fields.
 - **0.11** adds explicit type parameters and constraints. Reuse the compiler's
   specialization machinery and enforce bounded code generation.
 
-## 0.12–0.16 · Functions, libraries, and performance
+## 0.12 onward · Libraries and production readiness
 
 | Milestone | Focus |
 | --- | --- |
-| 0.12 | Lambdas, closures, first-class functions on TVM, and lazy iterators |
-| 0.13 | Modules, imports, packages, and cross-file visibility |
-| 0.14 | Standard library, file and console I/O, `Option` and `Result` |
-| 0.15 | Concurrency and asynchronous programming with explicit ownership rules |
-| 0.16 | Profiling, optimization, and groundwork for native compilation |
+| 0.12 | Enum payloads, `Option`, `Result` and readable error handling |
+| 0.13 | Modules, Python-style imports, aliases, multi-file projects and visibility |
+| 0.14 | Versioned C ABI, Rust adapters and trusted native packages |
+| 0.15 | Core standard library, file and console I/O, collections and testing |
+| 0.16 | Integrated package manager, local and Git dependencies, lockfiles and a shared cache |
+| 0.17 | Lambdas, closures, first-class functions on TVM and lazy iterators |
+| 0.18 | Concurrency and asynchronous programming with explicit ownership rules |
+| 0.19 | Networking, HTTP, JSON and database integration |
+| 0.20 | Profiling, optimization and groundwork for native compilation |
+| 0.21 onward | Security, compatibility, tooling and production application trials |
+| 1.0 | Stable language, runtime, library and package contracts |
+| After 1.0 | Gradual compiler self-hosting and ecosystem expansion |
 
 Each milestone should ship with runnable examples, diagnostics, editor
 support, and tests that compare execution modes. New bytecode features

@@ -43,6 +43,13 @@ impl<'src> Parser<'src> {
             TokenKind::While => self.parse_while()?,
             TokenKind::For => self.parse_for()?,
             TokenKind::Func => self.parse_func_def()?,
+            TokenKind::Public => {
+                if self.depth != 0 {
+                    return Err(self.error("public functions must be declared at file scope"));
+                }
+                self.advance();
+                self.parse_func_def()?
+            }
             _ => self.parse_expr_stmt()?,
         };
 
@@ -157,7 +164,7 @@ impl<'src> Parser<'src> {
     fn parse_func_def(&mut self) -> Result<StmtKind, Diagnostic> {
         self.expect(TokenKind::Func)?;
 
-        let return_type = if self.peek_is_type() {
+        let legacy_type = if self.peek_is_type() {
             Some(self.parse_type_annotation()?)
         } else {
             None
@@ -183,6 +190,15 @@ impl<'src> Parser<'src> {
         }
 
         self.expect(TokenKind::RightParen)?;
+        let return_type = if self.check(&TokenKind::Colon) {
+            if legacy_type.is_some() {
+                return Err(self.error("duplicate return type. Write func name(...): Type"));
+            }
+            self.advance();
+            Some(self.parse_type_annotation()?)
+        } else {
+            legacy_type
+        };
         let outer = self.in_function;
         self.in_function = true;
         let body = self.parse_block()?;
@@ -281,26 +297,45 @@ impl<'src> Parser<'src> {
     fn parse_assignment_inner(&mut self) -> Result<Expr, Diagnostic> {
         let lhs = self.parse_binary(1)?;
 
-        if self.check(&TokenKind::Equal) {
-            self.advance();
-            let rhs = self.parse_assignment()?;
-            match lhs.kind {
-                ExprKind::Identifier(name) => Ok(Expr::new(
-                    lhs.span,
-                    ExprKind::Assignment {
-                        name,
-                        value: Box::new(rhs),
-                    },
-                )),
-                _ => Err(Diagnostic::new(
-                    "E1001",
-                    lhs.span,
-                    "invalid assignment target",
-                )),
-            }
-        } else {
-            Ok(lhs)
+        let op = match self.peek_kind() {
+            TokenKind::Equal => None,
+            TokenKind::Compound(c) => Some(match c {
+                '+' => BinOp::Add,
+                '-' => BinOp::Sub,
+                '*' => BinOp::Mul,
+                '/' => BinOp::Div,
+                '%' => BinOp::Mod,
+                _ => unreachable!("lexer only emits arithmetic assignments"),
+            }),
+            _ => return Ok(lhs),
+        };
+        let span = self.advance().span;
+        let ExprKind::Identifier(name) = lhs.kind else {
+            return Err(Diagnostic::new(
+                "E1001",
+                lhs.span,
+                "invalid assignment target",
+            ));
+        };
+        let mut rhs = self.parse_assignment()?;
+        // A name has no side effects. Evaluate its old value before the RHS.
+        if let Some(op) = op {
+            rhs = Expr::new(
+                span,
+                ExprKind::BinaryOp {
+                    left: Box::new(Expr::new(lhs.span, ExprKind::Identifier(name.clone()))),
+                    op,
+                    right: Box::new(rhs),
+                },
+            );
         }
+        Ok(Expr::new(
+            lhs.span,
+            ExprKind::Assignment {
+                name,
+                value: Box::new(rhs),
+            },
+        ))
     }
 
     // Higher precedence binds more tightly. Parsing the right operand

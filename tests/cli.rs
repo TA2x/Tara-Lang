@@ -397,3 +397,18 @@ fn ir_exposes_lazy_edges_back_edges_and_recursive_calls() {
     assert!(out.stdout.is_empty());
     assert!(String::from_utf8(out.stderr).unwrap().contains("E4001"));
 }
+
+#[test]
+fn return_annotations_follow_the_parameter_list() {
+    expect("make health=100 public func damage(amount: int): void { health -= amount } damage(15) show(health)", "85\n");
+    expect(
+        "public func fact(n:int):int { if(n<2){return 1} return n*fact(n-1) } show(fact(5))",
+        "120\n",
+    );
+    expect("make x=3 x+=(x=4) x*=3 x/=2 x%=6 show(x)", "4\n");
+    rejects("func int f():int{return 1}", "duplicate return type");
+    rejects("func f():void{return 1}", "expected nil");
+    rejects("func f():int{}", "expected int");
+    rejects("func f(){public func g(){}}", "file scope");
+    rejects("public make x=1", "expected 'func'");
+}

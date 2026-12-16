@@ -34,6 +34,11 @@ impl<'src> Lexer<'src> {
                 }
                 Some('"') => self.scan_string(),
 
+                Some(ch @ ('+' | '-' | '*' | '/' | '%')) if self.peek_next() == Some('=') => {
+                    self.advance();
+                    self.advance();
+                    TokenKind::Compound(ch)
+                }
                 Some('+') => {
                     self.advance();
                     TokenKind::Plus
@@ -197,6 +202,7 @@ impl<'src> Lexer<'src> {
         let word = &self.source[start..self.cursor];
 
         match word {
+            "public" => TokenKind::Public,
             "make" => TokenKind::Make,
             "show" => TokenKind::Show,
             "if" => TokenKind::If,

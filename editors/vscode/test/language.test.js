@@ -76,6 +76,11 @@ test('TextMate recognizes Tara types, functions, comments, and multiline strings
   for (const word of ['trait','virtual','abstract','override','super']) {
     assert.equal(lex(word)[0][1], 'storage.type.tara');
   }
+  const generic = Object.fromEntries(lex('func twice<T: Number>(x: T): T {'));
+  assert.equal(generic.twice, 'entity.name.function.tara');
+  assert.equal(generic.Number, 'entity.name.type.tara');
+  assert.equal(generic.x, 'variable.parameter.tara');
+  assert.equal(Object.fromEntries(lex('show(twice<int32>(1))')).twice, 'entity.name.function.call.tara');
   registry.dispose();
 });
 

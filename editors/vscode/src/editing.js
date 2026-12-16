@@ -100,6 +100,21 @@ function contextAt(prefix, receiver) {
       if (t === 'func' || t === 'for' || (visible && t === 'init' && !header)) {
         const exported = traits.has(scope) || ['public', 'virtual', 'override', 'abstract'].includes(last);
         header = { kind: t, names: new Map(), depth, public: exported };
+      } else if (header?.kind === 'func' && depth === header.depth && t === '<' && scope.has(last)) {
+        header.generics = true;
+      } else if (header?.generics && t === '>') {
+        header.generics = false;
+      } else if (header?.generics && identifier.test(t)) {
+        if (last === '<' || last === ',') {
+          header.names.set(t, 'TypeParameter');
+          header.members = new Map();
+          bind(header.names, t, header.members);
+        } else if (last === ':' || last === '+') {
+          const bound = declarations.get(t);
+          for (const name of publicMembers.get(bound) ?? []) {
+            header.members?.set(name, bound.get(name));
+          }
+        }
       } else if (t === '{') {
         const inner = header?.names ?? new Map();
         if (['struct', 'class', 'trait'].includes(header?.kind)) {
@@ -138,7 +153,7 @@ function contextAt(prefix, receiver) {
         } else if (last === ':' || last === '=') {
           const target = header?.names.has(beforeLast) ? header.names : scope;
           if (target.has(beforeLast)) {
-            const fields = declarations.get(t) ?? lookup(t);
+            const fields = declarations.get(t) ?? bindings.get(target)?.get(t) ?? lookup(t);
             if (fields) bind(target, beforeLast, fields);
           }
         } else if (last === 'make' || last === 'const') {
@@ -171,11 +186,38 @@ function contextAt(prefix, receiver) {
   const names = new Map();
   for (const scope of scopes) for (const [name, kind] of scope) names.set(name, kind);
   if (header) for (const entry of header.names) names.set(...entry);
+  if (header?.generics && last === ':') {
+    for (const name of ['Number', 'Integer']) if (!names.has(name)) names.set(name, 'TypeParameter');
+  }
   return names;
 }
 
 const binary = /^(?:[-+*/%=!<>]=|[=<>+*/%]|&&|\|\|)$/;
+// Compact only type lists followed by a parameter or argument list.
+// Keep comparisons such as x < y and x < int32(4) spaced normally.
+function callAngles(tokens) {
+  const angles = new Set();
+  for (let i = 1; i < tokens.length; i++) {
+    if (tokens[i] !== '<' || !identifier.test(tokens[i - 1])) continue;
+    let depth = 1;
+    for (let j = i + 1; j < tokens.length; j++) {
+      const t = tokens[j];
+      if (t === '<' && ['Array', 'Weak'].includes(tokens[j - 1]) && depth === 1) depth++;
+      else if (t === '>') {
+        if (--depth) continue;
+        if (tokens[j + 1] === '(') {
+          for (let k = i; k <= j; k++) if (['<', '>'].includes(tokens[k])) angles.add(k);
+        }
+        i = j;
+        break;
+      } else if (!identifier.test(t) && ![':', '+', ','].includes(t)) break;
+    }
+  }
+  return angles;
+}
+
 function spaced(tokens) {
+  const angles = callAngles(tokens);
   let result = '';
   let previous;
   let unary = false;
@@ -184,14 +226,14 @@ function spaced(tokens) {
     // Only compact angle brackets in annotations. The scanner reads
     // the final two characters of Array<byte>= as a single operator.
     if (previous === ':' && tokens[i + 1] === '<' && ['>', '>='].includes(tokens[i + 3]) &&
-        ((t === 'Array' && types.has(tokens[i + 2])) || (t === 'Weak' && identifier.test(tokens[i + 2])))) {
+        (['Array', 'Weak'].includes(t) && identifier.test(tokens[i + 2]))) {
       t += '<' + tokens[i + 2] + '>';
       i += 3;
       if (tokens[i] === '>=') t += ' =';
     }
     const prefixMinus = t === '-' && (!previous || binary.test(previous) ||
       ['(', '{', '}', ',', ';', 'match', 'return', '!', '-', 'and', 'or'].includes(previous));
-    const tight = !previous || ['(', '!', '.'].includes(previous) || t === '.' || unary ||
+    const tight = angles.has(i) || angles.has(i - 1) || !previous || ['(', '!', '.'].includes(previous) || t === '.' || unary ||
       [')', ',', ';', ':'].includes(t) || (previous === '{' && t === '}') ||
       (t === '(' && identifier.test(previous) && !['if', 'match', 'while', 'for', 'return', 'and', 'or'].includes(previous));
     if (!tight) result += ' ';

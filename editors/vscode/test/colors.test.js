@@ -83,3 +83,10 @@ test('record names, methods and pattern arrows retain theme roles', () => {
   assert.equal(roles.self, 'Keywords');
   assert.deepEqual(colors('enum Status'), [['enum','Keywords'],['Status','Types']]);
 });
+
+test('generic declarations and calls use function and type colors', () => {
+  const palette = Object.fromEntries(colors('func id<T: Number>(x: T): T {return id<int>(1)}'));
+  assert.equal(palette.id,'Functions');
+  assert.equal(palette.T,'Types');
+  assert.equal(palette.Number,'Types');
+});

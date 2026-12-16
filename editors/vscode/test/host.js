@@ -82,7 +82,13 @@ async function run() {
   await replace(shape + 'class Square:Shape{}');
   await waitFor(() => diagnostics().some(d => d.code === 'E4402'), 'missing abstract method');
   const square = 'class Square:Shape, Named {override func area():int{return 9} public func name():String{return "square"}}\n';
-  const typed = shape + square + 'make item:Shape=Square()\nshow(item.area())\n' + meter + 'make w: Weak<Meter> = weak(m)\nshow(alive(w), m.read())\n' + player + 'damage(25)\nenum Status { Active, Out }\n' +
+  await replace('func twice<T:Number>(x:T):T{return x+x}\nshow(twice(true))');
+  await waitFor(() => diagnostics().some(d => d.code === 'E4502'), 'generic constraint check');
+  await replace(shape + 'func label<T:Named>(item:T):String {return item.');
+  const bounded = await commands.executeCommand('vscode.executeCompletionItemProvider', doc.uri,
+    doc.positionAt(doc.getText().length));
+  assert.ok(bounded.items.some(i => i.label === 'name' && i.kind === vscode.CompletionItemKind.Method));
+  const typed = shape + square + 'func twice<T:Number>(x:T):T{return x+x}\nshow(twice<int32>(9))\n' + 'make item:Shape=Square()\nshow(item.area())\n' + meter + 'make w: Weak<Meter> = weak(m)\nshow(alive(w), m.read())\n' + player + 'damage(25)\nenum Status { Active, Out }\n' +
     'match Status.Active { Status.Active => { show(p.health) } Status.Out => {} }\n' +
     'public func showHealth(value: int32): void { show(value) }\n' +
     'make health: int32 = 100\nhealth -= 25\nshowHealth(health)\nmake bytes: Array<byte> = array(0, 255)\nshow(bytes)\n';

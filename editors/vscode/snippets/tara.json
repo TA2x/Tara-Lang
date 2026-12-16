@@ -75,6 +75,10 @@
     "prefix": "public",
     "body": ["public func ${1:display}(${2:value}: ${3:int32}): ${4:void} {", "\t${5:show($2)}", "}$0"]
   },
+  "Constrained generic function": {
+    "prefix": "bounded",
+    "body": ["func ${1:twice}<${2:T}: ${3:Number}>(${4:value}: $2): $2 {", "\treturn $4 + $4", "}$0"]
+  },
   "Generic function": {
     "prefix": "generic",
     "body": ["func ${1:identity}(${2:value}) {", "\treturn $2", "}$0"]

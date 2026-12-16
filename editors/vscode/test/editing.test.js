@@ -97,3 +97,21 @@ test('derived classes suggest public base methods and trait defaults', () => {
   assert.ok(!members.has('n'));
   assert.equal(format('class A:B,C{\ninit(){super(1)}\n}', '  '), 'class A: B, C {\n  init() { super(1) }\n}');
 });
+
+test('generic parameters and public constraint members stay inside their function', () => {
+  const defs = 'trait Named{func name():String} class Base{func hide(){} public func showName(){}} ';
+  const prefix = defs + 'func f<T:Base+Named,U>(x:T,y:U){';
+  assert.equal(contextAt(prefix).get('T'), 'TypeParameter');
+  assert.equal(contextAt(prefix).get('U'), 'TypeParameter');
+  assert.deepEqual([...contextAt(prefix+'x.', 'x').keys()], ['showName','name']);
+  assert.ok(!contextAt(prefix+'}').has('T'));
+  assert.ok(contextAt('func twice<T:').has('Number'));
+});
+
+test('format type constraints, nested arguments and comparisons', () => {
+  const source = 'func f<T:A+B,U>(x:Array<T>,y:U):U{\nreturn pick<Array<T>, U>(x,y)\n}';
+  const output = 'func f<T: A + B, U>(x: Array<T>, y: U): U {\n  return pick<Array<T>, U>(x, y)\n}';
+  assert.equal(format(source,'  '),output);
+  assert.equal(format(output,'  '),output);
+  assert.equal(format('show(a<b,a<int32(3),f<int>(1))','  '), 'show(a < b, a < int32(3), f<int>(1))');
+});

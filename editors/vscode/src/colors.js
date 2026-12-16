@@ -7,7 +7,8 @@ const words = new Set(keywords);
 function role(word, previous, beforePrevious, line, end) {
   if (word === '#') return 'Comments';
   if (word === '"') return 'Strings';
-  if (previous === '<' && beforePrevious === 'Weak' && /^[A-Za-z_]/.test(word)) return 'Types';
+  if (previous === '<' && (['Array', 'Weak'].includes(beforePrevious) ||
+      /^\s*[:,>]/.test(line.slice(end))) && /^[A-Za-z_]/.test(word)) return 'Types';
   if (types.has(word) || (['struct', 'class', 'trait', 'enum', ':'].includes(previous) && /^[A-Za-z_]/.test(word))) return 'Types';
   if (/^(?:true|false|nil)$/.test(word) || /^\d/.test(word)) return 'Literals';
   if (words.has(word) || ['!', '&&', '||'].includes(word)) return 'Keywords';
@@ -16,7 +17,7 @@ function role(word, previous, beforePrevious, line, end) {
   if (!/^[a-zA-Z_]/.test(word)) return;
   if (previous === 'func' || (beforePrevious === 'func' && types.has(previous))) return 'Functions';
   if (word === 'show') return 'Built-ins';
-  if (previous !== 'make' && previous !== 'const' && /^\s*\(/.test(line.slice(end))) {
+  if (previous !== 'make' && previous !== 'const' && /^\s*(?:<[\w\s,:+<>]+>\s*)?\(/.test(line.slice(end))) {
     return previous !== '.' && Object.hasOwn(builtins, word) ? 'Built-ins' : 'Functions';
   }
   return 'Names';

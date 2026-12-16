@@ -21,11 +21,14 @@
     },
     {
       "name": "meta.function.parameters.tara",
-      "begin": "\\b(func)\\s+(?:(int|u?int(?:8|16|32|64|128)|byte|float(?:32|64)?|bool|char|String|Text|void)\\s+)?([A-Za-z_][A-Za-z_0-9]*)\\s*\\(",
+      "begin": "\\b(func)\\s+(?:(int|u?int(?:8|16|32|64|128)|byte|float(?:32|64)?|bool|char|String|Text|void)\\s+)?([A-Za-z_][A-Za-z_0-9]*)\\s*(<[^(){}<>]*>\\s*)?\\(",
       "beginCaptures": {
         "1": { "name": "storage.type.function.tara" },
         "2": { "name": "support.type.primitive.tara" },
-        "3": { "name": "entity.name.function.tara" }
+        "3": { "name": "entity.name.function.tara" },
+        "4": { "name": "meta.type.parameters.tara", "patterns": [
+          { "name": "entity.name.type.tara", "match": "[A-Za-z_][A-Za-z_0-9]*" }
+        ] }
       },
       "end": "\\)|(?=\\{|\\b(?:func|make|const|public|return|show)\\b)",
       "patterns": [
@@ -57,9 +60,9 @@
     { "name": "constant.numeric.tara", "match": "\\b[0-9]+(?:\\.[0-9]+)?\\b" },
     { "name": "keyword.operator.logical.tara", "match": "\\b(?:and|or)\\b|&&|\\|\\||!(?!=)" },
     { "name": "keyword.operator.tara", "match": "=>|[=!<>]=?|[-+*/%]=?" },
-    { "name": "entity.name.function.call.tara", "match": "(?<=\\.)[A-Za-z_][A-Za-z_0-9]*(?=\\s*\\()" },
+    { "name": "entity.name.function.call.tara", "match": "(?<=\\.)[A-Za-z_][A-Za-z_0-9]*(?=\\s*(?:<[\\w\\s,<>]+>\\s*)?\\()" },
     { "name": "support.function.builtin.tara", "match": "\\b(?:show|weak|alive|upgrade|array|text|move|clone|view_mut|view|len|get|set|push)\\b(?=\\s*\\()" },
-    { "name": "entity.name.function.call.tara", "match": "\\b[A-Za-z_][A-Za-z_0-9]*(?=\\s*\\()" },
+    { "name": "entity.name.function.call.tara", "match": "\\b[A-Za-z_][A-Za-z_0-9]*(?=\\s*(?:<[\\w\\s,<>]+>\\s*)?\\()" },
     { "name": "variable.other.readwrite.tara", "match": "\\b[A-Za-z_][A-Za-z_0-9]*\\b" },
     { "include": "#separator" }
   ],

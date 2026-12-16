@@ -988,3 +988,48 @@ fn rejects_non_exhaustive_mistyped_or_unreachable_match_arms() {
         failure(&Case::new(src).invoke(TARA, &["check", "input.tara"]), msg);
     }
 }
+
+#[test]
+fn collection_fields_are_accessed_in_place_and_checked_by_the_verifier() {
+    let case = Case::new(
+        r#"
+struct Log {
+    bytes:Array<byte>
+    name:Text
+    id:int
+    func append(x:byte) {
+        push(bytes,x)
+        push(self.name,"!")
+    }
+    func first():byte {return get(bytes,0)}
+}
+make log=Log(array(1),text("Hi"),1)
+log.append(255)
+show(log.first(),len(log.bytes),len(log.name))
+make saved=clone(log.bytes)
+set(log.bytes,0,7)
+show(saved,clone(log.bytes),log.name)
+    "#,
+    );
+    let bytes = fs::read(case.build()).unwrap();
+    for field in [0, 2, 3, 4, u16::MAX] {
+        let mut m = format::decode(&bytes).unwrap();
+        m.functions[0].blocks[0]
+            .ops
+            .iter_mut()
+            .find(|op| op.code == format::Code::Set)
+            .unwrap()
+            .c = field;
+        assert!(verify(m).is_err());
+    }
+    let out = case.compare();
+    success(&out);
+    assert_eq!(out.stdout, b"123\n[1, 255][7, 255]Hi!\n");
+    for op in ["view(a.items)", "view_mut(a.items)", "push(a.items,256)"] {
+        let src = format!("struct A{{items:Array<byte>}} make a=A(array()) {op}");
+        assert!(!Case::new(&src)
+            .invoke(TARA, &["check", "input.tara"])
+            .status
+            .success());
+    }
+}

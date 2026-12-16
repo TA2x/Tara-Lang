@@ -60,7 +60,7 @@ fn store(dst: &mut [u8], value: &Value) {
     }
 }
 
-pub(super) fn contents(frame: &[Value], r: Id) -> Contents<'_> {
+pub(super) fn contents(frame: &[Value], r: Id, field: Id) -> Contents<'_> {
     if let Value::Slice(v) = &frame[r as usize] {
         let range = v.start as usize..v.end as usize;
         let Value::Owned(buf) = &frame[v.owner as usize] else {
@@ -75,7 +75,11 @@ pub(super) fn contents(frame: &[Value], r: Id) -> Contents<'_> {
             Buffer::Text(s) => Contents::Text(&s[range]),
         };
     }
-    let Value::Owned(buf) = &frame[r as usize] else {
+    let value = match &frame[r as usize] {
+        Value::Record(_, fields) => &fields[field as usize - 1],
+        value => value,
+    };
+    let Value::Owned(buf) = value else {
         unreachable!("verified owner")
     };
     match &**buf {
@@ -85,8 +89,14 @@ pub(super) fn contents(frame: &[Value], r: Id) -> Contents<'_> {
     }
 }
 
-fn owner(frame: &mut [Value], r: Id) -> &mut Buffer {
-    let Value::Owned(buf) = &mut frame[r as usize] else {
+fn owner(frame: &mut [Value], r: Id, field: Id) -> &mut Buffer {
+    let value = match &mut frame[r as usize] {
+        Value::Record(_, fields) => {
+            &mut std::rc::Rc::get_mut(fields).expect("unique resource")[field as usize - 1]
+        }
+        value => value,
+    };
+    let Value::Owned(buf) = value else {
         unreachable!("verified owner")
     };
     buf
@@ -109,6 +119,7 @@ pub(super) fn operate(
     dest: Kind,
     frame: &mut [Value],
     args: &[Id],
+    field: Id,
     limits: &mut Limits,
 ) -> Result<Value, String> {
     use Code::*;
@@ -136,7 +147,7 @@ pub(super) fn operate(
             Buffer::Text(s.to_string())
         }
         Borrow | BorrowMut => {
-            let source = contents(frame, args[0]);
+            let source = contents(frame, args[0], field);
             let (start, end) = if args.len() == 1 {
                 (0, source.len())
             } else {
@@ -157,7 +168,7 @@ pub(super) fn operate(
                 kind: dest,
             }));
         }
-        CopyBuffer => match contents(frame, args[0]) {
+        CopyBuffer => match contents(frame, args[0], field) {
             Contents::Array(v) => {
                 charge(limits, v.len() * 8)?;
                 Buffer::Array(v.to_vec())
@@ -174,8 +185,8 @@ pub(super) fn operate(
                 Buffer::Text(s.to_owned())
             }
         },
-        Len => return Ok(Int(contents(frame, args[0]).len() as i64)),
-        Get => return contents(frame, args[0]).get(index(arg(1))?),
+        Len => return Ok(Int(contents(frame, args[0], field).len() as i64)),
+        Get => return contents(frame, args[0], field).get(index(arg(1))?),
         Set => {
             let i = index(arg(1))?;
             let value = arg(2).clone();
@@ -188,7 +199,7 @@ pub(super) fn operate(
                 }
                 _ => (args[0], i),
             };
-            match owner(frame, r) {
+            match owner(frame, r, field) {
                 Buffer::Array(v) => *v.get_mut(i).ok_or("index out of bounds")? = integer(&value),
                 Buffer::Packed(p) => {
                     let width = p.element.element_width().unwrap();
@@ -205,20 +216,20 @@ pub(super) fn operate(
             match arg(1).clone() {
                 Int(n) => {
                     charge(limits, 8)?;
-                    let Buffer::Array(v) = owner(frame, args[0]) else {
+                    let Buffer::Array(v) = owner(frame, args[0], field) else {
                         unreachable!()
                     };
                     v.push(n);
                 }
                 Str(s) => {
                     charge(limits, s.len())?;
-                    let Buffer::Text(v) = owner(frame, args[0]) else {
+                    let Buffer::Text(v) = owner(frame, args[0], field) else {
                         unreachable!()
                     };
                     v.push_str(&s);
                 }
                 value => {
-                    let Buffer::Packed(p) = owner(frame, args[0]) else {
+                    let Buffer::Packed(p) = owner(frame, args[0], field) else {
                         unreachable!()
                     };
                     let width = p.element.element_width().unwrap();

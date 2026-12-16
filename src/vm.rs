@@ -57,7 +57,7 @@ fn show(
     for &r in args {
         match &slots[r as usize] {
             Value::Nil => line.push_str("nil"),
-            Value::Owned(_) | Value::Slice(_) => match buffer::contents(slots, r) {
+            Value::Owned(_) | Value::Slice(_) => match buffer::contents(slots, r, 0) {
                 values @ (buffer::Contents::Array(_) | buffer::Contents::Packed(..)) => {
                     line.push('[');
                     for i in 0..values.len() {
@@ -216,7 +216,7 @@ fn dispatch(
                         .fuel
                         .checked_sub(args.len() as u64)
                         .ok_or("instruction limit exceeded")?;
-                    buffer::operate(code, f.slots[a as usize], frame, args, limits)?
+                    buffer::operate(code, f.slots[a as usize], frame, args, c, limits)?
                 }
                 Cast => {
                     let n = match left() {

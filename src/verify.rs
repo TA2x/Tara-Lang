@@ -263,15 +263,34 @@ fn instruction(
             k
         }
         NewArray | NewText | CopyBuffer | Len | Get | Set | Push | Borrow | BorrowMut => {
-            if c != 0 {
-                return Err("reserved buffer operand".into());
-            }
             let args = list(b)?;
             charge(budget, args.len())?;
             for &r in args {
                 get(r)?;
             }
-            let ty = |i: usize| f.slots[args[i] as usize];
+            let projected = if c == 0 {
+                None
+            } else {
+                if !matches!(code, CopyBuffer | Len | Get | Set | Push) {
+                    return Err("reserved buffer operand".into());
+                }
+                let source = get(*args.first().ok_or("missing struct source")?)?;
+                let field = *fields(source)?
+                    .get(c as usize - 1)
+                    .ok_or("invalid buffer field")?;
+                if !field.owned() {
+                    return Err("expected an owned buffer field".into());
+                }
+                Some(field)
+            };
+            let ty = |i: usize| {
+                let k = f.slots[args[i] as usize];
+                if i == 0 {
+                    projected.unwrap_or(k)
+                } else {
+                    k
+                }
+            };
             let result = match (code, args.len()) {
                 (NewArray, _) => {
                     let dest = kind(f, a)?;

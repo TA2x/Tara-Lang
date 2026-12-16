@@ -860,7 +860,7 @@ impl<'a> Checked<'a> {
             }
             ExprKind::Builtin { op, args } => {
                 self.collections = true;
-                if op.needs_place() && args.first().and_then(Expr::variable).is_none() {
+                if op.needs_place() && args.first().and_then(|arg| op.source(arg)).is_none() {
                     return Err(Diagnostic::new(
                         "E4100",
                         expr.span,

@@ -64,8 +64,11 @@ fn operation(out: &mut impl Write, op: &Op<'_>, ty: Ty) -> io::Result<()> {
         },
         Op::Take(p, _) => write!(out, "move s{}.{}", p.scope, p.slot),
         Op::Access(p) => write!(out, "access s{}.{}", p.scope, p.slot),
-        Op::Builtin(op, args, _) => {
+        Op::Builtin(op, args, field, _) => {
             write!(out, "{op:?}")?;
+            if let Some(i) = field {
+                write!(out, ".field({i})")?;
+            }
             registers(out, args)
         }
         Op::Load(p) => write!(out, "load s{}.{}", p.scope, p.slot),

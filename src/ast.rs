@@ -100,9 +100,13 @@ pub enum ExprKind {
 
 impl Expr {
     pub fn variable(&self) -> Option<&Reference> {
+        self.place().filter(|r| r.member.is_none())
+    }
+
+    fn place(&self) -> Option<&Reference> {
         match &self.kind {
-            ExprKind::Identifier(r) if r.member.is_none() => Some(r),
-            ExprKind::Grouped(inner) => inner.variable(),
+            ExprKind::Identifier(r) => Some(r),
+            ExprKind::Grouped(inner) => inner.place(),
             _ => None,
         }
     }
@@ -137,6 +141,13 @@ impl Builtin {
             "view_mut" => Self::ViewMut,
             _ => return None,
         })
+    }
+
+    pub fn source(self, arg: &Expr) -> Option<&Reference> {
+        match self {
+            Self::Len | Self::Get | Self::Set | Self::Push | Self::Clone => arg.place(),
+            _ => arg.variable(),
+        }
     }
 
     pub fn needs_place(self) -> bool {

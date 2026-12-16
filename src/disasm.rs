@@ -55,6 +55,9 @@ pub fn disassemble(program: &Verified, out: &mut impl Write) -> io::Result<()> {
                     | Borrow | BorrowMut => {
                         write!(out, "r{a}, ")?;
                         args(out, &f.lists[b as usize])?;
+                        if c != 0 {
+                            write!(out, " field {}", c - 1)?;
+                        }
                     }
                     Cast | NegN | Take | Move | ToFloat | NegI | NegF | Not => {
                         write!(out, "r{a}, r{b}")?

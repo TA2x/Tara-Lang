@@ -163,7 +163,7 @@ impl Layout {
                                 touch(*b, pos);
                             }
                             Op::Construct(_, args)
-                            | Op::Builtin(_, args, _)
+                            | Op::Builtin(_, args, ..)
                             | Op::Call { args, .. } => {
                                 for &a in args {
                                     touch(a, pos);
@@ -396,7 +396,7 @@ fn function<'a>(
                         Op::Field(_, _, span)
                         | Op::Update(_, _, _, span)
                         | Op::Take(_, span)
-                        | Op::Builtin(_, _, span),
+                        | Op::Builtin(_, _, _, span),
                     )
                     | Instruction::Show(_, span) => {
                         spans.insert((blocks.len(), ops.len()), *span);
@@ -470,7 +470,7 @@ fn function<'a>(
                         Op::Constant(lit) => (Code::Const, pool.constant(lit)?, 0),
                         Op::Closure(_) | Op::Access(_) => continue,
                         Op::Take(p, _) => (Code::Take, layout.local(plan, f.root, *p)?, 0),
-                        Op::Builtin(op, args, _) => {
+                        Op::Builtin(op, args, field, _) => {
                             let code = match op {
                                 Builtin::Array => Code::NewArray,
                                 Builtin::Text => Code::NewText,
@@ -483,7 +483,11 @@ fn function<'a>(
                                 Builtin::Clone => Code::CopyBuffer,
                                 Builtin::Move => return Err("unlowered move".into()),
                             };
-                            (code, list(&layout, &mut lists, args)?, 0)
+                            (
+                                code,
+                                list(&layout, &mut lists, args)?,
+                                field.map(|i| id(i + 1)).transpose()?.unwrap_or(0),
+                            )
                         }
                         Op::Load(_) if a == NONE => continue,
                         Op::Load(p) => (Code::Move, layout.local(plan, f.root, *p)?, 0),

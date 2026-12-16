@@ -48,7 +48,7 @@ enum Op<'a> {
     Load(Place),
     Take(Place, Span),
     Access(Place),
-    Builtin(Builtin, Vec<Reg>, Span),
+    Builtin(Builtin, Vec<Reg>, Option<usize>, Span),
     Closure(usize),
     Unary(&'a UnOp, Reg),
     Binary(&'a BinOp, Reg, Reg),
@@ -438,17 +438,25 @@ impl<'p, 'a> Builder<'p, 'a> {
         span: Span,
     ) -> Result<Reg, String> {
         let mut regs = Vec::with_capacity(args.len());
+        let mut projection = None;
         if let Some(name) = place {
             if op == Builtin::Move {
                 return Ok(self.load(scope, name, span));
             }
             let place = self.plan.place(scope, name);
-            regs.push(self.emit(Op::Access(place), self.plan.lookup(scope, name)));
+            let ty = self.plan.lookup(scope, name);
+            if let Some(member) = &name.member {
+                projection = Some(self.plan.field(ty, member).ok_or("unknown field")?);
+            }
+            regs.push(self.emit(Op::Access(place), ty));
         }
         for arg in &args[regs.len()..] {
             regs.push(self.expr(scope, arg)?);
         }
-        let types = regs.iter().map(|&r| self.ty(r)).collect::<Vec<_>>();
+        let mut types = regs.iter().map(|&r| self.ty(r)).collect::<Vec<_>>();
+        if let Some((_, ty)) = projection {
+            types[0] = ty;
+        }
         let empty = if op == Builtin::Array && args.is_empty() {
             self.plan
                 .empty_arrays
@@ -458,7 +466,7 @@ impl<'p, 'a> Builder<'p, 'a> {
             None
         };
         let ty = builtin_type(op, &types, empty).ok_or("invalid collection arguments")?;
-        Ok(self.emit(Op::Builtin(op, regs, span), ty))
+        Ok(self.emit(Op::Builtin(op, regs, projection.map(|(i, _)| i), span), ty))
     }
 
     fn args(&mut self, scope: usize, args: &'a [Expr]) -> Result<Vec<Reg>, String> {
@@ -557,7 +565,7 @@ impl<'p, 'a> Builder<'p, 'a> {
             }
             ExprKind::Builtin { op, args } => {
                 let place = if op.needs_place() {
-                    args.first().and_then(Expr::variable)
+                    args.first().and_then(|arg| op.source(arg))
                 } else {
                     None
                 };

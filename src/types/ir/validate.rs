@@ -242,8 +242,20 @@ fn function(plan: &Checked<'_>, module: &Module<'_>, f: &Function<'_>) -> Result
                         Op::Load(_) | Op::Take(..) | Op::Access(_) => {
                             return Err("invalid slot access".into())
                         }
-                        Op::Builtin(op, args, _) => {
-                            let types = args.iter().map(get).collect::<Result<Vec<_>, _>>()?;
+                        Op::Builtin(op, args, field, _) => {
+                            let mut types = args.iter().map(get).collect::<Result<Vec<_>, _>>()?;
+                            if let Some(i) = field {
+                                let Some(Ty::Record(id, true)) = types.first() else {
+                                    return Err("expected an owning struct".into());
+                                };
+                                types[0] = Ty::from(
+                                    plan.records[*id as usize]
+                                        .fields
+                                        .get(*i)
+                                        .ok_or("unknown field")?
+                                        .1,
+                                );
+                            }
                             let empty = match f.registers[*r] {
                                 Ty::Array(k) => Some(k),
                                 _ => None,

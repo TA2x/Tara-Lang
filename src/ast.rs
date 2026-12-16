@@ -25,6 +25,8 @@ pub enum TypeAnnotation {
     Float,
     Bool,
     Str,
+    Char,
+    Text,
     Void,
 }
 
@@ -56,6 +58,7 @@ pub enum ExprKind {
     },
     Float(f64),
     StringLit(String),
+    Char(char),
     Boolean(bool),
     Nil,
     Identifier(Reference),

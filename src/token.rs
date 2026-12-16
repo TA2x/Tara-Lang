@@ -33,6 +33,9 @@ pub enum TokenKind {
     TypeFloat,
     TypeBool,
     TypeString,
+    TypeText,
+    TypeChar,
+    Char(char),
     TypeVoid,
 
     // Arithmetic
@@ -96,6 +99,9 @@ impl TokenKind {
             TokenKind::TypeInt => "int".into(),
             TokenKind::TypeFloat => "float".into(),
             TokenKind::TypeBool => "bool".into(),
+            TokenKind::TypeText => "Text".into(),
+            TokenKind::TypeChar => "char".into(),
+            TokenKind::Char(ch) => format!("{ch:?}"),
             TokenKind::TypeString => "String".into(),
             TokenKind::TypeVoid => "void".into(),
             TokenKind::Plus => "+".into(),

@@ -26,7 +26,7 @@ macro_rules! tags {
 }
 
 tags!(Kind { Nil=0, Int=1, Float=2, Bool=3, Str=4, Array=5, Text=6, Slice=7, TextSlice=8, MutSlice=9,
-    I8=10,I16=11,I32=12,I128=13,U8=14,U16=15,U32=16,U64=17,U128=18,F32=19 });
+    I8=10,I16=11,I32=12,I128=13,U8=14,U16=15,U32=16,U64=17,U128=18,F32=19,Char=20 });
 impl Kind {
     pub fn owned(self) -> bool {
         matches!(self, Self::Array | Self::Text)
@@ -71,6 +71,7 @@ pub enum Value {
     Fixed(Number),
     Float(f64),
     Bool(bool),
+    Char(char),
     Str(Rc<str>),
     Owned(Box<Buffer>),
     Slice(View),
@@ -82,6 +83,7 @@ impl Value {
             Self::Int(_) => Kind::Int,
             Self::Fixed(n) => n.kind(),
             Self::Float(_) => Kind::Float,
+            Self::Char(_) => Kind::Char,
             Self::Bool(_) => Kind::Bool,
             Self::Str(_) => Kind::Str,
             Self::Slice(v) => v.kind,
@@ -139,10 +141,11 @@ pub struct Module {
 
 impl Module {
     pub fn minor(&self) -> u16 {
-        if self.constants.iter().any(|v| v.kind().extended())
+        let new_kind = |k: Kind| k.extended() || k == Kind::Char;
+        if self.constants.iter().any(|v| new_kind(v.kind()))
             || self.functions.iter().any(|f| {
-                f.result.extended()
-                    || f.slots.iter().any(|k| k.extended())
+                new_kind(f.result)
+                    || f.slots.iter().any(|k| new_kind(*k))
                     || f.blocks
                         .iter()
                         .flat_map(|b| &b.ops)
@@ -213,6 +216,7 @@ pub fn encode(module: &Module) -> Result<Vec<u8>, String> {
             Value::Fixed(n) if n.kind().extended() => w.0.extend(n.bytes()),
             Value::Int(i) => w.0.extend(i.to_le_bytes()),
             Value::Float(f) => w.0.extend(f.to_le_bytes()),
+            Value::Char(ch) => w.0.extend((*ch as u32).to_le_bytes()),
             Value::Bool(b) => w.byte(u8::from(*b)),
             Value::Str(s) => w.string(s)?,
             _ => return Err("non-scalar constant".into()),
@@ -336,6 +340,10 @@ impl<'a> Reader<'a> {
                 }
                 Value::Float(f)
             }
+            Kind::Char => Value::Char(
+                char::from_u32(u32::from_le_bytes(self.array()?))
+                    .ok_or("invalid Unicode scalar")?,
+            ),
             Kind::Bool => Value::Bool(match self.byte()? {
                 0 => false,
                 1 => true,

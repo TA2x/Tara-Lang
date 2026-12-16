@@ -251,6 +251,7 @@ impl Resolver {
             ExprKind::Wide(_)
             | ExprKind::Integer(_)
             | ExprKind::Float(_)
+            | ExprKind::Char(_)
             | ExprKind::StringLit(_)
             | ExprKind::Boolean(_)
             | ExprKind::Nil => {}

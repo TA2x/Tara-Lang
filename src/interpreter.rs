@@ -18,6 +18,7 @@ enum Value<'a> {
     Float(f64),
     Str(Rc<str>),
     Bool(bool),
+    Char(char),
     Func {
         params: &'a [Parameter],
         body: &'a [Stmt],
@@ -36,11 +37,14 @@ impl Value<'_> {
             | (Some(TypeAnnotation::Int), Self::Integer(_))
             | (Some(TypeAnnotation::Float), Self::Float(_))
             | (Some(TypeAnnotation::Bool), Self::Bool(_))
+            | (Some(TypeAnnotation::Char), Self::Char(_))
             | (Some(TypeAnnotation::Str), Self::Str(_))
             | (Some(TypeAnnotation::Void), Self::Nil) => return Ok(()),
             (Some(TypeAnnotation::Int), _) => "int",
             (Some(TypeAnnotation::Float), _) => "float",
             (Some(TypeAnnotation::Bool), _) => "bool",
+            (Some(TypeAnnotation::Char), _) => "char",
+            (Some(TypeAnnotation::Text), _) => "Text",
             (Some(TypeAnnotation::Str), _) => "String",
             (Some(TypeAnnotation::Void), _) => "nil",
         };
@@ -49,6 +53,7 @@ impl Value<'_> {
             Self::Integer(_) => "int",
             Self::Float(_) => "float",
             Self::Bool(_) => "bool",
+            Self::Char(_) => "char",
             Self::Str(_) => "String",
             Self::Nil => "nil",
             Self::Func { .. } => "function",
@@ -63,6 +68,7 @@ impl std::fmt::Display for Value<'_> {
             Self::Fixed(n) => write!(f, "{n}"),
             Self::Integer(n) => write!(f, "{n}"),
             Self::Float(n) => write!(f, "{n}"),
+            Self::Char(ch) => write!(f, "{ch}"),
             Self::Str(s) => f.write_str(s),
             Self::Bool(b) => write!(f, "{b}"),
             Self::Func { .. } => f.write_str("<func>"),
@@ -352,6 +358,7 @@ impl<'a> Interpreter<'a> {
             }
             ExprKind::Integer(n) => Ok(Value::Integer(*n)),
             ExprKind::Float(f) => Ok(Value::Float(*f)),
+            ExprKind::Char(ch) => Ok(Value::Char(*ch)),
             ExprKind::StringLit(s) => Ok(Value::Str(Rc::from(s.as_str()))),
             ExprKind::Boolean(b) => Ok(Value::Bool(*b)),
             ExprKind::Nil => Ok(Value::Nil),

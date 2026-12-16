@@ -8,6 +8,7 @@ enum Key<'a> {
     Int(i64),
     Float(u64),
     Bool(bool),
+    Char(char),
     Str(&'a str),
     Nil,
 }
@@ -31,6 +32,7 @@ impl<'a> Pool<'a> {
             ExprKind::Integer(i) => Key::Int(*i),
             ExprKind::Float(f) => Key::Float(f.to_bits()),
             ExprKind::Boolean(b) => Key::Bool(*b),
+            ExprKind::Char(ch) => Key::Char(*ch),
             ExprKind::StringLit(s) => Key::Str(s),
             ExprKind::Nil => Key::Nil,
             _ => return Err("expected literal".into()),
@@ -47,6 +49,7 @@ impl<'a> Pool<'a> {
             Key::Fixed(n) => Value::Fixed(n),
             Key::Int(i) => Value::Int(i),
             Key::Float(bits) => Value::Float(f64::from_bits(bits)),
+            Key::Char(ch) => Value::Char(ch),
             Key::Bool(b) => Value::Bool(b),
             Key::Str(s) => Value::Str(s.into()),
             Key::Nil => Value::Nil,
@@ -62,6 +65,7 @@ fn kind(ty: Ty) -> Result<Kind, String> {
         Ty::Int => Kind::Int,
         Ty::Float => Kind::Float,
         Ty::Bool => Kind::Bool,
+        Ty::Char => Kind::Char,
         Ty::Str => Kind::Str,
         Ty::Nil => Kind::Nil,
         Ty::Array => Kind::Array,
@@ -221,7 +225,7 @@ impl Layout {
         let mut order: Vec<_> = (0..ranges.len()).collect();
         order.sort_unstable_by_key(|&r| (ranges[r].1, r));
         let mut live = std::collections::BinaryHeap::<std::cmp::Reverse<(usize, usize, Id)>>::new();
-        let mut free: [Vec<Id>; Kind::F32 as usize + 1] = Default::default();
+        let mut free: [Vec<Id>; Kind::Char as usize + 1] = Default::default();
         for r in order {
             if layout.regs[r] != NONE || matches!(f.registers[r], Ty::Function(_)) {
                 continue;

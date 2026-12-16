@@ -251,6 +251,8 @@ impl<'src> Parser<'src> {
             TokenKind::TypeInt => TypeAnnotation::Int,
             TokenKind::TypeFloat => TypeAnnotation::Float,
             TokenKind::TypeBool => TypeAnnotation::Bool,
+            TokenKind::TypeChar => TypeAnnotation::Char,
+            TokenKind::TypeText => TypeAnnotation::Text,
             TokenKind::TypeString => TypeAnnotation::Str,
             TokenKind::TypeVoid => TypeAnnotation::Void,
             _ => {
@@ -469,6 +471,11 @@ impl<'src> Parser<'src> {
                 self.advance();
                 Ok(ExprKind::Nil)
             }
+            TokenKind::Char(ch) => {
+                let value = *ch;
+                self.advance();
+                Ok(ExprKind::Char(value))
+            }
             TokenKind::StringLit(_) => {
                 let tok = self.advance();
                 match tok.kind {
@@ -550,6 +557,8 @@ impl<'src> Parser<'src> {
                 | TokenKind::TypeInt
                 | TokenKind::TypeFloat
                 | TokenKind::TypeBool
+                | TokenKind::TypeChar
+                | TokenKind::TypeText
                 | TokenKind::TypeString
                 | TokenKind::TypeVoid
         )

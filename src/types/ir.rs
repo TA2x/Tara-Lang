@@ -426,6 +426,7 @@ impl<'p, 'a> Builder<'p, 'a> {
             }
             ExprKind::Integer(_) => self.emit(Op::Constant(&expr.kind), Ty::Int),
             ExprKind::Float(_) => self.emit(Op::Constant(&expr.kind), Ty::Float),
+            ExprKind::Char(_) => self.emit(Op::Constant(&expr.kind), Ty::Char),
             ExprKind::StringLit(_) => self.emit(Op::Constant(&expr.kind), Ty::Str),
             ExprKind::Boolean(_) => self.emit(Op::Constant(&expr.kind), Ty::Bool),
             ExprKind::Nil => self.emit(Op::Constant(&expr.kind), Ty::Nil),

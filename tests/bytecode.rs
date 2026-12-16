@@ -577,3 +577,24 @@ fn tbc_12_rejects_downgrades_and_mismatched_numeric_instructions() {
     op.c = bad_slot as u16;
     assert!(verify(module).is_err());
 }
+
+#[test]
+fn unicode_scalars_and_owned_text_annotations() {
+    let source = r#"public func echo(ch: char): char {return ch}
+        const pi:char='π'
+        show(echo('🎉'), pi, 'a'=='a', 'a'=="a", '\'', '\\')"#;
+    let out = Case::new(source).compare();
+    success(&out);
+    assert_eq!(String::from_utf8(out.stdout).unwrap(), "🎉πtruefalse'\\\n");
+    let owned = Case::new(
+        r#"func append(t:Text):Text {push(t,"!") return t}
+        make word:Text=text("hello") show(append(word))"#,
+    )
+    .compare();
+    success(&owned);
+    assert_eq!(owned.stdout, b"hello!\n");
+    for bad in ["show('')", "show('ab')", "show('\\q')", "make c:char=\"x\""] {
+        let out = Case::new(bad).invoke(TARA, &["check", "input.tara"]);
+        assert_eq!(out.status.code(), Some(1));
+    }
+}

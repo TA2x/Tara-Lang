@@ -8,6 +8,7 @@ fn suffix(ty: Ty) -> &'static str {
         Ty::Int => "i64",
         Ty::Float => "f64",
         Ty::Bool => "bool",
+        Ty::Char => "char",
         Ty::Str => "str",
         Ty::Nil => "nil",
         Ty::Function(_) => "fn",
@@ -46,6 +47,7 @@ fn operation(out: &mut impl Write, op: &Op<'_>, ty: Ty) -> io::Result<()> {
         Op::Constant(lit) => match lit {
             ExprKind::Integer(n) => write!(out, "const.i64 {n}"),
             ExprKind::Float(n) => write!(out, "const.f64 {n:?}"),
+            ExprKind::Char(ch) => write!(out, "const.char {ch:?}"),
             ExprKind::StringLit(s) => write!(out, "const.str {s:?}"),
             ExprKind::Boolean(b) => write!(out, "const.bool {b}"),
             ExprKind::Nil => write!(out, "const.nil"),

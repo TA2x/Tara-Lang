@@ -33,6 +33,7 @@ impl<'src> Lexer<'src> {
                     self.skip_comment();
                     continue;
                 }
+                Some('\'') => self.scan_char(),
                 Some('"') => self.scan_string(),
 
                 Some(ch @ ('+' | '-' | '*' | '/' | '%')) if self.peek_next() == Some('=') => {
@@ -231,6 +232,8 @@ impl<'src> Lexer<'src> {
             "uint128" => TokenKind::Fixed(Kind::U128),
             "float32" => TokenKind::Fixed(Kind::F32),
             "bool" => TokenKind::TypeBool,
+            "Text" => TokenKind::TypeText,
+            "char" => TokenKind::TypeChar,
             "String" => TokenKind::TypeString,
             "void" => TokenKind::TypeVoid,
             _ => {
@@ -243,6 +246,26 @@ impl<'src> Lexer<'src> {
                 }
             }
         }
+    }
+
+    fn scan_char(&mut self) -> TokenKind {
+        self.advance();
+        let value = match self.advance() {
+            Some('\\') => match self.advance() {
+                Some('t') => '\t',
+                Some('n') => '\n',
+                Some('r') => '\r',
+                Some(c @ ('\\' | '\'' | '"')) => c,
+                _ => return TokenKind::Invalid("invalid character escape"),
+            },
+            Some('\'' | '\n' | '\r') | None => return TokenKind::Invalid("expected one character"),
+            Some(c) => c,
+        };
+        if self.peek() != Some('\'') {
+            return TokenKind::Invalid("character literal must contain one Unicode scalar");
+        }
+        self.advance();
+        TokenKind::Char(value)
     }
 
     fn scan_string(&mut self) -> TokenKind {

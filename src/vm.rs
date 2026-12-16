@@ -49,6 +49,7 @@ fn show(
             Value::Fixed(v) => write!(line, "{v}").unwrap(),
             Value::Int(v) => write!(line, "{v}").unwrap(),
             Value::Float(v) => write!(line, "{v}").unwrap(),
+            Value::Char(ch) => line.push(*ch),
             Value::Bool(v) => line.push_str(if *v { "true" } else { "false" }),
             Value::Owned(_) | Value::Slice(_) => match buffer::contents(slots, r) {
                 buffer::Contents::Array(values) => {

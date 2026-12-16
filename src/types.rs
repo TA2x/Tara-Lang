@@ -20,6 +20,7 @@ pub enum Ty {
     Float,
     Bool,
     Str,
+    Char,
     Nil,
     Array,
     Text,
@@ -38,6 +39,8 @@ impl From<TypeAnnotation> for Ty {
             TypeAnnotation::Int => Ty::Int,
             TypeAnnotation::Float => Ty::Float,
             TypeAnnotation::Bool => Ty::Bool,
+            TypeAnnotation::Char => Ty::Char,
+            TypeAnnotation::Text => Ty::Text,
             TypeAnnotation::Str => Ty::Str,
             TypeAnnotation::Void => Ty::Nil,
         }
@@ -51,6 +54,7 @@ impl fmt::Display for Ty {
             Ty::Int => "int",
             Ty::Float => "float",
             Ty::Bool => "bool",
+            Ty::Char => "char",
             Ty::Str => "String",
             Ty::Nil => "nil",
             Ty::Array => "Array",
@@ -584,6 +588,7 @@ impl<'a> Checked<'a> {
             }
             ExprKind::Float(_) => Ok(Ty::Float),
             ExprKind::Boolean(_) => Ok(Ty::Bool),
+            ExprKind::Char(_) => Ok(Ty::Char),
             ExprKind::StringLit(_) => Ok(Ty::Str),
             ExprKind::Nil => Ok(Ty::Nil),
             ExprKind::Identifier(name) => Ok(self.lookup(ctx.scope, name)),

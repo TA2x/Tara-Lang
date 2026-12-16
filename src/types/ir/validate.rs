@@ -190,6 +190,7 @@ fn function(plan: &Checked<'_>, module: &Module<'_>, f: &Function<'_>) -> Result
                             ExprKind::Integer(_) => Ty::Int,
                             ExprKind::Float(_) => Ty::Float,
                             ExprKind::Boolean(_) => Ty::Bool,
+                            ExprKind::Char(_) => Ty::Char,
                             ExprKind::StringLit(_) => Ty::Str,
                             ExprKind::Nil => Ty::Nil,
                             _ => return Err("invalid constant".into()),

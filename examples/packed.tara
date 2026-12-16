@@ -1,0 +1,24 @@
+# Update one row in place, then return ownership of the image.
+public func brighten(pixels: Array<uint8>): Array<uint8> {
+    make row = view_mut(pixels, 1, 3)
+    for (make i = 0; i < len(row); i += 1) {
+        make value = get(row, i)
+        if (value < 255) {
+            set(row, i, value + 1)
+        }
+    }
+    return pixels
+}
+
+make image: Array<byte> = array(0, 127, 255, 64)
+make result = brighten(image)
+make row = view(result, 1, 3)
+make copy = clone(row)
+set(copy, 0, 42)
+show(result)
+show(copy)
+
+make weights: Array<float32> = array()
+push(weights, 0.25)
+push(weights, 0.75)
+show(weights)

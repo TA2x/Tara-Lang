@@ -246,6 +246,30 @@ impl<'src> Parser<'src> {
     }
 
     fn parse_type_annotation(&mut self) -> Result<TypeAnnotation, Diagnostic> {
+        // Array remains an ordinary name outside type annotations.
+        if matches!(self.peek_kind(), TokenKind::Identifier(name) if &**name == "Array") {
+            use tara::format::Kind;
+            self.advance();
+            self.expect(TokenKind::Less)?;
+            let element = match self.peek_kind() {
+                TokenKind::Fixed(k) => *k,
+                TokenKind::TypeInt => Kind::Int,
+                TokenKind::TypeFloat => Kind::Float,
+                TokenKind::TypeBool => Kind::Bool,
+                TokenKind::TypeChar => Kind::Char,
+                _ => return Err(self.error("expected a numeric, bool or char array element type")),
+            };
+            self.advance();
+            // In `Array<byte>=array()` the lexer combines the closing
+            // bracket and the assignment. Leave the assignment for parse_make.
+            if self.check(&TokenKind::GreaterEqual) {
+                self.current.kind = TokenKind::Equal;
+                self.current.span.start += 1;
+            } else {
+                self.expect(TokenKind::Greater)?;
+            }
+            return Ok(TypeAnnotation::Array(element));
+        }
         let annotation = match self.peek_kind() {
             TokenKind::Fixed(kind) => TypeAnnotation::Fixed(*kind),
             TokenKind::TypeInt => TypeAnnotation::Int,

@@ -598,3 +598,159 @@ fn unicode_scalars_and_owned_text_annotations() {
         assert_eq!(out.status.code(), Some(1));
     }
 }
+
+#[test]
+fn every_array_element_round_trips_through_mutation_and_subranges() {
+    for (ty, first, second, output) in [
+        ("int8", "-128", "127", "127"),
+        ("int16", "-32768", "32767", "32767"),
+        ("int32", "0", "-2147483648", "-2147483648"),
+        ("int64", "0", "-9223372036854775808", "-9223372036854775808"),
+        (
+            "int128",
+            "0",
+            "-170141183460469231731687303715884105728",
+            "-170141183460469231731687303715884105728",
+        ),
+        ("byte", "0", "255", "255"),
+        ("uint16", "0", "65535", "65535"),
+        ("uint32", "0", "4294967295", "4294967295"),
+        (
+            "uint64",
+            "0",
+            "18446744073709551615",
+            "18446744073709551615",
+        ),
+        (
+            "uint128",
+            "0",
+            "340282366920938463463374607431768211455",
+            "340282366920938463463374607431768211455",
+        ),
+        ("float32", "0.5", "16777217.0", "16777216"),
+        ("float64", "0.5", "16777217.0", "16777217"),
+        ("char", "'π'", "'🎉'", "🎉"),
+        ("bool", "false", "true", "true"),
+    ] {
+        let case = Case::new(&format!(
+            "
+            public func fresh(): Array<{ty}> {{ return array() }}
+            func fill(a: Array<{ty}>): Array<{ty}> {{
+                push(a,{first})
+                push(a,{first})
+                make tail = view_mut(a,1,2)
+                set(tail,0,{second})
+                return a
+            }}
+            make a = fill(fresh())
+            make tail = view(a,1,2)
+            make b = clone(tail)
+            set(a,1,{first})
+            make x:{ty} = get(b,0)
+            show(b, x, get(a,0)==get(a,1),len(b))
+        "
+        ));
+        let out = case.compare();
+        success(&out);
+        assert_eq!(
+            String::from_utf8(out.stdout).unwrap(),
+            format!("[{output}]{output}true1\n"),
+            "{ty}"
+        );
+    }
+}
+
+#[test]
+fn typed_constructors_infer_from_context_or_first_element_per_specialization() {
+    let case = Case::new(
+        "
+        func empty(a:Array<byte>):Array<uint8> { a=array() push(a,42) return a }
+        func duplicate(a){make x=get(a,0) push(a,x) return a}
+        make cells:Array<uint16>=array(1,65535)
+        show(empty(array(1)),duplicate(cells))
+        show(duplicate(array(int8(-8),2)),duplicate(array('π')),duplicate(array(true)))
+        make samples = array(float32(1.0),0.5)
+        show(samples)
+    ",
+    );
+    let out = case.compare();
+    success(&out);
+    assert_eq!(
+        String::from_utf8(out.stdout).unwrap(),
+        "[42][1, 65535, 1]\n[-8, 2, -8][π, π][true, true]\n[1, 0.5]\n"
+    );
+}
+
+#[test]
+fn array_width_errors_and_loan_conflicts_prevent_execution() {
+    for (src, reason) in [
+        ("make a:Array<byte>=array(256)", "E4006"),
+        ("make a:Array<int8>=array() push(a,-129)", "E4006"),
+        (
+            "make a:Array<byte>=array(1) make b=view_mut(a) set(b,0,-1)",
+            "E4006",
+        ),
+        ("make a:Array<uint8>=array(int8(1))", "E4100"),
+        ("make a=array(1,uint8(2))", "E4100"),
+        ("make a=array(true) push(a,1)", "E4100"),
+        ("make a=array('x') set(a,0,\"x\")", "E4100"),
+        ("make a=array(true) set(a,uint8(0),true)", "E4100"),
+        ("make a:Array<String>=array()", "E1001"),
+        ("make a:Array<Array<int>>=array()", "E1001"),
+        ("make a:Array<int8>=array() make b:Array<byte>=a", "E4001"),
+        ("func f(a:Array<byte>){} f(array(256))", "E4006"),
+        (
+            "make a:Array<byte>=array() make b=move(a) show(a)",
+            "use after move",
+        ),
+        (
+            "make a=array(true) make s=view(a) push(a,false) show(s)",
+            "invalidated",
+        ),
+        (
+            "make a=array('a') make s=view_mut(a) show(a) set(s,0,'x')",
+            "invalidated",
+        ),
+        ("make a=array(1.5) make s=view(a) set(s,0,2.5)", "E4100"),
+    ] {
+        let case = Case::new(&format!("show(42) {src}"));
+        for mode in ["check", "build", "run"] {
+            let out = case.invoke(TARA, &[mode, "input.tara"]);
+            failure(&out, reason);
+            assert!(out.stdout.is_empty(), "{src}");
+        }
+    }
+}
+
+#[test]
+fn packed_bounds_check_indices_before_multiplying_by_width() {
+    for source in [
+        "make a:Array<uint128>=array(1) set(a,1152921504606846976,0)",
+        "make a:Array<int128>=array(1) show(get(a,1152921504606846976))",
+        "make a=array(true) make v=view_mut(a,1,1) set(v,0,false)",
+        "make a=array('x') make v=view(a,0,0) show(get(v,0))",
+    ] {
+        failure(&Case::new(source).compare(), "index out of bounds");
+    }
+}
+
+#[test]
+fn one_million_bytes_fit_in_one_million_payload_bytes() {
+    let case = Case::new(
+        "
+        make data: Array<uint8> = array()
+        for (make i=0; i<1000000; i+=1) { push(data, 42) }
+        make moved = move(data)
+        make tail = view(moved, 999999, 1000000)
+        show(len(moved), tail)
+    ",
+    );
+    let m = verify(format::read(&case.build()).unwrap()).unwrap();
+    let limits = Limits {
+        buffer_bytes: 1_000_000,
+        ..Limits::default()
+    };
+    let mut out = vec![];
+    execute(&m, limits, &mut out).unwrap();
+    assert_eq!(out, b"1000000[42]\n");
+}

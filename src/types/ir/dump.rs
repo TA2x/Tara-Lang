@@ -12,11 +12,11 @@ fn suffix(ty: Ty) -> &'static str {
         Ty::Str => "str",
         Ty::Nil => "nil",
         Ty::Function(_) => "fn",
-        Ty::Array => "array",
+        Ty::Array(_) => "array",
         Ty::Text => "text",
-        Ty::Slice => "slice",
+        Ty::Slice(_) => "slice",
         Ty::TextSlice => "text_slice",
-        Ty::MutSlice => "mut_slice",
+        Ty::MutSlice(_) => "mut_slice",
         Ty::Unknown => unreachable!("verified instances are concrete"),
     }
 }

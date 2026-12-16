@@ -21,6 +21,7 @@ pub type Stmt = Node<StmtKind>;
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum TypeAnnotation {
     Fixed(tara::format::Kind),
+    Array(tara::format::Kind),
     Int,
     Float,
     Bool,

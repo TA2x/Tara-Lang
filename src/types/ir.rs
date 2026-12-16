@@ -396,7 +396,15 @@ impl<'p, 'a> Builder<'p, 'a> {
             regs.push(self.expr(scope, arg)?);
         }
         let types = regs.iter().map(|&r| self.ty(r)).collect::<Vec<_>>();
-        let ty = builtin_type(op, &types).ok_or("invalid collection arguments")?;
+        let empty = if op == Builtin::Array && args.is_empty() {
+            self.plan
+                .empty_arrays
+                .get(&(self.instance, span.start))
+                .copied()
+        } else {
+            None
+        };
+        let ty = builtin_type(op, &types, empty).ok_or("invalid collection arguments")?;
         Ok(self.emit(Op::Builtin(op, regs, span), ty))
     }
 

@@ -22,11 +22,11 @@ pub enum Ty {
     Str,
     Char,
     Nil,
-    Array,
+    Array(Kind),
     Text,
-    Slice,
+    Slice(Kind),
     TextSlice,
-    MutSlice,
+    MutSlice(Kind),
     Function(usize),
     // Exists only while checking a generic definition without actual arguments.
     Unknown,
@@ -36,6 +36,7 @@ impl From<TypeAnnotation> for Ty {
     fn from(annotation: TypeAnnotation) -> Self {
         match annotation {
             TypeAnnotation::Fixed(k) => Ty::Fixed(k),
+            TypeAnnotation::Array(k) => Ty::Array(k),
             TypeAnnotation::Int => Ty::Int,
             TypeAnnotation::Float => Ty::Float,
             TypeAnnotation::Bool => Ty::Bool,
@@ -57,11 +58,11 @@ impl fmt::Display for Ty {
             Ty::Char => "char",
             Ty::Str => "String",
             Ty::Nil => "nil",
-            Ty::Array => "Array",
+            Ty::Array(k) => return write!(f, "Array<{}>", Ty::element(*k)),
             Ty::Text => "Text",
-            Ty::Slice => "Slice",
+            Ty::Slice(k) => return write!(f, "Slice<{}>", Ty::element(*k)),
             Ty::TextSlice => "TextSlice",
-            Ty::MutSlice => "MutSlice",
+            Ty::MutSlice(k) => return write!(f, "MutSlice<{}>", Ty::element(*k)),
             Ty::Function(id) => return write!(f, "fn#{id}"),
             Ty::Unknown => "?",
         })
@@ -76,6 +77,23 @@ impl Ty {
             _ => Ty::Fixed(kind),
         }
     }
+    fn element(k: Kind) -> Self {
+        match k {
+            Kind::Bool => Self::Bool,
+            Kind::Char => Self::Char,
+            _ => Self::numeric(k),
+        }
+    }
+    fn element_kind(self) -> Option<Kind> {
+        Some(match self {
+            Self::Int => Kind::Int,
+            Self::Float => Kind::Float,
+            Self::Bool => Kind::Bool,
+            Self::Char => Kind::Char,
+            Self::Fixed(k) => k,
+            _ => return None,
+        })
+    }
     fn can_negate(self) -> bool {
         matches!(self, Ty::Int | Ty::Float | Ty::Unknown)
             || matches!(self,Ty::Fixed(k) if !k.unsigned())
@@ -85,38 +103,50 @@ impl Ty {
     }
 
     fn owned(self) -> bool {
-        matches!(self, Self::Array | Self::Text)
+        matches!(self, Self::Array(_) | Self::Text)
     }
     fn view(self) -> bool {
-        matches!(self, Self::Slice | Self::TextSlice | Self::MutSlice)
+        matches!(self, Self::Slice(_) | Self::TextSlice | Self::MutSlice(_))
     }
     fn collection(self) -> bool {
         self.owned() || self.view()
     }
 }
 
-fn builtin_type(op: Builtin, args: &[Ty]) -> Option<Ty> {
+fn builtin_type(op: Builtin, args: &[Ty], empty: Option<Kind>) -> Option<Ty> {
     use Ty::*;
     let int = |t: &Ty| matches!(t, Int | Unknown);
+    let accepts = |k: Kind, x: Ty| x == Unknown || x == Ty::element(k);
     Some(match (op, args) {
-        (Builtin::Array, values) if values.iter().all(int) => Array,
+        (Builtin::Array, []) => Array(empty.unwrap_or(Kind::Int)),
+        (Builtin::Array, [Unknown, ..]) => Unknown,
+        (Builtin::Array, [first, rest @ ..]) => {
+            let k = first.element_kind()?;
+            if !rest.iter().all(|&t| accepts(k, t)) {
+                return None;
+            }
+            Array(k)
+        }
         (Builtin::Text, [Str | Unknown]) => Text,
-        (Builtin::Move, [t @ (Array | Text | Unknown)]) => *t,
-        (Builtin::Clone, [Array | Slice | MutSlice]) => Array,
+        (Builtin::Move, [t @ (Array(_) | Text | Unknown)]) => *t,
+        (Builtin::Clone, [Array(k) | Slice(k) | MutSlice(k)]) => Array(*k),
         (Builtin::Clone, [Text | TextSlice]) => Text,
         (Builtin::Clone, [Unknown]) => Unknown,
         (Builtin::Len, [t]) if t.collection() || *t == Unknown => Int,
-        (Builtin::Get, [Array | Slice | MutSlice | Unknown, i]) if int(i) => Int,
-        (Builtin::Set, [Array | MutSlice | Unknown, i, x]) if int(i) && int(x) => Nil,
-        (Builtin::Push, [Array | Unknown, Int | Unknown] | [Text | Unknown, Str | Unknown]) => Nil,
+        (Builtin::Get, [Array(k) | Slice(k) | MutSlice(k), i]) if int(i) => Ty::element(*k),
+        (Builtin::Get, [Unknown, i]) if int(i) => Unknown,
+        (Builtin::Set, [Array(k) | MutSlice(k), i, x]) if int(i) && accepts(*k, *x) => Nil,
+        (Builtin::Set, [Unknown, i, _]) if int(i) => Nil,
+        (Builtin::Push, [Array(k), x]) if accepts(*k, *x) => Nil,
+        (Builtin::Push, [Unknown, _] | [Text, Str | Unknown]) => Nil,
         (Builtin::View | Builtin::ViewMut, [source, range @ ..])
             if matches!(range.len(), 0 | 2) && range.iter().all(int) =>
         {
             match (op, source) {
-                (Builtin::View, Array) => Slice,
+                (Builtin::View, Array(k)) => Slice(*k),
                 (Builtin::View, Text) => TextSlice,
-                (Builtin::ViewMut, Array | Unknown) => MutSlice,
-                (Builtin::View, Unknown) => Unknown,
+                (Builtin::ViewMut, Array(k)) => MutSlice(*k),
+                (_, Unknown) => Unknown,
                 _ => return None,
             }
         }
@@ -282,6 +312,8 @@ pub struct Checked<'a> {
     children: HashMap<(usize, u32, bool), usize>,
     entry: &'a [Stmt],
     depth: usize,
+    // A zero-argument constructor has no register from which IR can infer a width.
+    empty_arrays: HashMap<(usize, u32), Kind>,
     pub collections: bool,
     pub numbers: NumericPlan,
 }
@@ -674,11 +706,41 @@ impl<'a> Checked<'a> {
                         format!("{op:?} expects a named collection as its first argument"),
                     ));
                 }
-                let types = args
-                    .iter()
-                    .map(|arg| self.expr(ctx, arg))
-                    .collect::<Result<Vec<_>, _>>()?;
-                builtin_type(*op, &types).ok_or_else(|| {
+                let mut types = Vec::with_capacity(args.len());
+                let mut element = match (op, hint) {
+                    (Builtin::Array, Some(Ty::Array(k))) => Some(k),
+                    _ => None,
+                };
+                // Resolve in source order. Only elements adopt a width.
+                // Index and range operands always retain their int64 contract.
+                for (i, arg) in args.iter().enumerate() {
+                    let target = match (op, i, types.first()) {
+                        (Builtin::Array, ..) => element,
+                        (Builtin::Set, 2, Some(Ty::Array(k) | Ty::MutSlice(k)))
+                        | (Builtin::Push, 1, Some(Ty::Array(k))) => Some(*k),
+                        _ => None,
+                    };
+                    let ty = self.contextual(ctx, arg, target.map(Ty::element))?;
+                    if let Some(k) = target {
+                        if ty != Ty::Unknown && ty != Ty::element(k) {
+                            return Err(Diagnostic::new(
+                                "E4100",
+                                arg.span,
+                                format!("expected array element {}, got {ty}", Ty::element(k)),
+                            ));
+                        }
+                    }
+                    if *op == Builtin::Array && i == 0 && element.is_none() {
+                        element = ty.element_kind();
+                    }
+                    types.push(ty);
+                }
+                if *op == Builtin::Array && args.is_empty() {
+                    if let Some(k) = element {
+                        self.empty_arrays.insert((ctx.function, expr.span.start), k);
+                    }
+                }
+                builtin_type(*op, &types, element).ok_or_else(|| {
                     Diagnostic::new(
                         "E4100",
                         expr.span,

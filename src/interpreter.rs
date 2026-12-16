@@ -44,6 +44,7 @@ impl Value<'_> {
             (Some(TypeAnnotation::Float), _) => "float",
             (Some(TypeAnnotation::Bool), _) => "bool",
             (Some(TypeAnnotation::Char), _) => "char",
+            (Some(TypeAnnotation::Array(_)), _) => "Array",
             (Some(TypeAnnotation::Text), _) => "Text",
             (Some(TypeAnnotation::Str), _) => "String",
             (Some(TypeAnnotation::Void), _) => "nil",

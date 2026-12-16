@@ -207,7 +207,12 @@ fn function(plan: &Checked<'_>, module: &Module<'_>, f: &Function<'_>) -> Result
                         }
                         Op::Builtin(op, args, _) => {
                             let types = args.iter().map(get).collect::<Result<Vec<_>, _>>()?;
-                            builtin_type(*op, &types).ok_or("invalid collection operation")?
+                            let empty = match f.registers[*r] {
+                                Ty::Array(k) => Some(k),
+                                _ => None,
+                            };
+                            builtin_type(*op, &types, empty)
+                                .ok_or("invalid collection operation")?
                         }
                         Op::Unary(op, arg) => match (op, get(arg)?) {
                             (UnOp::Not, Ty::Bool) => Ty::Bool,

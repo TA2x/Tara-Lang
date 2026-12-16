@@ -68,10 +68,16 @@ fn kind(ty: Ty) -> Result<Kind, String> {
         Ty::Char => Kind::Char,
         Ty::Str => Kind::Str,
         Ty::Nil => Kind::Nil,
-        Ty::Array => Kind::Array,
+        Ty::Array(k) => k.array().ok_or("invalid element type")?,
         Ty::Text => Kind::Text,
-        Ty::Slice => Kind::Slice,
-        Ty::MutSlice => Kind::MutSlice,
+        Ty::Slice(k) => k
+            .array()
+            .and_then(|a| a.borrow(false))
+            .ok_or("invalid slice type")?,
+        Ty::MutSlice(k) => k
+            .array()
+            .and_then(|a| a.borrow(true))
+            .ok_or("invalid mutable slice type")?,
         Ty::TextSlice => Kind::TextSlice,
         Ty::Function(_) => {
             return Err("function values at scalar boundaries require the AST interpreter".into())

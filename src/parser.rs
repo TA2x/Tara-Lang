@@ -10,6 +10,10 @@ pub struct Parser<'src> {
     current: Token,
     enums: Vec<crate::ast::EnumDef>,
     records: Vec<RecordDef>,
+    // Count inherited initializer source once per expansion. Bound fan-out
+    // before cloning the template, independently of the nesting limit.
+    init_sizes: Vec<usize>,
+    expansion_budget: usize,
     in_function: bool,
     depth: usize,
 }
@@ -21,6 +25,8 @@ impl<'src> Parser<'src> {
             lexer,
             enums: vec![],
             records: vec![],
+            init_sizes: vec![],
+            expansion_budget: 4 * 1024 * 1024,
             in_function: false,
             depth: 0,
         }
@@ -224,6 +230,7 @@ impl<'src> Parser<'src> {
             }
         }
         let id = self.records.len() as u16;
+        self.init_sizes.push(0);
         self.records.push(RecordDef {
             name: name.clone(),
             fields,
@@ -700,7 +707,16 @@ impl<'src> Parser<'src> {
                 "init requires typed parameters, no self parameter and no result annotation",
             ));
         }
+        let own_size = (self.current.span.start - span.start) as usize
+            + self.records[id as usize].fields.len() * 16;
+        self.init_sizes[id as usize] = own_size;
         if let Some(base) = self.records[id as usize].base {
+            let inherited_size = self.init_sizes[base as usize];
+            self.expansion_budget = self
+                .expansion_budget
+                .checked_sub(inherited_size)
+                .ok_or_else(|| self.error("inherited initializer expansion limit exceeded"))?;
+            self.init_sizes[id as usize] += inherited_size;
             let parent = &self.records[base as usize];
             let StmtKind::FuncDef {
                 params: inputs,

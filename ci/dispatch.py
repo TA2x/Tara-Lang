@@ -1,0 +1,94 @@
+"""Compare equivalent TVM call loops. Build release binaries first.
+
+python ci/dispatch.py [--baseline /path/to/0.9/release]
+Times include startup, loading, verification and execution, excluding compilation.
+"""
+import argparse
+import random
+import statistics
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+LOOPS = 1_000_000
+BODY = """
+    private n: int
+    init() { n = 0 }
+    public func tick(): void { n += 1 }
+    public func value(): int { return n }
+"""
+
+
+def program(mode):
+    prefix = ""
+    receiver = "Counter"
+    if mode == "trait":
+        receiver = "Tick"
+        prefix = "trait Tick { func tick(): void }\nclass Other: Tick {" + BODY + "}\n"
+    elif mode == "virtual":
+        receiver = "Base"
+        prefix = "class Base { virtual func tick(): void {} }\n"
+    parent = "" if mode == "direct" else ": " + receiver
+    body = BODY.replace("public func tick", "override func tick") if mode == "virtual" else BODY
+    return prefix + f"""
+class Counter{parent} {{ {body} }}
+func run(c: {receiver}) {{
+    make i = 0
+    while (i < {LOOPS}) {{
+        c.tick()
+        i += 1
+    }}
+}}
+make counter = Counter()
+run(counter)
+show(counter.value())
+"""
+
+
+def binary(directory, name):
+    return directory / (name + (".exe" if sys.platform == "win32" else ""))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--baseline", type=Path)
+    parser.add_argument("--rounds", type=int, default=9)
+    args = parser.parse_args()
+    if args.rounds < 1:
+        parser.error("rounds must be positive")
+    with tempfile.TemporaryDirectory() as temp:
+        runs = {}
+        release = Path("target/release")
+        for mode in ["direct", "virtual", "trait"] + (["baseline"] if args.baseline else []):
+            directory = args.baseline if mode == "baseline" else release
+            path = Path(temp) / (mode + ".tara")
+            path.write_text(program("direct" if mode == "baseline" else mode), encoding="utf-8")
+            compiler = binary(directory, "Tara")
+            subprocess.run([compiler, "build", path], check=True)
+            artifact = path.with_suffix(".tbc")
+            dump = subprocess.check_output([compiler, "disassemble", artifact])
+            if (b"Dispatch " in dump) != (mode in ("virtual", "trait")):
+                raise RuntimeError(f"unexpected call path for {mode}")
+            runs[mode] = [binary(directory, "tvm"), artifact]
+        times = {name: [] for name in runs}
+        order = list(runs)
+        rng = random.Random(10)
+        for index in range(args.rounds + 1):
+            rng.shuffle(order)
+            for name in order:
+                start = time.perf_counter_ns()
+                output = subprocess.check_output(runs[name])
+                elapsed = time.perf_counter_ns() - start
+                if int(output) != LOOPS:
+                    raise RuntimeError(f"wrong counter result in {name}")
+                if index:
+                    times[name].append(elapsed / 1e6)
+        for name, samples in times.items():
+            print(f"{name:10} {statistics.median(samples):8.2f} ms median "
+                  f"({len(samples)} runs of {LOOPS:,} calls)")
+
+
+if __name__ == "__main__":
+    main()

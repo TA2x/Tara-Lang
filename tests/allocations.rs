@@ -151,7 +151,18 @@ fn compiled_scopes_release_on_iterations_early_returns_and_nested_traps() {
 // An odd element count keeps these sizes distinct from aligned slot storage.
 const SAMPLES: usize = 50_003;
 thread_local! { static PAYLOAD: Cell<Option<(usize,usize,usize,usize)>> = const {Cell::new(None)}; }
+thread_local! { static HEAP: Cell<Option<(usize,usize)>> = const {Cell::new(None)}; }
 fn record(size: usize, alloc: bool) {
+    HEAP.with(|meter| {
+        if let Some((mut live, peak)) = meter.get() {
+            if alloc {
+                live += size;
+            } else {
+                live -= size;
+            }
+            meter.set(Some((live, peak.max(live))));
+        }
+    });
     PAYLOAD.with(|meter| {
         if let Some((wanted, mut live, mut peak, mut count)) = meter.get() {
             if size == wanted {
@@ -273,4 +284,52 @@ fn shared_objects_release_one_buffer_on_last_drop_or_trap() {
     assert_eq!(one.buffers, 1);
     assert_eq!(measure(1000, false), one);
     assert_eq!(measure(1000, true).buffers, 1);
+}
+
+#[test]
+fn dynamic_calls_reuse_frames_and_inherited_fields_share_one_allocation() {
+    use std::{fs, mem::size_of, process::Command};
+    let dir = std::env::temp_dir().join(format!("tara-dispatch-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    // Use enough inherited fields to distinguish the object allocation
+    // from the frame stack and other small allocations in this program.
+    let fields = 37;
+    let declarations = (0..fields)
+        .map(|i| format!("private f{i}:int "))
+        .collect::<String>();
+    let init = (0..fields).map(|i| format!("f{i}=0 ")).collect::<String>();
+    let object_bytes = 2 * size_of::<usize>() + fields * size_of::<Value>();
+    let previous = 2 * size_of::<usize>() + fields * size_of::<std::cell::RefCell<Value>>();
+    let measure = |rounds| {
+        let source = format!(
+            "trait Tick{{func tick():void}}
+            class Base{{{declarations} init(){{{init}}} public func step(){{f0+=1}}}}
+            class A:Base,Tick {{public func tick():void{{self.step()}}}}
+            class B:Tick {{public func tick():void{{}}}}
+            make c:Tick=A() make i=0 while(i<{rounds}){{c.tick() i+=1}}"
+        );
+        fs::write(dir.join("counter.tara"), source).unwrap();
+        assert!(Command::new(env!("CARGO_BIN_EXE_Tara"))
+            .current_dir(&dir)
+            .args(["build", "counter.tara"])
+            .status()
+            .unwrap()
+            .success());
+        let verified = verify(read(&dir.join("counter.tbc")).unwrap()).unwrap();
+        assert_eq!(verified.module().dispatch.len(), 1);
+        assert_eq!(verified.module().dispatch[0].targets.len(), 2);
+        PAYLOAD.with(|m| m.set(Some((object_bytes, 0, 0, 0))));
+        HEAP.with(|m| m.set(Some((0, 0))));
+        let counts = count(&verified, false);
+        let (remaining, peak_heap) = HEAP.with(|m| m.take().unwrap());
+        assert_eq!(remaining, 0);
+        let (_, live, peak, allocations) = PAYLOAD.with(|m| m.take().unwrap());
+        assert_eq!((live, peak, allocations), (0, object_bytes, 1));
+        (counts, peak_heap)
+    };
+    let one = measure(1);
+    assert_eq!(one, measure(100_000));
+    println!("{fields} fields including reference counts: {object_bytes} bytes (previous layout {previous}). Allocations for 1 or 100000 calls: {}",one.0.allocations);
+    println!("Peak live bytes in execute: {}", one.1);
+    fs::remove_dir_all(dir).unwrap();
 }

@@ -43,6 +43,7 @@ impl<'a> Pool<'a> {
             crate::ast::RecordDef::method(plan.records, base, name).ok_or("unknown method")?;
         let mut signature = vec![Ty::Object(base)];
         signature.extend(spec.params.iter().map(|p| Ty::from(p.unwrap())));
+        let mut key = (0, signature);
         let mut targets = vec![];
         let mut direct = None;
         for (i, record) in plan.records.iter().enumerate() {
@@ -54,10 +55,11 @@ impl<'a> Pool<'a> {
                 .method(concrete, name)
                 .ok_or("missing virtual implementation")?;
             let receiver = Ty::from(plan.definitions[def].params[0].annotation.unwrap());
-            signature[0] = receiver;
+            key.0 = def;
+            key.1[0] = receiver;
             let instance = plan
                 .instances
-                .get(&(def, signature.clone()))
+                .get(&key)
                 .ok_or("uncompiled virtual method")?;
             let target = *ids.get(instance).ok_or("missing virtual target")?;
             if plan.accepts(receiver, Ty::Object(base)) {
@@ -70,6 +72,7 @@ impl<'a> Pool<'a> {
         let entry = if let Some(target) = direct.filter(|&t| targets.iter().all(|&(_, f)| f == t)) {
             (Code::Call, target)
         } else {
+            let mut signature = key.1;
             signature[0] = Ty::Object(base);
             let params = signature.into_iter().map(kind).collect::<Result<_, _>>()?;
             let result = kind(Ty::from(spec.result.unwrap()))?;
@@ -155,7 +158,7 @@ struct Layout {
     regs: Vec<Id>,
     locals: HashMap<Place, Id>,
     conversion: Option<Id>,
-    unused_updates: std::collections::HashSet<Reg>,
+    unused_updates: Vec<bool>,
     drops: HashMap<usize, Vec<Id>>,
 }
 
@@ -175,7 +178,7 @@ impl Layout {
             regs: vec![NONE; f.registers.len()],
             locals: HashMap::new(),
             conversion: None,
-            unused_updates: Default::default(),
+            unused_updates: vec![false; f.registers.len()],
             drops: HashMap::new(),
         };
         for (slot, &ty) in f.parameters.iter().enumerate() {
@@ -290,7 +293,7 @@ impl Layout {
                     // Access is a place alias, never a copy. A view is born
                     // directly in its unique, immutable local slot.
                     Instruction::Let(r, Op::Update(..)) if ranges[*r].1 == ranges[*r].2 => {
-                        layout.unused_updates.insert(*r);
+                        layout.unused_updates[*r] = true;
                     }
                     Instruction::Let(r, Op::Access(p)) => {
                         layout.regs[*r] = layout.local(plan, f.root, *p)?;
@@ -349,7 +352,7 @@ impl Layout {
         let mut live = std::collections::BinaryHeap::<std::cmp::Reverse<(usize, Id)>>::new();
         let mut free: HashMap<Kind, Vec<Id>> = HashMap::new();
         for r in order {
-            if layout.unused_updates.contains(&r)
+            if layout.unused_updates[r]
                 || layout.regs[r] != NONE
                 || matches!(f.registers[r], Ty::Function(_))
             {

@@ -25,6 +25,9 @@ fn edge(out: &mut impl Write, e: Edge) -> io::Result<()> {
 pub fn disassemble(program: &Verified, out: &mut impl Write) -> io::Result<()> {
     let m = program.module();
     writeln!(out, "TBC 1.{}  entry @0", m.minor())?;
+    for (i, fields) in m.shapes.iter().enumerate() {
+        writeln!(out, "struct @{i} {fields:?}")?;
+    }
     for (i, v) in m.constants.iter().enumerate() {
         writeln!(out, "#{i} = {v:?}")?;
     }
@@ -46,8 +49,10 @@ pub fn disassemble(program: &Verified, out: &mut impl Write) -> io::Result<()> {
                 match code {
                     Const => write!(out, "r{a}, #{b}")?,
                     Drop => write!(out, "r{a}")?,
-                    NewArray | NewText | CopyBuffer | Len | Get | Set | Push | Borrow
-                    | BorrowMut => {
+                    Field => write!(out, "r{a}, r{b}.{c}")?,
+                    Update => write!(out, "r{a}.{b}, r{c}")?,
+                    Construct | NewArray | NewText | CopyBuffer | Len | Get | Set | Push
+                    | Borrow | BorrowMut => {
                         write!(out, "r{a}, ")?;
                         args(out, &f.lists[b as usize])?;
                     }

@@ -20,6 +20,7 @@ pub type Stmt = Node<StmtKind>;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum TypeAnnotation {
+    Record(u16, bool),
     Fixed(tara::format::Kind),
     Array(tara::format::Kind),
     Int,
@@ -35,6 +36,7 @@ pub enum TypeAnnotation {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Reference {
     pub text: Rc<str>,
+    pub member: Option<Rc<str>>,
     pub depth: u32,
     pub slot: u32,
 }
@@ -43,6 +45,7 @@ impl From<Rc<str>> for Reference {
     fn from(text: Rc<str>) -> Self {
         Self {
             text,
+            member: None,
             depth: 0,
             slot: 0,
         }
@@ -51,6 +54,7 @@ impl From<Rc<str>> for Reference {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum ExprKind {
+    Construct(u16, Vec<Expr>),
     Integer(i64),
     Wide(u128),
     Cast {
@@ -95,7 +99,7 @@ pub enum ExprKind {
 impl Expr {
     pub fn variable(&self) -> Option<&Reference> {
         match &self.kind {
-            ExprKind::Identifier(r) => Some(r),
+            ExprKind::Identifier(r) if r.member.is_none() => Some(r),
             ExprKind::Grouped(inner) => inner.variable(),
             _ => None,
         }
@@ -233,12 +237,23 @@ pub enum StmtKind {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub struct RecordDef {
+    pub name: Rc<str>,
+    pub fields: Vec<(Rc<str>, TypeAnnotation)>,
+    pub unique: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct Program {
+    pub records: Vec<RecordDef>,
     pub stmts: Vec<Stmt>,
 }
 
 impl Program {
     pub fn new() -> Self {
-        Self { stmts: Vec::new() }
+        Self {
+            stmts: Vec::new(),
+            records: Vec::new(),
+        }
     }
 }

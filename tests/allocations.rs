@@ -62,6 +62,7 @@ fn measure(rounds: usize, tail: &[(Code, Id, Id)], trap: bool) -> Counts {
         emit(code, a, b);
     }
     let module = verify(Module {
+        shapes: vec![],
         constants: vec![Value::Int(0)],
         functions: vec![Function {
             name: "entry".into(),
@@ -194,6 +195,7 @@ fn packed_storage_scales_with_width_and_only_cloning_duplicates_it() {
         emit(Borrow, 3, 1);
         emit(CopyBuffer, 1, 2);
         let program = verify(Module {
+            shapes: vec![],
             constants: vec![value],
             functions: vec![Function {
                 name: "entry".into(),

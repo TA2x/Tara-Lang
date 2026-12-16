@@ -1,4 +1,5 @@
 use crate::ast::{BinOp, Expr, ExprKind, Parameter, Program, Stmt, StmtKind, TypeAnnotation, UnOp};
+use crate::ast::{RecordDef, Reference};
 use crate::diagnostic::Diagnostic;
 use crate::lexer::Lexer;
 use crate::token::{Token, TokenKind};
@@ -7,6 +8,7 @@ use std::rc::Rc;
 pub struct Parser<'src> {
     lexer: Lexer<'src>,
     current: Token,
+    records: Vec<RecordDef>,
     in_function: bool,
     depth: usize,
 }
@@ -16,6 +18,7 @@ impl<'src> Parser<'src> {
         Self {
             current: lexer.next_token(),
             lexer,
+            records: vec![],
             in_function: false,
             depth: 0,
         }
@@ -28,9 +31,67 @@ impl<'src> Parser<'src> {
                 self.advance();
                 continue;
             }
+            if self.check(&TokenKind::Struct) {
+                self.parse_record()?;
+                continue;
+            }
             program.stmts.push(self.parse_stmt()?);
         }
+        program.records = std::mem::take(&mut self.records);
         Ok(program)
+    }
+
+    fn record(&self, name: &str) -> Option<u16> {
+        self.records
+            .iter()
+            .position(|r| &*r.name == name)
+            .map(|i| i as u16)
+    }
+
+    fn parse_record(&mut self) -> Result<(), Diagnostic> {
+        self.advance();
+        let name = self.expect_ident()?;
+        if &*name == "Array" || self.record(&name).is_some() || self.records.len() >= 4096 {
+            return Err(self.error(format!("duplicate, reserved or excess struct '{name}'")));
+        }
+        self.expect(TokenKind::LeftBrace)?;
+        let mut fields = vec![];
+        let mut unique = false;
+        while !self.check(&TokenKind::RightBrace) {
+            let span = self.current.span;
+            let field = self.expect_ident()?;
+            if fields.len() >= 1024 || fields.iter().any(|(n, _)| n == &field) {
+                return Err(Diagnostic::new(
+                    "E2002",
+                    span,
+                    format!("duplicate or excess field '{field}'"),
+                ));
+            }
+            self.expect(TokenKind::Colon)?;
+            let ty = self.parse_type_annotation()?;
+            match ty {
+                TypeAnnotation::Record(..) | TypeAnnotation::Void => {
+                    return Err(Diagnostic::new(
+                        "E4200",
+                        span,
+                        "expected a scalar, Array or Text field",
+                    ))
+                }
+                TypeAnnotation::Text | TypeAnnotation::Array(_) => unique = true,
+                _ => {}
+            }
+            fields.push((field, ty));
+            if matches!(self.peek_kind(), TokenKind::Comma | TokenKind::Semicolon) {
+                self.advance();
+            }
+        }
+        self.advance();
+        self.records.push(RecordDef {
+            name,
+            fields,
+            unique,
+        });
+        Ok(())
     }
 
     fn parse_stmt(&mut self) -> Result<Stmt, Diagnostic> {
@@ -271,6 +332,10 @@ impl<'src> Parser<'src> {
             return Ok(TypeAnnotation::Array(element));
         }
         let annotation = match self.peek_kind() {
+            TokenKind::Identifier(name) if self.record(name).is_some() => {
+                let id = self.record(name).unwrap();
+                TypeAnnotation::Record(id, self.records[id as usize].unique)
+            }
             TokenKind::Fixed(kind) => TypeAnnotation::Fixed(*kind),
             TokenKind::TypeInt => TypeAnnotation::Int,
             TokenKind::TypeFloat => TypeAnnotation::Float,
@@ -513,16 +578,26 @@ impl<'src> Parser<'src> {
                     TokenKind::Identifier(n) => n,
                     _ => unreachable!(),
                 };
+                let mut reference = Reference::from(name);
+                if self.check(&TokenKind::Dot) {
+                    self.advance();
+                    reference.member = Some(self.expect_ident()?);
+                }
                 if self.check(&TokenKind::LeftParen) {
                     self.advance();
                     let args = self.parse_expr_list(TokenKind::RightParen)?;
                     self.expect(TokenKind::RightParen)?;
+                    if reference.member.is_none() {
+                        if let Some(id) = self.record(&reference.text) {
+                            return Ok(ExprKind::Construct(id, args));
+                        }
+                    }
                     Ok(ExprKind::Call {
-                        callee: name.into(),
+                        callee: reference,
                         args,
                     })
                 } else {
-                    Ok(ExprKind::Identifier(name.into()))
+                    Ok(ExprKind::Identifier(reference))
                 }
             }
             TokenKind::LeftParen => {

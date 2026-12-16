@@ -15,6 +15,7 @@ use crate::{
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum Ty {
+    Record(u16, bool),
     Fixed(Kind),
     Int,
     Float,
@@ -35,6 +36,7 @@ pub enum Ty {
 impl From<TypeAnnotation> for Ty {
     fn from(annotation: TypeAnnotation) -> Self {
         match annotation {
+            TypeAnnotation::Record(id, unique) => Ty::Record(id, unique),
             TypeAnnotation::Fixed(k) => Ty::Fixed(k),
             TypeAnnotation::Array(k) => Ty::Array(k),
             TypeAnnotation::Int => Ty::Int,
@@ -51,6 +53,7 @@ impl From<TypeAnnotation> for Ty {
 impl fmt::Display for Ty {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
+            Ty::Record(id, _) => return write!(f, "struct#{id}"),
             Ty::Fixed(k) => k.numeric_name(),
             Ty::Int => "int",
             Ty::Float => "float",
@@ -103,7 +106,7 @@ impl Ty {
     }
 
     fn owned(self) -> bool {
-        matches!(self, Self::Array(_) | Self::Text)
+        matches!(self, Self::Array(_) | Self::Text | Self::Record(_, true))
     }
     fn view(self) -> bool {
         matches!(self, Self::Slice(_) | Self::TextSlice | Self::MutSlice(_))
@@ -132,7 +135,7 @@ fn builtin_type(op: Builtin, args: &[Ty], empty: Option<Kind>) -> Option<Ty> {
         (Builtin::Clone, [Array(k) | Slice(k) | MutSlice(k)]) => Array(*k),
         (Builtin::Clone, [Text | TextSlice]) => Text,
         (Builtin::Clone, [Unknown]) => Unknown,
-        (Builtin::Len, [t]) if t.collection() || *t == Unknown => Int,
+        (Builtin::Len, [t]) if (t.collection() && !matches!(t, Record(..))) || *t == Unknown => Int,
         (Builtin::Get, [Array(k) | Slice(k) | MutSlice(k), i]) if int(i) => Ty::element(*k),
         (Builtin::Get, [Unknown, i]) if int(i) => Unknown,
         (Builtin::Set, [Array(k) | MutSlice(k), i, x]) if int(i) && accepts(*k, *x) => Nil,
@@ -157,7 +160,11 @@ fn builtin_type(op: Builtin, args: &[Ty], empty: Option<Kind>) -> Option<Ty> {
 pub fn binary_result(op: &BinOp, left: Ty, right: Ty) -> Option<Ty> {
     use BinOp::*;
     use Ty::*;
-    if left.collection() || right.collection() {
+    if matches!(left, Record(..))
+        || matches!(right, Record(..))
+        || left.collection()
+        || right.collection()
+    {
         return None;
     }
     if matches!(left, Fixed(_)) || matches!(right, Fixed(_)) {
@@ -302,6 +309,7 @@ pub struct NumericPlan {
 
 #[derive(Default)]
 pub struct Checked<'a> {
+    records: &'a [crate::ast::RecordDef],
     scopes: Vec<Scope>,
     definitions: Vec<Definition<'a>>,
     instances: HashMap<(usize, Vec<Ty>), usize>,
@@ -320,6 +328,8 @@ pub struct Checked<'a> {
 
 pub fn check(program: &ResolvedProgram) -> Result<Checked<'_>, Diagnostic> {
     let mut checker = Checked {
+        records: program.records(),
+        collections: !program.records().is_empty(),
         entry: program.statements(),
         ..Checked::default()
     };
@@ -364,6 +374,33 @@ impl<'a> Checked<'a> {
     fn lookup(&self, scope: usize, name: &Reference) -> Ty {
         let place = self.place(scope, name);
         self.scopes[place.scope].slots[place.slot]
+    }
+
+    fn field(&self, ty: Ty, member: &str) -> Option<(usize, Ty)> {
+        let Ty::Record(id, _) = ty else { return None };
+        self.records[id as usize]
+            .fields
+            .iter()
+            .enumerate()
+            .find(|(_, (name, _))| &**name == member)
+            .map(|(i, (_, t))| (i, Ty::from(*t)))
+    }
+
+    fn reference_type(&self, scope: usize, name: &Reference, span: Span) -> Result<Ty, Diagnostic> {
+        let base = self.lookup(scope, name);
+        let Some(member) = &name.member else {
+            return Ok(base);
+        };
+        if base == Ty::Unknown {
+            return Ok(base);
+        }
+        self.field(base, member).map(|(_, t)| t).ok_or_else(|| {
+            Diagnostic::new(
+                "E4201",
+                span,
+                format!("unknown field '{member}' on '{}'", name.text),
+            )
+        })
     }
 
     fn instantiate(
@@ -479,7 +516,13 @@ impl<'a> Checked<'a> {
             }
             StmtKind::Show { args } => {
                 for arg in args {
-                    self.expr(ctx, arg)?;
+                    if matches!(self.expr(ctx, arg)?, Ty::Record(..)) {
+                        return Err(Diagnostic::new(
+                            "E4201",
+                            arg.span,
+                            "show individual struct fields",
+                        ));
+                    }
                 }
             }
             StmtKind::Return { value } => {
@@ -637,9 +680,30 @@ impl<'a> Checked<'a> {
             ExprKind::Char(_) => Ok(Ty::Char),
             ExprKind::StringLit(_) => Ok(Ty::Str),
             ExprKind::Nil => Ok(Ty::Nil),
-            ExprKind::Identifier(name) => Ok(self.lookup(ctx.scope, name)),
+            ExprKind::Construct(id, args) => {
+                let def = &self.records[*id as usize];
+                if args.len() != def.fields.len() {
+                    return Err(Diagnostic::new(
+                        "E4200",
+                        expr.span,
+                        format!(
+                            "'{}' expects {} field(s), got {}",
+                            def.name,
+                            def.fields.len(),
+                            args.len()
+                        ),
+                    ));
+                }
+                for (arg, (name, annotation)) in args.iter().zip(&def.fields) {
+                    let ty = Ty::from(*annotation);
+                    let actual = self.contextual(ctx, arg, Some(ty))?;
+                    require(ty, actual, arg.span, name)?;
+                }
+                Ok(Ty::Record(*id, def.unique))
+            }
+            ExprKind::Identifier(name) => self.reference_type(ctx.scope, name, expr.span),
             ExprKind::Assignment { name, value } => {
-                let expected = self.lookup(ctx.scope, name);
+                let expected = self.reference_type(ctx.scope, name, expr.span)?;
                 let actual = self.contextual(ctx, value, Some(expected))?;
                 if expected.view() || actual.view() {
                     return Err(Diagnostic::new(
@@ -649,7 +713,11 @@ impl<'a> Checked<'a> {
                     ));
                 }
                 require(expected, actual, expr.span, &name.text)?;
-                Ok(if actual.owned() { Ty::Nil } else { actual })
+                Ok(if actual.owned() || name.member.is_some() {
+                    Ty::Nil
+                } else {
+                    actual
+                })
             }
             ExprKind::Grouped(inner) => self.contextual(ctx, inner, hint),
             ExprKind::UnaryOp {

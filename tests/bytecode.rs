@@ -754,3 +754,79 @@ fn one_million_bytes_fit_in_one_million_payload_bytes() {
     execute(&m, limits, &mut out).unwrap();
     assert_eq!(out, b"1000000[42]\n");
 }
+
+#[test]
+fn struct_copy_and_move_survive_serialization() {
+    let case = Case::new(
+        "
+        struct Point { x: int32 y: int32 }
+        func shifted(p: Point): Point { p.x += 1 return p }
+        make a = Point(1,2)
+        make b = shifted(a)
+        b.y += 10
+        show(a.x, a.y, b.x, b.y)
+        struct Batch { count: int32 samples: Array<byte> }
+        make first = Batch(2, array(0,255))
+        make second = first
+        second.count += 1
+        show(second.count)
+        make samples = second.samples
+        show(samples)",
+    );
+    let file = case.build();
+    let mut bytes = fs::read(file).unwrap();
+    assert_eq!(bytes[6], 4);
+    bytes[6] = 3;
+    assert!(format::decode(&bytes).is_err());
+    let out = case.compare();
+    success(&out);
+    assert_eq!(out.stdout, b"12212\n3\n[0, 255]\n");
+}
+
+#[test]
+fn rejects_invalid_structs_before_execution() {
+    for (src, err) in [
+        ("struct A {x:int x:int}", "duplicate"),
+        ("struct P{x:int} make p=P()", "E4200"),
+        ("struct P{x:int8} make p=P(128)", "E4006"),
+        ("struct P{x:int} make p=P(1) show(p.y)", "E4201"),
+        ("struct P{x:int} const p=P(1) p.x=2", "constant"),
+        ("struct P{x:int} make p=P(1) p.x=false", "E4001"),
+        ("struct P{x:int} struct Q{x:int} make p:P=Q(1)", "E4001"),
+        (
+            "struct A{t:Text} make a=A(text(\"a\")) make b=a show(a.t)",
+            "use after move",
+        ),
+        (
+            "struct A{t:Text x:int} make a=A(text(\"a\"),2) make b=a.t show(a.x)",
+            "use after move",
+        ),
+    ] {
+        let case = Case::new(&format!("show(123) {src}"));
+        for cmd in ["check", "build", "run"] {
+            let out = case.invoke(TARA, &[cmd, "input.tara"]);
+            failure(&out, err);
+            assert!(out.stdout.is_empty());
+        }
+    }
+}
+
+#[test]
+fn verifier_checks_struct_layouts_and_field_indices() {
+    use format::{Code, Kind};
+    let path = Case::new("struct S{x:int} make s=S(1) show(s.x)");
+    let data = fs::read(path.build()).unwrap();
+    for ty in [Kind::Record(0), Kind::Slice, Kind::Array, Kind::Bool] {
+        let mut m = format::decode(&data).unwrap();
+        m.shapes[0][0] = ty;
+        assert!(verify(m).is_err());
+    }
+    let mut m = format::decode(&data).unwrap();
+    m.functions[0].blocks[0]
+        .ops
+        .iter_mut()
+        .find(|op| op.code == Code::Field)
+        .unwrap()
+        .c = 1;
+    assert!(verify(m).is_err());
+}

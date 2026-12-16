@@ -1,4 +1,4 @@
-//! TBC 1.0 through 1.3. Every wire tag and width is explicit. Never transmute Rust layouts.
+//! TBC 1.0 through 1.4. Every wire tag and width is explicit. Never transmute Rust layouts.
 use crate::number::Number;
 use std::{io::Read, path::Path, rc::Rc};
 
@@ -12,10 +12,15 @@ const MAGIC: &[u8; 4] = b"TBC\0";
 const VERSION: u16 = 1;
 
 macro_rules! tags {
-    ($name:ident { $($variant:ident = $tag:literal),+ $(,)? }) => {
+    ($name:ident { $($variant:ident = $tag:literal),+ $(,)? $(; $($data:ident($id:ty)=$code:literal),+)? }) => {
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
         #[repr(u8)]
-        pub enum $name { $($variant=$tag),+ }
+        pub enum $name { $($variant=$tag,)+ $($($data($id)=$code,)+)? }
+        impl $name {
+            pub fn tag(self) -> u8 {
+                match self { $(Self::$variant => $tag,)+ $($(Self::$data(_) => $code,)+)? }
+            }
+        }
         impl TryFrom<u8> for $name {
             type Error=String;
             fn try_from(value:u8)->Result<Self,String>{
@@ -32,7 +37,7 @@ macro_rules! array_kinds {
         tags!(Kind {
             Nil=0, Int=1, Float=2, Bool=3, Str=4, Text=6, TextSlice=8,
             I8=10,I16=11,I32=12,I128=13,U8=14,U16=15,U32=16,U64=17,U128=18,F32=19,Char=20,
-            $($owner=$a, $shared=$s, $unique=$m,)+
+            $($owner=$a, $shared=$s, $unique=$m,)+ ; Record(Id)=60, Resource(Id)=61
         });
         impl Kind {
             pub fn array(self) -> Option<Self> {
@@ -52,7 +57,7 @@ macro_rules! array_kinds {
                 }
             }
             pub fn owned(self) -> bool {
-                matches!(self, Self::Text $(| Self::$owner)+)
+                matches!(self, Self::Text | Self::Resource(_) $(| Self::$owner)+)
             }
             pub fn view(self) -> bool {
                 matches!(self, Self::TextSlice $(| Self::$shared | Self::$unique)+)
@@ -81,7 +86,12 @@ array_kinds! {
     Char => ArrayChar=57, SliceChar=58, MutSliceChar=59;
 }
 impl Kind {
-    pub const COUNT: usize = Self::MutSliceChar as usize + 1;
+    pub fn shape(self) -> Option<Id> {
+        match self {
+            Self::Record(id) | Self::Resource(id) => Some(id),
+            _ => None,
+        }
+    }
     pub fn element_width(self) -> Option<usize> {
         match self {
             Self::Char => Some(4),
@@ -103,6 +113,7 @@ tags!(Code {
     Get=48, Set=49, Push=50, Borrow=51, BorrowMut=52,
     Cast=53, NegN=54, AddN=55, SubN=56, MulN=57, DivN=58, RemN=59,
     LtN=60, LeN=61, GtN=62, GeN=63,
+    Construct=64, Field=65, Update=66,
 });
 
 #[derive(Debug, Clone, PartialEq)]
@@ -136,11 +147,13 @@ pub enum Value {
     Char(char),
     Str(Rc<str>),
     Owned(Box<Buffer>),
+    Record(Kind, Rc<[Value]>),
     Slice(View),
 }
 impl Value {
     pub fn kind(&self) -> Kind {
         match self {
+            Self::Record(k, _) => *k,
             Self::Nil => Kind::Nil,
             Self::Int(_) => Kind::Int,
             Self::Fixed(n) => n.kind(),
@@ -198,16 +211,29 @@ pub struct Function {
 
 #[derive(Debug, PartialEq, Default)]
 pub struct Module {
+    pub shapes: Vec<Vec<Kind>>,
     pub constants: Vec<Value>,
     pub functions: Vec<Function>,
 }
 
 impl Module {
     pub fn minor(&self) -> u16 {
+        if !self.shapes.is_empty()
+            || self.functions.iter().any(|f| {
+                f.result.shape().is_some()
+                    || f.slots.iter().any(|k| k.shape().is_some())
+                    || f.blocks
+                        .iter()
+                        .flat_map(|b| &b.ops)
+                        .any(|op| op.code.tag() >= Code::Construct.tag())
+            })
+        {
+            return 4;
+        }
         if self.functions.iter().any(|f| {
             std::iter::once(&f.result)
                 .chain(&f.slots)
-                .any(|&k| k as u8 > Kind::Char as u8)
+                .any(|&k| k.tag() > Kind::Char.tag())
         }) {
             return 3;
         }
@@ -247,6 +273,12 @@ impl Writer {
     fn id(&mut self, v: Id) {
         self.0.extend(v.to_le_bytes());
     }
+    fn kind(&mut self, k: Kind) {
+        self.byte(k.tag());
+        if let Some(id) = k.shape() {
+            self.id(id);
+        }
+    }
     fn count(&mut self, n: usize) -> Result<(), String> {
         self.id(short(n)?);
         Ok(())
@@ -280,7 +312,7 @@ pub fn encode(module: &Module) -> Result<Vec<u8>, String> {
     let start = w.0.len();
     w.count(module.constants.len())?;
     for value in &module.constants {
-        w.byte(value.kind() as u8);
+        w.byte(value.kind().tag());
         match value {
             Value::Nil => {}
             Value::Fixed(n) if n.kind().extended() => w.0.extend(n.bytes()),
@@ -296,15 +328,24 @@ pub fn encode(module: &Module) -> Result<Vec<u8>, String> {
     if module.functions.is_empty() || module.functions.len() > MAX_FUNCTIONS {
         return Err("invalid function count".into());
     }
+    if module.minor() >= 4 {
+        w.count(module.shapes.len())?;
+        for fields in &module.shapes {
+            w.count(fields.len())?;
+            for &k in fields {
+                w.kind(k);
+            }
+        }
+    }
     w.count(module.functions.len())?;
     let mut remaining = MAX_OPS;
     for f in &module.functions {
         w.string(&f.name)?;
         w.id(f.arity);
-        w.byte(f.result as u8);
+        w.kind(f.result);
         w.count(f.slots.len())?;
         for &k in &f.slots {
-            w.byte(k as u8);
+            w.kind(k);
         }
         remaining = remaining
             .checked_sub(f.lists.len())
@@ -423,17 +464,22 @@ impl<'a> Reader<'a> {
             _ => return Err("non-scalar constant".into()),
         })
     }
+    fn kind(&mut self) -> Result<Kind, String> {
+        match self.byte()? {
+            60 => Ok(Kind::Record(self.id()?)),
+            61 => Ok(Kind::Resource(self.id()?)),
+            tag => Kind::try_from(tag),
+        }
+    }
+    fn kinds(&mut self) -> Result<Vec<Kind>, String> {
+        let count = self.id()?;
+        (0..count).map(|_| self.kind()).collect()
+    }
     fn function(&mut self, remaining: &mut usize) -> Result<Function, String> {
         let name = self.string()?.to_owned();
         let arity = self.id()?;
-        let result = Kind::try_from(self.byte()?)?;
-        let count = self.id()? as usize;
-        let slots = self
-            .take(count)?
-            .iter()
-            .copied()
-            .map(Kind::try_from)
-            .collect::<Result<_, _>>()?;
+        let result = self.kind()?;
+        let slots = self.kinds()?;
         let mut lists = Vec::new();
         let list_count = self.id()? as usize;
         *remaining = remaining
@@ -505,7 +551,7 @@ pub fn decode(bytes: &[u8]) -> Result<Module, String> {
     }
     let major = r.id()?;
     let minor = r.id()?;
-    if major != VERSION || minor > 3 {
+    if major != VERSION || minor > 4 {
         return Err("unsupported TBC version".into());
     }
     if r.id()? != 0 || r.id()? != 0 {
@@ -521,6 +567,11 @@ pub fn decode(bytes: &[u8]) -> Result<Module, String> {
         module.constants.push(pool.constant()?);
     }
     pool.done()?;
+    if minor >= 4 {
+        for _ in 0..code.id()? {
+            module.shapes.push(code.kinds()?);
+        }
+    }
     let n = code.id()? as usize;
     if !(1..=MAX_FUNCTIONS).contains(&n) {
         return Err("invalid function count".into());
@@ -551,6 +602,7 @@ mod tests {
 
     fn sample() -> Module {
         Module {
+            shapes: vec![],
             constants: vec![
                 Value::Nil,
                 Value::Int(i64::MIN),

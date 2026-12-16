@@ -103,6 +103,10 @@ impl<'src> Lexer<'src> {
                     self.advance();
                     TokenKind::Colon
                 }
+                Some('.') => {
+                    self.advance();
+                    TokenKind::Dot
+                }
                 Some(',') => {
                     self.advance();
                     TokenKind::Comma
@@ -204,6 +208,7 @@ impl<'src> Lexer<'src> {
         let word = &self.source[start..self.cursor];
 
         match word {
+            "struct" => TokenKind::Struct,
             "public" => TokenKind::Public,
             "const" => TokenKind::Const,
             "make" => TokenKind::Make,

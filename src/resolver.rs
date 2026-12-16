@@ -11,6 +11,9 @@ use std::rc::Rc;
 pub struct ResolvedProgram(Program);
 
 impl ResolvedProgram {
+    pub fn records(&self) -> &[crate::ast::RecordDef] {
+        &self.0.records
+    }
     pub fn statements(&self) -> &[Stmt] {
         &self.0.stmts
     }
@@ -20,6 +23,7 @@ pub fn resolve(mut program: Program) -> Result<ResolvedProgram, Diagnostic> {
     let mut resolver = Resolver {
         scopes: vec![HashMap::new()],
         function_root: 0,
+        records: &program.records,
     };
     resolver.statements(&mut program.stmts)?;
     Ok(ResolvedProgram(program))
@@ -36,12 +40,13 @@ enum Access {
     Call,
 }
 
-struct Resolver {
+struct Resolver<'a> {
+    records: &'a [crate::ast::RecordDef],
     scopes: Vec<HashMap<Rc<str>, Binding>>,
     function_root: usize,
 }
 
-impl Resolver {
+impl Resolver<'_> {
     fn declare(
         &mut self,
         name: &Rc<str>,
@@ -49,6 +54,13 @@ impl Resolver {
         loop_header: bool,
         constant: bool,
     ) -> Result<(), Diagnostic> {
+        if self.records.iter().any(|r| r.name == *name) {
+            return Err(Diagnostic::new(
+                "E2002",
+                span,
+                format!("'{name}' is a struct name"),
+            ));
+        }
         if !loop_header {
             for scope in self.scopes[self.function_root..].iter().rev() {
                 if let Some(previous) = scope.get(name) {
@@ -219,6 +231,11 @@ impl Resolver {
             ));
         }
         match &mut expr.kind {
+            ExprKind::Construct(_, args) => {
+                for arg in args {
+                    self.expr(arg, depth + 1)?;
+                }
+            }
             ExprKind::Identifier(name) => self.bind(name, expr.span, Access::Read)?,
             ExprKind::Assignment { name, value } => {
                 self.bind(name, expr.span, Access::Write)?;
@@ -232,6 +249,9 @@ impl Resolver {
             | ExprKind::UnaryOp { operand, .. }
             | ExprKind::Grouped(operand) => self.expr(operand, depth + 1)?,
             ExprKind::Call { callee, args } => {
+                if callee.member.is_some() {
+                    return Err(Diagnostic::new("E4200", expr.span, "unknown method"));
+                }
                 // Ordinary declarations take precedence over builtins.
                 let builtin = match self.bind(callee, expr.span, Access::Call) {
                     Ok(()) => None,

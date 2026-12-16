@@ -44,6 +44,7 @@ impl Value<'_> {
             (Some(TypeAnnotation::Float), _) => "float",
             (Some(TypeAnnotation::Bool), _) => "bool",
             (Some(TypeAnnotation::Char), _) => "char",
+            (Some(TypeAnnotation::Record(..)), _) => "struct",
             (Some(TypeAnnotation::Array(_)), _) => "Array",
             (Some(TypeAnnotation::Text), _) => "Text",
             (Some(TypeAnnotation::Str), _) => "String",
@@ -392,7 +393,9 @@ impl<'a> Interpreter<'a> {
 
             ExprKind::Grouped(inner) => self.eval(inner),
 
-            ExprKind::Builtin { .. } => Err("collections require TVM execution".into()),
+            ExprKind::Construct(..) | ExprKind::Builtin { .. } => {
+                Err("collections require TVM execution".into())
+            }
             ExprKind::Call { callee, args } => self.call_function(callee, args, expr.span),
         }
     }

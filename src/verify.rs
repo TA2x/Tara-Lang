@@ -19,18 +19,37 @@ pub fn verify_with_context(
     module: Module,
     explain: impl Fn(usize, usize, usize, String) -> String,
 ) -> Result<Verified, String> {
-    if module
-        .constants
-        .iter()
-        .any(|v| !v.kind().scalar() || matches!(v, Value::Fixed(n) if !n.kind().extended()))
-    {
+    if module.constants.iter().any(|v| {
+        matches!(v, Value::Record(..))
+            || !v.kind().scalar()
+            || matches!(v, Value::Fixed(n) if !n.kind().extended())
+    }) {
         return Err("non-scalar constant".into());
     }
     let entry = module.functions.first().ok_or("missing entry")?;
     if entry.arity != 0 || entry.result != Kind::Nil {
         return Err("invalid entry signature".into());
     }
+    // Flat shapes exclude views and other records. No cyclic layouts,
+    // nested loans or unbounded recursion when copying and dropping fields.
+    let mut resources = Vec::with_capacity(module.shapes.len());
+    for fields in &module.shapes {
+        if fields
+            .iter()
+            .any(|k| k.shape().is_some() || k.view() || *k == Kind::Nil)
+        {
+            return Err("invalid struct field".into());
+        }
+        resources.push(fields.iter().any(|k| k.owned()));
+    }
     for f in &module.functions {
+        for k in f.slots.iter().chain([&f.result]) {
+            if let Some(id) = k.shape() {
+                if resources.get(id as usize) != Some(&k.owned()) {
+                    return Err("invalid struct layout or ownership".into());
+                }
+            }
+        }
         if f.arity as usize > f.slots.len()
             || f.slots.len() > NONE as usize
             || f.blocks.is_empty()
@@ -167,7 +186,49 @@ fn instruction(
     let Op { code, a, b, c } = op;
     let get = |r| read(f, bits, r);
     let list = |n: Id| f.lists.get(n as usize).ok_or("invalid argument list");
+    let fields = |k: Kind| {
+        k.shape()
+            .map(|id| &m.shapes[id as usize])
+            .ok_or("expected struct")
+    };
     let result = match code {
+        Construct => {
+            let dest = kind(f, a)?;
+            let layout = fields(dest)?;
+            let args = list(b)?;
+            if args.len() != layout.len() || c != 0 {
+                return Err("invalid constructor".into());
+            }
+            charge(budget, args.len())?;
+            for (&r, &ty) in args.iter().zip(layout) {
+                expect(read(f, bits, r)?, ty)?;
+                if ty.owned() {
+                    loans.access(bits, r, true, budget)?;
+                    clear(bits, r);
+                }
+            }
+            dest
+        }
+        Field => {
+            let ty = *fields(get(b)?)?
+                .get(c as usize)
+                .ok_or("invalid field index")?;
+            if ty.owned() {
+                clear(bits, b);
+            }
+            ty
+        }
+        Update => {
+            let ty = *fields(get(a)?)?
+                .get(b as usize)
+                .ok_or("invalid field index")?;
+            expect(get(c)?, ty)?;
+            if ty.owned() {
+                loans.access(bits, c, true, budget)?;
+                clear(bits, c);
+            }
+            return Ok(());
+        }
         Drop => {
             if b != 0 || c != 0 || !kind(f, a)?.owned() {
                 return Err("invalid drop".into());
@@ -221,7 +282,7 @@ fn instruction(
                     .element()
                     .and_then(Kind::array)
                     .ok_or("invalid clone source")?,
-                (Len, 1) if !ty(0).scalar() => Int,
+                (Len, 1) if !ty(0).scalar() && ty(0).shape().is_none() => Int,
                 (Get, 2) if ty(1) == Int => ty(0).element().ok_or("invalid get source")?,
                 (Set, 3)
                     if ty(0).writable_array() && ty(1) == Int && ty(0).element() == Some(ty(2)) =>
@@ -249,6 +310,9 @@ fn instruction(
             let args = list(a)?;
             charge(budget, args.len())?;
             for &r in args {
+                if kind(f, r)?.shape().is_some() {
+                    return Err("show individual fields".into());
+                }
                 if kind(f, r)?.owned() {
                     loans.access(bits, r, false, budget)?;
                 }
@@ -335,7 +399,11 @@ fn instruction(
             }
         }
         Eq | Ne => {
-            if !get(b)?.scalar() || !get(c)?.scalar() {
+            if !get(b)?.scalar()
+                || !get(c)?.scalar()
+                || get(b)?.shape().is_some()
+                || get(c)?.shape().is_some()
+            {
                 return Err("cannot compare collections".into());
             }
             Bool
@@ -470,6 +538,7 @@ mod tests {
     }
     fn fixture() -> Module {
         Module {
+            shapes: vec![],
             constants: vec![Value::Bool(true), Value::Int(1)],
             functions: vec![Function {
                 name: "entry".into(),

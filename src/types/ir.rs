@@ -39,6 +39,9 @@ enum Instruction<'a> {
 }
 
 enum Op<'a> {
+    Construct(u16, Vec<Reg>),
+    Field(Place, usize, Span),
+    Update(Place, usize, Reg, Span),
     Constant(&'a ExprKind),
     Fixed(Number),
     Cast(Kind, Reg),
@@ -178,6 +181,10 @@ impl<'p, 'a> Builder<'p, 'a> {
     fn load(&mut self, scope: usize, reference: &Reference, span: Span) -> Reg {
         let place = self.plan.place(scope, reference);
         let ty = self.plan.lookup(scope, reference);
+        if let Some(member) = &reference.member {
+            let (field, ty) = self.plan.field(ty, member).expect("checked field");
+            return self.emit(Op::Field(place, field, span), ty);
+        }
         let op = if ty.owned() {
             Op::Take(place, span)
         } else if ty.view() {
@@ -438,9 +445,24 @@ impl<'p, 'a> Builder<'p, 'a> {
             ExprKind::StringLit(_) => self.emit(Op::Constant(&expr.kind), Ty::Str),
             ExprKind::Boolean(_) => self.emit(Op::Constant(&expr.kind), Ty::Bool),
             ExprKind::Nil => self.emit(Op::Constant(&expr.kind), Ty::Nil),
+            ExprKind::Construct(id, args) => {
+                let args = self.args(scope, args)?;
+                self.emit(
+                    Op::Construct(*id, args),
+                    Ty::Record(*id, self.plan.records[*id as usize].unique),
+                )
+            }
             ExprKind::Identifier(name) => self.load(scope, name, expr.span),
             ExprKind::Assignment { name, value } => {
                 let r = self.expr(scope, value)?;
+                if let Some(member) = &name.member {
+                    let p = self.plan.place(scope, name);
+                    let (field, _) = self
+                        .plan
+                        .field(self.plan.lookup(scope, name), member)
+                        .ok_or("missing field")?;
+                    return Ok(self.emit(Op::Update(p, field, r, expr.span), Ty::Nil));
+                }
                 self.instruction(Instruction::Store(self.plan.place(scope, name), r));
                 if self.ty(r).owned() {
                     self.emit(Op::Constant(&ExprKind::Nil), Ty::Nil)

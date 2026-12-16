@@ -179,6 +179,38 @@ fn function(plan: &Checked<'_>, module: &Module<'_>, f: &Function<'_>) -> Result
                 }
                 Instruction::Let(r, op) => {
                     let expected = match op {
+                        Op::Construct(id, args) => {
+                            let def = plan.records.get(*id as usize).ok_or("unknown struct")?;
+                            if def.fields.len() != args.len() {
+                                return Err("wrong constructor arity".into());
+                            }
+                            for ((_, t), r) in def.fields.iter().zip(args) {
+                                if Ty::from(*t) != get(r)? {
+                                    return Err("field type mismatch".into());
+                                }
+                            }
+                            Ty::Record(*id, def.unique)
+                        }
+                        Op::Field(p, i, _) | Op::Update(p, i, _, _) => {
+                            let Ty::Record(id, _) = slot(p)? else {
+                                return Err("expected struct".into());
+                            };
+                            let ty = Ty::from(
+                                plan.records[id as usize]
+                                    .fields
+                                    .get(*i)
+                                    .ok_or("unknown field")?
+                                    .1,
+                            );
+                            if let Op::Update(_, _, value, _) = op {
+                                if get(value)? != ty {
+                                    return Err("field type mismatch".into());
+                                }
+                                Ty::Nil
+                            } else {
+                                ty
+                            }
+                        }
                         Op::Fixed(n) => Ty::Fixed(n.kind()),
                         Op::Cast(k, r) => {
                             if !get(r)?.number() || k.width().is_none() {

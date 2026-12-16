@@ -4,6 +4,7 @@ use std::io::{self, Write};
 
 fn suffix(ty: Ty) -> &'static str {
     match ty {
+        Ty::Record(..) => "struct",
         Ty::Fixed(k) => k.numeric_name(),
         Ty::Int => "i64",
         Ty::Float => "f64",
@@ -42,6 +43,12 @@ fn edge(out: &mut impl Write, e: &Edge) -> io::Result<()> {
 
 fn operation(out: &mut impl Write, op: &Op<'_>, ty: Ty) -> io::Result<()> {
     match op {
+        Op::Construct(id, args) => {
+            write!(out, "construct @{id}")?;
+            registers(out, args)
+        }
+        Op::Field(p, i, _) => write!(out, "field s{}.{}.{}", p.scope, p.slot, i),
+        Op::Update(p, i, r, _) => write!(out, "update s{}.{}.{}, r{r}", p.scope, p.slot, i),
         Op::Fixed(n) => write!(out, "const.{} {n}", suffix(ty)),
         Op::Cast(_, r) => write!(out, "cast.{} r{r}", suffix(ty)),
         Op::Constant(lit) => match lit {
@@ -111,6 +118,9 @@ pub(super) fn write(
     module: &Module<'_>,
     out: &mut impl Write,
 ) -> io::Result<()> {
+    for (id, def) in plan.records.iter().enumerate() {
+        writeln!(out, "struct @{id} {} {:?}", def.name, def.fields)?;
+    }
     for (id, f) in module {
         let name = f
             .definition

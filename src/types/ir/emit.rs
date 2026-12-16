@@ -61,6 +61,8 @@ impl<'a> Pool<'a> {
 
 fn kind(ty: Ty) -> Result<Kind, String> {
     Ok(match ty {
+        Ty::Record(id, false) => Kind::Record(id),
+        Ty::Record(id, true) => Kind::Resource(id),
         Ty::Fixed(k) => k,
         Ty::Int => Kind::Int,
         Ty::Float => Kind::Float,
@@ -151,12 +153,16 @@ impl Layout {
                     Instruction::Let(r, op) => {
                         touch(*r, pos);
                         match op {
-                            Op::Cast(_, a) | Op::Unary(_, a) => touch(*a, pos),
+                            Op::Update(_, _, a, _) | Op::Cast(_, a) | Op::Unary(_, a) => {
+                                touch(*a, pos)
+                            }
                             Op::Binary(_, a, b) => {
                                 touch(*a, pos);
                                 touch(*b, pos);
                             }
-                            Op::Builtin(_, args, _) | Op::Call { args, .. } => {
+                            Op::Construct(_, args)
+                            | Op::Builtin(_, args, _)
+                            | Op::Call { args, .. } => {
                                 for &a in args {
                                     touch(a, pos);
                                 }
@@ -230,29 +236,31 @@ impl Layout {
         }
         let mut order: Vec<_> = (0..ranges.len()).collect();
         order.sort_unstable_by_key(|&r| (ranges[r].1, r));
-        let mut live = std::collections::BinaryHeap::<std::cmp::Reverse<(usize, usize, Id)>>::new();
-        let mut free: [Vec<Id>; Kind::COUNT] = std::array::from_fn(|_| Vec::new());
+        let mut live = std::collections::BinaryHeap::<std::cmp::Reverse<(usize, Id)>>::new();
+        let mut free: HashMap<Kind, Vec<Id>> = HashMap::new();
         for r in order {
             if layout.regs[r] != NONE || matches!(f.registers[r], Ty::Function(_)) {
                 continue;
             }
             let (block, start, end) = ranges[r];
             let k = kind(f.registers[r])?;
-            while let Some(&std::cmp::Reverse((last, tag, slot))) = live.peek() {
+            while let Some(&std::cmp::Reverse((last, slot))) = live.peek() {
                 if last >= start {
                     break;
                 }
                 live.pop();
-                free[tag].push(slot);
+                free.entry(layout.slots[slot as usize])
+                    .or_default()
+                    .push(slot);
             }
             let slot = if k.view() || block >= f.blocks.len() {
                 layout.allocate(k)?
             } else {
-                let slot = match free[k as usize].pop() {
+                let slot = match free.get_mut(&k).and_then(Vec::pop) {
                     Some(slot) => slot,
                     None => layout.allocate(k)?,
                 };
-                live.push(std::cmp::Reverse((end, k as usize, slot)));
+                live.push(std::cmp::Reverse((end, slot)));
                 slot
             };
             layout.regs[r] = slot;
@@ -376,7 +384,13 @@ fn function<'a>(
         for inst in &block.instructions {
             if plan.collections {
                 match inst {
-                    Instruction::Let(_, Op::Take(_, span) | Op::Builtin(_, _, span))
+                    Instruction::Let(
+                        _,
+                        Op::Field(_, _, span)
+                        | Op::Update(_, _, _, span)
+                        | Op::Take(_, span)
+                        | Op::Builtin(_, _, span),
+                    )
                     | Instruction::Show(_, span) => {
                         spans.insert((blocks.len(), ops.len()), *span);
                     }
@@ -429,6 +443,21 @@ fn function<'a>(
                 Instruction::Let(r, op) => {
                     let a = layout.regs[*r];
                     let (code, b, c) = match op {
+                        Op::Construct(_, args) => {
+                            (Code::Construct, list(&layout, &mut lists, args)?, 0)
+                        }
+                        Op::Field(p, i, _) => {
+                            (Code::Field, layout.local(plan, f.root, *p)?, id(*i)?)
+                        }
+                        Op::Update(p, i, r, _) => {
+                            ops.push(bc::Op {
+                                code: Code::Update,
+                                a: layout.local(plan, f.root, *p)?,
+                                b: id(*i)?,
+                                c: layout.regs[*r],
+                            });
+                            (Code::Const, pool.intern(Key::Nil)?, 0)
+                        }
                         Op::Fixed(n) => (Code::Const, pool.intern(Key::Fixed(*n))?, 0),
                         Op::Cast(_, src) => (Code::Cast, layout.regs[*src], 0),
                         Op::Constant(lit) => (Code::Const, pool.constant(lit)?, 0),
@@ -525,6 +554,11 @@ pub(super) fn translate<'a>(
         .collect::<Result<_, _>>()?;
     tara::verify_with_context(
         bc::Module {
+            shapes: plan
+                .records
+                .iter()
+                .map(|def| def.fields.iter().map(|(_, t)| kind((*t).into())).collect())
+                .collect::<Result<_, _>>()?,
             constants: pool.values,
             functions,
         },

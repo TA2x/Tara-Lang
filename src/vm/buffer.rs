@@ -3,7 +3,7 @@
 use super::*;
 
 pub(super) fn transfer(value: &mut Value) -> Value {
-    if matches!(value, Value::Owned(_)) {
+    if matches!(value, Value::Owned(_) | Value::Record(Kind::Resource(_), _)) {
         std::mem::replace(value, Value::Nil)
     } else {
         value.clone()
@@ -92,7 +92,7 @@ fn owner(frame: &mut [Value], r: Id) -> &mut Buffer {
     buf
 }
 
-fn charge(limits: &mut Limits, bytes: usize) -> Result<(), String> {
+pub(super) fn charge(limits: &mut Limits, bytes: usize) -> Result<(), String> {
     limits.buffer_bytes = limits
         .buffer_bytes
         .checked_sub(bytes)

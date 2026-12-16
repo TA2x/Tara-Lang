@@ -176,6 +176,40 @@ fn dispatch(
                 Move => left().clone(),
                 Take => buffer::transfer(&mut frame[b as usize]),
                 Drop => Nil,
+                Construct => {
+                    let args = &f.lists[b as usize];
+                    buffer::charge(limits, args.len() * std::mem::size_of::<Value>())?;
+                    let fields = args
+                        .iter()
+                        .map(|&r| buffer::transfer(&mut frame[r as usize]))
+                        .collect();
+                    Value::Record(f.slots[a as usize], fields)
+                }
+                Field if f.slots[a as usize].owned() => {
+                    let Value::Record(_, mut fields) = buffer::transfer(&mut frame[b as usize])
+                    else {
+                        unreachable!()
+                    };
+                    let fields = std::rc::Rc::get_mut(&mut fields).expect("unique resource");
+                    std::mem::replace(&mut fields[c as usize], Nil)
+                }
+                Field => {
+                    let Value::Record(_, fields) = left() else {
+                        unreachable!()
+                    };
+                    fields[c as usize].clone()
+                }
+                Update => {
+                    let value = buffer::transfer(&mut frame[c as usize]);
+                    let Value::Record(_, fields) = &mut frame[a as usize] else {
+                        unreachable!()
+                    };
+                    if std::rc::Rc::strong_count(fields) > 1 {
+                        buffer::charge(limits, std::mem::size_of_val(&**fields))?;
+                    }
+                    std::rc::Rc::make_mut(fields)[b as usize] = value;
+                    continue;
+                }
                 NewArray | NewText | CopyBuffer | Len | Get | Set | Push | Borrow | BorrowMut => {
                     let args = &f.lists[b as usize];
                     limits.fuel = limits

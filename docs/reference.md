@@ -1,6 +1,6 @@
 [Guide](README.md) / Language reference · [Commands and errors](tools.md)
 
-# Tara 0.10 language reference
+# Tara 0.11 language reference
 
 Use this page to look up syntax while writing a program. For complete
 examples, start with the [score report](README.md#build-a-score-report).
@@ -104,7 +104,7 @@ trait       = "trait" name "{" {["public"] signature [block | ";"]} "}" ;
 signature   = "func" name "(" [typed {"," typed}] ")" ":" (type | "void") ;
 field       = ["public" | "private"] name ":" type ["," | ";"] ;
 typed       = name ":" type ;
-method      = ["public" | "private"] "func" name "(" [param {"," param}] ")" [":" (type | "void")] block
+method      = ["public" | "private"] "func" name [generics] "(" [param {"," param}] ")" [":" (type | "void")] block
             | ["public"] ("virtual" | "override") signature block
             | ["public"] "abstract" signature [";"] ;
 enumeration = "enum" name "{" name ["," | ";"] {name ["," | ";"]} "}" ;
@@ -115,12 +115,15 @@ statement   = declaration | "show" "(" [arguments] ")" | "return" [expr]
             | "for" "(" [declaration | expr] ";" [expr] ";" [expr] ")" block
             | "match" expr "{" arm {arm} "}"
             | function | expr ;
-function    = ["public"] "func" name "(" [param {"," param}] ")" [":" (type | "void")] block ;
+function    = ["public"] "func" name [generics] "(" [param {"," param}] ")" [":" (type | "void")] block ;
+generics    = "<" typeParam {"," typeParam} ">" ;
+typeParam   = name [":" name {"+" name}] ;
+typeArgs    = "<" type {"," type} ">" ;
 arm         = pattern "=>" block [","] ;
 pattern     = "_" | name "." name | ["-"] integer | character | string | "true" | "false" ;
 declaration = ("make" | "const") name [":" type] "=" expr ;
 param       = name [":" type] ;
-type        = element | name | "String" | "Text" | "Array" "<" element ">" | "Weak" "<" name ">" ;
+type        = element | name | "String" | "Text" | "Array" "<" (element | name) ">" | "Weak" "<" name ">" ;
 element     = numeric | "bool" | "char" ;
 numeric     = "int" | "float" | "byte" | "float32" | "float64"
             | ("int" | "uint") ("8" | "16" | "32" | "64" | "128") ;
@@ -133,13 +136,17 @@ sum         = product {("+" | "-") product} ;
 product     = unary {("*" | "/" | "%") unary} ;
 unary       = ("-" | "!") unary | primary ;
 primary     = integer | float | string | character | numeric "(" expr ")" | "true" | "false" | "nil"
-            | name ["." name] ["(" [arguments] ")"] | "(" expr ")" ;
+            | name ["." name] [[typeArgs] "(" [arguments] ")"] | "(" expr ")" ;
 ```
 
 - `public` marks a file-level function, field or method. Ordinary class members default to private.
   `init` and `super` are contextual. A class may name one base class first,
   then traits. See [inheritance](inheritance.md) for signature and constructor rules. See [classes](classes.md) for `self`, `weak`, `alive` and `upgrade`. The 0.5 prefix return annotation is
   accepted for compatibility. Numeric type names are single tokens.
+- [Type parameters](generics.md) are local to a function or ordinary method.
+  Each must appear in an input. `Number` and `Integer` have special meaning
+  as constraints. Inside `Array<T>`, `T` must resolve to an element type.
+  A type list at a call must end with `>` followed by `(`.
 - `character` is one [Unicode scalar](values.md#explicit-types-and-constants) in single quotes.
 - `integer` is one or more decimal digits. `float` is decimal digits,
   a point and more decimal digits. A leading minus is a unary operator.
@@ -169,6 +176,8 @@ cannot be treated as a guaranteed number of recursive calls.
 | Struct, class and trait declarations | 4,096 combined, 1,024 fields per layout including inherited fields |
 | Supertypes | 32 per class including inherited classes and traits |
 | Inherited initializer expansion | 4 MiB budget across the source file, charging inherited initializer spans and 16 bytes per field per layer |
+| Generic signatures | 16 type parameters per function, 32 constraints per parameter |
+| Specialization work | 1,000,000 statement and expression visits across function bodies, including definition checks |
 | Function specializations | 4,096 per program including definition checks |
 | TBC artifact | 16 MiB, 4,097 functions including entry, 8,192 blocks per function |
 | TBC instructions, terminators and argument lists | 1,000,000 combined |
@@ -189,7 +198,7 @@ capacity, descriptors, stacks and other allocations. See
 
 A program consists of one `.tara` source file. Imports, packages,
 multiple base classes, nested structs, enum payloads, general-purpose file I/O, interactive input
-and native executable generation are outside 0.10. The compiler emits
+and native executable generation are outside 0.11. The compiler emits
 portable `.tbc` files. For the distribution format, see the
 [TBC 1.0 specification](bytecode.md#wire-format) and
 [TBC extensions](bytecode.md#tbc-11-extension).

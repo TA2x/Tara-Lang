@@ -1,0 +1,39 @@
+func larger<T: Number>(a: T, b: T): T {
+    if (a > b) { return a }
+    return b
+}
+
+func append<T>(items: Array<T>, item: T): Array<T> {
+    push(items, item)
+    return items
+}
+
+trait Scored {
+    func score(): int32
+}
+
+class Player: Scored {
+    public name: String
+    private points: int32
+
+    init(name: String, points: int32) {
+        self.name = name
+        self.points = points
+    }
+
+    public func score(): int32 { return points }
+}
+
+func winner<T: Scored>(a: T, b: T): T {
+    if (a.score() >= b.score()) { return a }
+    return b
+}
+
+make best = larger(12, 18)
+make score = larger<int32>(72, 84)
+make winnerToday = winner(Player("Noor", score), Player("Sam", 79))
+show("High score ", winnerToday.name, " ", winnerToday.score())
+
+make history: Array<byte> = array(9, 14)
+history = append(history, byte(best))
+show(history)

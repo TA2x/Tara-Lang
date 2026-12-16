@@ -107,6 +107,10 @@ The integer version adds numbers and the string version joins strings.
 function can mix annotated and inferred parameters. To see the concrete
 versions, save this file and run [the ir command](tools.md#read-the-intermediate-representation).
 
+When two parameters must have the same type, write `func choose<T>(a: T, b: T)`.
+Use `T: Number` to accept only numbers. See [explicit generics](generics.md)
+for a complete example and the rules for choosing a specialization.
+
 ## Returning a result
 
 All return paths in a given specialization must agree. Reaching the end of
@@ -173,7 +177,7 @@ Here the base case stops recursion. This example assumes a nonnegative
 input. `21!` exceeds the integer range. For long sequences, a loop also
 avoids consuming a call frame per step. A call to a function defined later
 in the file fails name resolution, so mutually recursive forward calls
-are unavailable in 0.10.
+are unavailable in 0.11.
 
 ## Function names and aliases
 

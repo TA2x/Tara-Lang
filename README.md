@@ -76,7 +76,7 @@ only the standard library. Run these commands in PowerShell or a Linux
 or macOS terminal.
 
 ```sh
-git clone --branch integration/tara-0.10 https://github.com/TA2x/Tara-Lang.git
+git clone --branch integration/tara-0.11 https://github.com/TA2x/Tara-Lang.git
 cd Tara-Lang
 cargo build --locked --release
 cargo run --locked --release -- examples/demo.tara
@@ -175,7 +175,12 @@ After installing the extension, use **Tara: Select Compiler** to choose the
 [examples/comprehensive.tara](examples/comprehensive.tara) and use the
 editor’s Run or Build button to try the complete score report.
 
-## Explore Tara 0.10
+## Explore Tara 0.11
+
+Use `larger(12, 18)` for inferred integers or `larger<int32>(12, 18)`
+to choose the width. The [generics example](examples/generics.tara)
+also shows how `winner<T: Scored>` can compare scores and return the
+winning player with its name and other fields intact.
 
 A function that needs a score can take a `Scored` trait. A function that
 needs the full player can take a `Player`. Either way you pass the same
@@ -196,7 +201,7 @@ Choose the width of a whole array with `make pixels: Array<uint8> = array(0, 255
 A million such values use one million bytes of element data. A borrowed slice
 shares those bytes and a clone copies just its selected range. Try
 [packed.tara](examples/packed.tara) or see the [roadmap](docs/roadmap.md)
-for upcoming work on generics and functional programming.
+for upcoming work on error handling, modules and libraries.
 
 | Topic | Where to start |
 | --- | --- |
@@ -204,6 +209,7 @@ for upcoming work on generics and functional programming.
 | Conditions, loops, and block scope | [Control flow](docs/control-flow.md) |
 | Typed functions, recursion, and generic functions | [Functions and types](docs/functions.md) · [Example](examples/functions.tara) |
 | Classes, constructors, private fields and weak references | [Shared objects](docs/classes.md) |
+| Type parameters, constraints and specialization | [Generics](docs/generics.md) |
 | Inheritance, abstract classes, virtual methods and traits | [Share behavior](docs/inheritance.md) |
 | Structs, methods, enums and pattern matching | [Model a player](docs/records.md) |
 | Typed arrays, UTF-8 text, moves, and borrowing | [Collections and ownership](docs/collections.md) · [Example](examples/collections.tara) |
@@ -211,7 +217,7 @@ for upcoming work on generics and functional programming.
 | Keywords, grammar, built-ins, and operation costs | [Language reference](docs/reference.md) |
 | Bytecode layout, verification, and execution limits | [TVM bytecode reference](docs/bytecode.md) |
 
-Tara 0.10 runs single-file programs. Borrowed views stay within the function that creates them. Captures and
+Tara 0.11 runs single-file programs. Borrowed views stay within the function that creates them. Captures and
 higher-order functions currently require the interpreter. See
 [which programs compile to TVM](docs/tools.md#which-programs-can-i-compile)
 and the [current language limits](docs/reference.md#scope-of-this-version).

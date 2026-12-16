@@ -12,7 +12,7 @@ The tables below abbreviate the paths to the two programs.
 
 `cargo build` without `--release` writes separate binaries to
 `target/debug`. Rebuild the version you actually invoke after switching
-branches. The [installation instructions](README.md#start-here) target 0.10.
+branches. The [installation instructions](README.md#start-here) target 0.11.
 
 ## Choose an execution mode
 
@@ -86,14 +86,14 @@ hello π!
 **On the receiving machine**, put the downloaded `collections.tbc` next
 to a compatible `tvm.exe` or `tvm`. In that directory run
 `.\tvm.exe collections.tbc` on Windows or `./tvm collections.tbc` on Linux
-or macOS. To build just the runner from a 0.10 checkout, use
+or macOS. To build just the runner from a 0.11 checkout, use
 `cargo build --locked --release --bin tvm`. The runner works without
 the checkout once built.
 
-0.10 emits TBC 1.0 for the original scalar operations, TBC 1.1 for
+0.11 emits TBC 1.0 for the original scalar operations, TBC 1.1 for
 text and `int64` arrays, TBC 1.2 for fixed-width scalars or casts, and
 TBC 1.3 for other array types. Structs require TBC 1.4. Classes and weak references require TBC 1.5. Inheritance, abstract types and
-dynamic dispatch use TBC 1.6. The 0.10 runner reads all seven versions. Use `disassemble` to
+dynamic dispatch use TBC 1.6. The 0.11 runner reads all seven versions. Use `disassemble` to
 inspect the version in the first line. Verification checks structure,
 types, control flow and ownership. It cannot establish who wrote the
 program or whether it is safe to trust. Run artifacts from trusted sources.
@@ -198,6 +198,9 @@ output visible.
 | `E4401` | Check method visibility, explicit parameter and result types, and whether the base method allows an override |
 | `E4402` | Construct a concrete class and implement all required methods |
 | `E4403` | Match the public trait signature or provide one implementation for competing defaults |
+| `E4500` | Check for duplicate or unused type parameters, invalid constraints and generic virtual methods |
+| `E4501` | Check the number of type arguments, conflicting inferences and packed array element types |
+| `E4502` | The type fails a constraint. Check the numeric family, base class or explicitly implemented traits |
 | `E5001` | Internal IR failure. Save a minimal reproducing file and the compiler revision for a bug report |
 
 ### TVM traps
@@ -233,7 +236,7 @@ or recursive call that never stops.
 | Symptom | Action |
 | --- | --- |
 | PowerShell cannot find `Tara.exe` | Use `.\target\release\Tara.exe` from the repository root after a release build |
-| Usage only lists `check` and `ir` | Run `git switch integration/tara-0.10`, then `git pull --ff-only` and `cargo build --locked --release`. Use the new binary in `target/release` |
+| Usage only lists `check` and `ir` | Run `git switch integration/tara-0.11`, then `git pull --ff-only` and `cargo build --locked --release`. Use the new binary in `target/release` |
 | Cargo cannot find `Cargo.toml` | Change into the `Tara-Lang` repository directory |
 | Unsupported TBC version | Rebuild the receiver's `tvm` from the compiler's source revision |
 | Captured variables require the interpreter | Pass the captured value as a parameter, or run a scalar file directly |

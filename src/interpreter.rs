@@ -33,7 +33,9 @@ impl Value<'_> {
         let expected = match (annotation, self) {
             (Some(TypeAnnotation::Fixed(k)), Self::Fixed(n)) if k == n.kind() => return Ok(()),
             (Some(TypeAnnotation::Fixed(k)), _) => k.numeric_name(),
-            (None, _)
+            // The checker has already substituted these at each call.
+            (Some(TypeAnnotation::Param(_) | TypeAnnotation::ArrayParam(_)), _)
+            | (None, _)
             | (Some(TypeAnnotation::Int), Self::Integer(_))
             | (Some(TypeAnnotation::Float), Self::Float(_))
             | (Some(TypeAnnotation::Bool), Self::Bool(_))

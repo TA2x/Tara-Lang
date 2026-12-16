@@ -1432,3 +1432,78 @@ fn traits_reject_missing_or_ambiguous_implementations() {
         failure(&Case::new(src).invoke(TARA, &["check", "input.tara"]), msg);
     }
 }
+
+#[test]
+fn explicit_parameters_preserve_width_and_recursive_results() {
+    let case = Case::new(
+        r#"
+        func choose<T>(left:T,right:T,first:bool):T {
+            if(first){return left}
+            return right
+        }
+        func bump<T>(x:T):T {make one:T=1 return x+one}
+        func second<T,U>(a:T,b:U):U {return b}
+        func repeat<T>(x:T,n:int):T {
+            if(n==0){return x}
+            return repeat(x,n-1)
+        }
+        make x:byte=20
+        make y:int16=300
+        make pick=choose
+        show(pick(1,x,false)," ",choose(y,2,false))
+        show(second("x",bump(x))," ",bump(y)," ",repeat("hi",5))
+    "#,
+    );
+    let result = case.compare();
+    success(&result);
+    assert_eq!(result.stdout, b"20 2\n21 301 hi\n");
+}
+
+#[test]
+fn generic_arrays_transfer_ownership_and_methods_infer_element_types() {
+    let case = Case::new(
+        "
+        func append<T>(a:Array<T>, b:T):Array<T>{push(a,b) return a}
+        func pair<T>(x:T):Array<T>{make a:Array<T>=array() push(a,x) return append(a,x)}
+        struct Handler {func id<T>(v:T):T{return v}}
+        class Base {public func keep<T>(v:T):T{return v}}
+        class Derived:Base{}
+        make x:byte=20
+        make h=Handler()
+        make d=Derived()
+        make a=pair(h.id(x))
+        make b:Array<byte>=d.keep(a)
+        show(b)
+    ",
+    );
+    let result = case.compare();
+    success(&result);
+    assert_eq!(result.stdout, b"[20, 20]\n");
+}
+
+#[test]
+fn generic_signatures_diagnose_bad_bindings_and_ownership() {
+    for (source, code) in [
+        ("func f<T,T>(a:T){}", "E4500"),
+        ("func f<T,U>(a:T){}", "E4500"),
+        ("func f<T>(a:T,b:T){} f(true,1)", "E4501"),
+        ("func f<T>(a:Array<T>){} f(true)", "E4501"),
+        ("func f<T>(a:T):T{return true} f(1)", "E4001"),
+        ("func f<T>(a:T,b:T){} make x:byte=1 f(256,x)", "E4006"),
+        (
+            "func f<T>(a:T):T{return a} make a=array(1) f(a) show(a)",
+            "E4102",
+        ),
+        (
+            "func f<T>(a:T){} make a=array(1) make v=view(a) f(v)",
+            "E4101",
+        ),
+        ("class A {virtual func f<T>(a:T):T{return a}}", "E4500"),
+        ("func f<T>(a:T){} make x:T=1", "E1001"),
+    ] {
+        failure(
+            &Case::new(source).invoke(TARA, &["check", "input.tara"]),
+            code,
+        );
+    }
+}

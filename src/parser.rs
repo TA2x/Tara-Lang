@@ -1,5 +1,5 @@
 use crate::ast::{BinOp, Expr, ExprKind, Parameter, Program, Stmt, StmtKind, TypeAnnotation, UnOp};
-use crate::ast::{RecordDef, Reference};
+use crate::ast::{RecordDef, Reference, TypeParameter};
 use crate::diagnostic::Diagnostic;
 use crate::lexer::Lexer;
 use crate::token::{Token, TokenKind};
@@ -14,6 +14,7 @@ pub struct Parser<'src> {
     // before cloning the template, independently of the nesting limit.
     init_sizes: Vec<usize>,
     expansion_budget: usize,
+    generics: Vec<TypeParameter>,
     in_function: bool,
     depth: usize,
 }
@@ -27,6 +28,7 @@ impl<'src> Parser<'src> {
             records: vec![],
             init_sizes: vec![],
             expansion_budget: 4 * 1024 * 1024,
+            generics: vec![],
             in_function: false,
             depth: 0,
         }
@@ -305,6 +307,7 @@ impl<'src> Parser<'src> {
                     vec![]
                 };
                 StmtKind::FuncDef {
+                    generics: Box::default(),
                     public,
                     name,
                     params,
@@ -316,6 +319,7 @@ impl<'src> Parser<'src> {
             };
             let StmtKind::FuncDef {
                 name: method_name,
+                generics,
                 params,
                 return_type,
                 ..
@@ -332,6 +336,13 @@ impl<'src> Parser<'src> {
                     "E2002",
                     span,
                     "method conflicts with a field",
+                ));
+            }
+            if dynamic && !generics.is_empty() {
+                return Err(Diagnostic::new(
+                    "E4500",
+                    span,
+                    "virtual methods require a concrete signature",
                 ));
             }
             let spec = crate::ast::Method {
@@ -680,6 +691,7 @@ impl<'src> Parser<'src> {
             self.function_body(true, name, None)?
         } else {
             StmtKind::FuncDef {
+                generics: Box::default(),
                 public: true,
                 name,
                 params: vec![],
@@ -802,18 +814,81 @@ impl<'src> Parser<'src> {
         name: Rc<str>,
         legacy_type: Option<TypeAnnotation>,
     ) -> Result<StmtKind, Diagnostic> {
+        let outer_types = std::mem::take(&mut self.generics);
+        if self.check(&TokenKind::Less) {
+            if name.ends_with("#init") {
+                return Err(self.error("init requires a concrete signature"));
+            }
+            self.type_parameters()?;
+        }
         let (params, return_type) = self.signature(legacy_type)?;
+        for (i, t) in self.generics.iter().enumerate() {
+            if !params
+                .iter()
+                .any(|p| p.annotation.and_then(TypeAnnotation::parameter) == Some(i))
+            {
+                return Err(Diagnostic::new(
+                    "E4500",
+                    t.span,
+                    format!(
+                        "type parameter '{}' must appear in an input parameter",
+                        t.name
+                    ),
+                ));
+            }
+        }
         let outer = self.in_function;
         self.in_function = true;
         let body = self.parse_block()?;
         self.in_function = outer;
         Ok(StmtKind::FuncDef {
+            generics: std::mem::replace(&mut self.generics, outer_types).into_boxed_slice(),
             public,
             name,
             return_type,
             params,
             body,
         })
+    }
+
+    fn type_parameters(&mut self) -> Result<(), Diagnostic> {
+        self.expect(TokenKind::Less)?;
+        loop {
+            let span = self.current.span;
+            let name = self.expect_ident()?;
+            if matches!(&*name, "Array" | "Weak")
+                || self.record(&name).is_some()
+                || self.enumeration(&name).is_some()
+                || self.type_variable(&name).is_some()
+            {
+                return Err(Diagnostic::new(
+                    "E4500",
+                    span,
+                    format!("duplicate or reserved type parameter '{name}'"),
+                ));
+            }
+            if self.generics.len() >= 16 {
+                return Err(Diagnostic::new(
+                    "E4500",
+                    span,
+                    "at most 16 type parameters per function",
+                ));
+            }
+            self.generics.push(TypeParameter { name, span });
+            if !self.check(&TokenKind::Comma) {
+                break;
+            }
+            self.advance();
+        }
+        self.expect(TokenKind::Greater)?;
+        Ok(())
+    }
+
+    fn type_variable(&self, name: &str) -> Option<u8> {
+        self.generics
+            .iter()
+            .position(|t| &*t.name == name)
+            .map(|i| i as u8)
     }
 
     fn signature(
@@ -883,6 +958,12 @@ impl<'src> Parser<'src> {
                     .filter(|&id| self.records[id as usize].class)
                     .ok_or_else(|| self.error("Weak needs a previously declared class"))?;
                 TypeAnnotation::Weak(id)
+            } else if let TokenKind::Identifier(name) = self.peek_kind() {
+                let index = self.type_variable(name).ok_or_else(|| {
+                    self.error("expected a numeric, bool or char array element type")
+                })?;
+                self.advance();
+                TypeAnnotation::ArrayParam(index)
             } else {
                 let element = match self.peek_kind() {
                     TokenKind::Fixed(k) => *k,
@@ -910,6 +991,9 @@ impl<'src> Parser<'src> {
             return Ok(annotation);
         }
         let annotation = match self.peek_kind() {
+            TokenKind::Identifier(name) if self.type_variable(name).is_some() => {
+                TypeAnnotation::Param(self.type_variable(name).unwrap())
+            }
             TokenKind::Identifier(name) if self.enumeration(name).is_some() => {
                 TypeAnnotation::Enum(self.enumeration(name).unwrap())
             }

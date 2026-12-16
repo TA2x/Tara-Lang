@@ -262,13 +262,18 @@ impl<'p, 'a> Builder<'p, 'a> {
                     self.instruction(Instruction::Store(place, value));
                     slot += 1;
                 }
-                StmtKind::FuncDef { params, .. } => {
+                StmtKind::FuncDef {
+                    params, generics, ..
+                } => {
                     let Ty::Function(def) = self.plan.scopes[scope].slots[slot] else {
                         return Err("expected function slot".into());
                     };
                     let f = self.emit(Op::Closure(def), Ty::Function(def));
                     self.instruction(Instruction::Store(place, f));
                     slot += 1;
+                    if !generics.is_empty() {
+                        continue;
+                    }
                     if let Some(args) = params
                         .iter()
                         .map(|p| p.annotation.map(Ty::from))

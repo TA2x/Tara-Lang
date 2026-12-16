@@ -1,5 +1,6 @@
 //! Static contracts over resolved lexical slots. Each function body is
 //! checked at declaration and again for each distinct generic argument list.
+mod generics;
 pub mod ir;
 
 use std::{collections::HashMap, fmt};
@@ -39,6 +40,7 @@ pub enum Ty {
 impl From<TypeAnnotation> for Ty {
     fn from(annotation: TypeAnnotation) -> Self {
         match annotation {
+            TypeAnnotation::Param(_) | TypeAnnotation::ArrayParam(_) => Ty::Unknown,
             TypeAnnotation::Enum(id) => Ty::Enum(id),
             TypeAnnotation::Weak(id) => Ty::Weak(id),
             TypeAnnotation::Object(id) => Ty::Object(id),
@@ -313,9 +315,10 @@ struct Definition<'a> {
     name: &'a str,
     span: Span,
     parent: usize,
+    generics: &'a [crate::ast::TypeParameter],
     params: &'a [Parameter],
     body: &'a [Stmt],
-    result: Option<Ty>,
+    result: Option<TypeAnnotation>,
 }
 
 #[derive(Clone, Copy)]
@@ -340,6 +343,7 @@ pub struct Checked<'a> {
     methods: HashMap<(u16, &'a str), usize>,
     scopes: Vec<Scope>,
     definitions: Vec<Definition<'a>>,
+    active_types: Vec<Ty>,
     instances: HashMap<(usize, Vec<Ty>), usize>,
     results: Vec<Option<Ty>>,
     // Per-specialization roots and lexical children preserve the resolver's
@@ -507,6 +511,7 @@ impl<'a> Checked<'a> {
         &mut self,
         id: usize,
         args: Vec<Ty>,
+        bindings: Vec<Ty>,
         span: Span,
         caller: Option<usize>,
     ) -> Result<Ty, Diagnostic> {
@@ -539,7 +544,7 @@ impl<'a> Checked<'a> {
                 }
             } else if def.name.ends_with("#init") {
                 match def.result {
-                    Some(Ty::Object(id) | Ty::Record(id, _)) => Some(id),
+                    Some(TypeAnnotation::Object(id) | TypeAnnotation::Record(id, _)) => Some(id),
                     _ => None,
                 }
             } else {
@@ -551,9 +556,15 @@ impl<'a> Checked<'a> {
             slots: key.1.clone(),
         });
         self.roots.push(ctx.scope);
-        self.results.push(def.result);
+        let outer_types = std::mem::replace(&mut self.active_types, bindings);
+        self.results.push(
+            def.result
+                .map(|t| generics::resolve(t, &self.active_types, def.span))
+                .transpose()?,
+        );
         self.instances.insert(key, ctx.function);
         let falls_through = self.statements(ctx, def.body)?;
+        self.active_types = outer_types;
         if falls_through {
             self.return_type(ctx, Ty::Nil, def.span)?;
         }
@@ -699,8 +710,11 @@ impl<'a> Checked<'a> {
                 annotation,
                 constant,
             } => {
-                let actual = self.contextual(ctx, init, annotation.map(Ty::from))?;
-                let ty = annotation.map(Ty::from).unwrap_or(actual);
+                let hint = annotation
+                    .map(|t| generics::resolve(t, &self.active_types, stmt.span))
+                    .transpose()?;
+                let actual = self.contextual(ctx, init, hint)?;
+                let ty = hint.unwrap_or(actual);
                 self.require(ty, actual, init.span, name)?;
                 if *constant && ty.collection() {
                     return Err(Diagnostic::new(
@@ -777,6 +791,7 @@ impl<'a> Checked<'a> {
                     .is_some_and(|c| !matches!(c.kind, ExprKind::Boolean(true))));
             }
             StmtKind::FuncDef {
+                generics,
                 public,
                 name,
                 params,
@@ -795,19 +810,20 @@ impl<'a> Checked<'a> {
                 }
                 self.scopes[ctx.scope].slots.push(Ty::Function(id));
                 self.definitions.push(Definition {
+                    generics,
                     public: *public,
                     name,
                     params,
                     body,
                     parent: ctx.scope,
                     span: stmt.span,
-                    result: return_type.map(Ty::from),
+                    result: *return_type,
                 });
                 let args = params
                     .iter()
                     .map(|p| p.annotation.map_or(Ty::Unknown, Ty::from))
                     .collect();
-                self.instantiate(id, args, stmt.span, None)?;
+                self.instantiate(id, args, vec![Ty::Unknown; generics.len()], stmt.span, None)?;
             }
             StmtKind::Expression(expr) => {
                 self.expr(ctx, expr)?;
@@ -1111,7 +1127,10 @@ impl<'a> Checked<'a> {
                     )
                     .related(def.span));
                 }
-                let mut types = Vec::with_capacity(args.len());
+                if !def.generics.is_empty() {
+                    return self.generic_call(ctx, id, args, expr.span);
+                }
+                let mut types = Vec::with_capacity(def.params.len());
                 if offset != 0 {
                     types.push(Ty::from(def.params[0].annotation.unwrap()));
                 }
@@ -1133,7 +1152,7 @@ impl<'a> Checked<'a> {
                         types.push(actual);
                     }
                 }
-                self.instantiate(id, types, expr.span, Some(ctx.function))
+                self.instantiate(id, types, vec![], expr.span, Some(ctx.function))
             }
         }
     }

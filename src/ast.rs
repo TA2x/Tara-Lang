@@ -20,6 +20,8 @@ pub type Stmt = Node<StmtKind>;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum TypeAnnotation {
+    Param(u8),
+    ArrayParam(u8),
     Enum(u16),
     Record(u16, bool),
     Object(u16),
@@ -33,6 +35,21 @@ pub enum TypeAnnotation {
     Char,
     Text,
     Void,
+}
+
+impl TypeAnnotation {
+    pub fn parameter(self) -> Option<usize> {
+        match self {
+            Self::Param(i) | Self::ArrayParam(i) => Some(i as usize),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct TypeParameter {
+    pub name: Rc<str>,
+    pub span: Span,
 }
 
 // Keep the spelling for diagnostics. Resolution fills both indices before execution.
@@ -275,6 +292,7 @@ pub enum StmtKind {
     },
 
     FuncDef {
+        generics: Box<[TypeParameter]>,
         public: bool,
         name: Rc<str>,
         return_type: Option<TypeAnnotation>,

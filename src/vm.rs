@@ -180,12 +180,13 @@ fn dispatch(
                     let value = &frame[f.lists[b as usize][0] as usize];
                     match (code, value) {
                         (Downgrade, Object(id, fields)) => {
-                            Value::Weak(*id, WeakObject(std::rc::Rc::downgrade(fields)))
+                            Value::Weak(*id, WeakObject(std::rc::Rc::downgrade(&fields.0)))
                         }
                         (Alive, Value::Weak(_, weak)) => Bool(weak.0.strong_count() != 0),
-                        (Upgrade, Value::Weak(id, weak)) => {
-                            Object(*id, weak.0.upgrade().ok_or("expired weak reference")?)
-                        }
+                        (Upgrade, Value::Weak(id, weak)) => Object(
+                            *id,
+                            ObjectFields(weak.0.upgrade().ok_or("expired weak reference")?),
+                        ),
                         _ => unreachable!("verified reference operation"),
                     }
                 }
@@ -195,13 +196,13 @@ fn dispatch(
                     buffer::charge(
                         limits,
                         2 * std::mem::size_of::<usize>()
-                            + args.len() * std::mem::size_of::<std::cell::RefCell<Value>>(),
+                            + args.len() * std::mem::size_of::<std::cell::Cell<Value>>(),
                     )?;
                     let fields = args
                         .iter()
-                        .map(|&r| std::cell::RefCell::new(buffer::transfer(&mut frame[r as usize])))
+                        .map(|&r| std::cell::Cell::new(buffer::transfer(&mut frame[r as usize])))
                         .collect();
-                    Object(f.slots[a as usize].shape().unwrap(), fields)
+                    Object(f.slots[a as usize].shape().unwrap(), ObjectFields(fields))
                 }
                 Construct => {
                     let args = &f.lists[b as usize];
@@ -221,14 +222,21 @@ fn dispatch(
                     std::mem::replace(&mut fields[c as usize], Nil)
                 }
                 Field => match left() {
-                    Object(_, fields) => fields[c as usize].borrow().clone(),
+                    Object(_, fields) => {
+                        // Field is verified copyable. No user code runs while
+                        // the value is out of the cell.
+                        let cell = &fields.0[c as usize];
+                        let value = cell.replace(Nil);
+                        cell.set(value.clone());
+                        value
+                    }
                     Record(_, fields) => fields[c as usize].clone(),
                     _ => unreachable!(),
                 },
                 Update => {
                     let value = buffer::transfer(&mut frame[c as usize]);
                     if let Object(_, fields) = &frame[a as usize] {
-                        fields[b as usize].replace(value);
+                        fields.0[b as usize].set(value);
                         continue;
                     }
                     let Value::Record(_, fields) = &mut frame[a as usize] else {
@@ -254,7 +262,7 @@ fn dispatch(
                         let Object(_, fields) = &object else {
                             unreachable!()
                         };
-                        let field = &fields[c as usize - 1];
+                        let field = &fields.0[c as usize - 1];
                         frame[r] = field.replace(Nil);
                         let result =
                             buffer::operate(code, f.slots[a as usize], frame, args, 0, limits);
@@ -341,7 +349,6 @@ fn dispatch(
                         {
                             a.real() == b.real()
                         }
-                        (Object(_, x), Object(_, y)) => std::rc::Rc::ptr_eq(x, y),
                         (x, y) => x == y,
                     };
                     Bool(equal == (code == Eq))

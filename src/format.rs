@@ -137,8 +137,24 @@ pub struct View {
     pub(crate) kind: Kind,
 }
 
+// The VM is single-threaded and never lends a field across a call.
+// Cell keeps a field exactly one Value wide, without a borrow flag.
+#[derive(Clone)]
+pub struct ObjectFields(pub(crate) Rc<[std::cell::Cell<Value>]>);
+
+impl PartialEq for ObjectFields {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+impl std::fmt::Debug for ObjectFields {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("ObjectFields").field(&self.0.len()).finish()
+    }
+}
+
 #[derive(Debug, Clone)]
-pub struct WeakObject(pub(crate) std::rc::Weak<[std::cell::RefCell<Value>]>);
+pub struct WeakObject(pub(crate) std::rc::Weak<[std::cell::Cell<Value>]>);
 
 impl PartialEq for WeakObject {
     fn eq(&self, other: &Self) -> bool {
@@ -157,7 +173,7 @@ pub enum Value {
     Str(Rc<str>),
     Owned(Box<Buffer>),
     Record(Kind, Rc<[Value]>),
-    Object(Id, Rc<[std::cell::RefCell<Value>]>),
+    Object(Id, ObjectFields),
     Weak(Id, WeakObject),
     Slice(View),
 }

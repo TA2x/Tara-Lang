@@ -97,6 +97,7 @@ struct Layout {
     regs: Vec<Id>,
     locals: HashMap<Place, Id>,
     conversion: Option<Id>,
+    unused_updates: std::collections::HashSet<Reg>,
     drops: HashMap<usize, Vec<Id>>,
 }
 
@@ -116,6 +117,7 @@ impl Layout {
             regs: vec![NONE; f.registers.len()],
             locals: HashMap::new(),
             conversion: None,
+            unused_updates: Default::default(),
             drops: HashMap::new(),
         };
         for (slot, &ty) in f.parameters.iter().enumerate() {
@@ -228,6 +230,9 @@ impl Layout {
                 match inst {
                     // Access is a place alias, never a copy. A view is born
                     // directly in its unique, immutable local slot.
+                    Instruction::Let(r, Op::Update(..)) if ranges[*r].1 == ranges[*r].2 => {
+                        layout.unused_updates.insert(*r);
+                    }
                     Instruction::Let(r, Op::Access(p)) => {
                         layout.regs[*r] = layout.local(plan, f.root, *p)?;
                     }
@@ -279,7 +284,10 @@ impl Layout {
         let mut live = std::collections::BinaryHeap::<std::cmp::Reverse<(usize, Id)>>::new();
         let mut free: HashMap<Kind, Vec<Id>> = HashMap::new();
         for r in order {
-            if layout.regs[r] != NONE || matches!(f.registers[r], Ty::Function(_)) {
+            if layout.unused_updates.contains(&r)
+                || layout.regs[r] != NONE
+                || matches!(f.registers[r], Ty::Function(_))
+            {
                 continue;
             }
             let (block, start, end) = ranges[r];
@@ -516,6 +524,10 @@ fn function<'a>(
                                 b: id(*i)?,
                                 c: layout.regs[*r],
                             });
+                            if a == NONE {
+                                emit_drops(&layout, position, &mut ops);
+                                continue;
+                            }
                             (Code::Const, pool.intern(Key::Nil)?, 0)
                         }
                         Op::Fixed(n) => (Code::Const, pool.intern(Key::Fixed(*n))?, 0),

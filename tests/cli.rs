@@ -473,3 +473,19 @@ show(health)";
     );
     rejects("make a:int32=1 make b:int=a", "expected int, got int32");
 }
+
+#[test]
+fn cast_literal_checks_respect_signs_and_grouping() {
+    for literal in [
+        "uint8(-1.0)",
+        "int8((128.0))",
+        "uint8(-(2.5))",
+        "int8(-(-128.0))",
+    ] {
+        let source = format!("show({literal})");
+        let out = invoke(&["check"], &source);
+        assert_eq!(out.status.code(), Some(1), "{literal}");
+        assert!(String::from_utf8(out.stderr).unwrap().contains("E4006"));
+    }
+    expect("show(int8(-(128.0)), uint8(-(-1.0)))", "-1281\n");
+}

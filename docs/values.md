@@ -114,8 +114,7 @@ apply the operation and assign the result. The right side runs once.
 
 `byte` is an alias for `uint8`. Unannotated integers default to `int`
 (`int64`) and decimal literals to `float` (`float64`). A character supports
-`
-`, ``, `	`, `\`, `'` and `"` escapes. Use double quotes for strings.
+`\n`, `\r`, `\t`, `\\`, `\'` and `\"` escapes. Use double quotes for strings.
 
 ### Checked conversions
 

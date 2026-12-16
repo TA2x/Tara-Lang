@@ -171,16 +171,30 @@ pub fn binary_result(op: &BinOp, left: Ty, right: Ty) -> Option<Ty> {
     }
 }
 
-fn is_literal(expr: &Expr) -> bool {
-    match &expr.kind {
-        ExprKind::Integer(_) | ExprKind::Wide(_) | ExprKind::Float(_) => true,
-        ExprKind::Grouped(e)
-        | ExprKind::UnaryOp {
-            op: UnOp::Neg,
-            operand: e,
-        } => is_literal(e),
-        _ => false,
+// A sign or parentheses must not hide a literal from type inference or
+// range checks. Keep the original expression for evaluating integer negation.
+fn literal_parts(mut expr: &Expr) -> (bool, &ExprKind) {
+    let mut negative = false;
+    loop {
+        match &expr.kind {
+            ExprKind::Grouped(inner) => expr = inner,
+            ExprKind::UnaryOp {
+                op: UnOp::Neg,
+                operand,
+            } => {
+                negative = !negative;
+                expr = operand;
+            }
+            kind => return (negative, kind),
+        }
     }
+}
+
+fn is_literal(expr: &Expr) -> bool {
+    matches!(
+        literal_parts(expr).1,
+        ExprKind::Integer(_) | ExprKind::Wide(_) | ExprKind::Float(_)
+    )
 }
 
 fn fixed_literal(expr: &Expr, k: Kind) -> Option<Result<Number, &'static str>> {
@@ -579,8 +593,8 @@ impl<'a> Checked<'a> {
                         format!("cannot convert {from} to {to}"),
                     ));
                 }
-                if let ExprKind::Float(v) = operand.kind {
-                    Number::float(v)
+                if let (negative, ExprKind::Float(v)) = literal_parts(operand) {
+                    Number::float(if negative { -*v } else { *v })
                         .cast(*target)
                         .map_err(|err| Diagnostic::new("E4006", operand.span, err))?;
                 }

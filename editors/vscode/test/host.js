@@ -32,7 +32,9 @@ async function run() {
   const position = new vscode.Position(1, 7);
   const items = await commands.executeCommand('vscode.executeCompletionItemProvider', doc.uri, position);
   assert.ok(items.items.some(i => i.label === 'scores'));
-  assert.ok(items.items.some(i => i.label === 'view_mut'));
+  for (const label of ['view_mut', 'int32', 'float32', 'char', 'Text', 'public', 'const']) {
+    assert.ok(items.items.some(i => i.label === label), label);
+  }
   const hovers = await commands.executeCommand('vscode.executeHoverProvider', doc.uri, new vscode.Position(0,14));
   assert.ok(hovers.length);
   const edits = await commands.executeCommand('vscode.executeFormatDocumentProvider', doc.uri,

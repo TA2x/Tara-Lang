@@ -4,25 +4,106 @@
 
 # Tara
 
-Tara is an experimental, statically typed programming language written in Rust.
-It infers local types, checks ownership before execution, and compiles to
-portable bytecode for the Tara Virtual Machine (TVM).
+**Tara is a statically typed programming language for writing portable
+programs with explicit control over memory.** Tara infers types, checks
+ownership before your code runs, and compiles to bytecode for the
+**Tara Virtual Machine (TVM)** on Windows, Linux, and macOS.
 
-[Language guide](docs/README.md) · [Examples](examples/) · [Quick reference](docs/reference.md) · [CLI and troubleshooting](docs/tools.md)
+[Get started](#get-started) · [Language guide](docs/README.md) · [Examples](examples/) · [Reference](docs/reference.md) · [VS Code](#vs-code) · [Contributing](#contributing)
 
-## Try Tara
+## Why Tara?
 
-Install [stable Rust and Cargo](https://rustup.rs/). The compiler and
-runtime use only the Rust standard library.
+I want to write a short script and still know what happens to a million
+items when I pass an array to a function. Does the function take ownership?
+Can I keep the original? How much memory does that choice cost?
+
+In Tara, passing an array transfers ownership without copying its elements.
+If you need to keep a separate copy, you write `clone`. If you just need to
+read part of the array, you can borrow a view.
+
+**Tara is a lifelong project for me.** I’m committed to developing and
+maintaining the language, the runtime, and the tools around them. My
+long-term goal is to combine Python’s ease of use, Rust’s performance and
+memory efficiency, and Java’s portability through a virtual machine.
+
+## Tara at a glance
+
+```tara
+func twice(value) {
+    return value + value
+}
+
+make points = 21
+show(twice(points))
+show(twice("ha"))
+```
+
+```text
+42
+haha
+```
+
+`make` introduces a variable. `func` defines a function. `show` prints a
+line. Tara checks `twice` separately for each argument type. The first call
+adds integers and the second joins strings. Try `twice(false)` and Tara
+will report `E4001` because `+` is undefined for booleans.
+
+When a function needs a specific type, say so in its signature.
+
+```tara
+func int with_bonus(score: int, bonus: int) {
+    make total = score + bonus
+    if (total > 100) {
+        return 100
+    }
+    return total
+}
+
+show(with_bonus(97, 5))
+```
+
+```text
+100
+```
+
+## Get started
+
+Install [Git](https://git-scm.com/downloads) and [stable Rust](https://rustup.rs/),
+which includes Cargo. The compiler and runtime are written in Rust and use
+only the standard library. Run these commands in PowerShell or a Linux
+or macOS terminal.
 
 ```sh
 git clone https://github.com/TA2x/Tara-Lang.git
 cd Tara-Lang
+cargo build --locked --release
 cargo run --locked --release -- examples/demo.tara
 ```
 
 The [demo](examples/demo.tara) adds five points to the first two scores,
-then appends a new score.
+then appends a new score. You should see
+
+```text
+[75, 85, 90, 100]
+```
+
+To run your own program, save either example above as `hello.tara` in the
+repository root. The build produces two executables in `target/release`.
+
+| Task | Windows PowerShell | Linux and macOS |
+| --- | --- | --- |
+| Run your source | `.\target\release\Tara.exe hello.tara` | `./target/release/Tara hello.tara` |
+| Check without running | `.\target\release\Tara.exe check hello.tara` | `./target/release/Tara check hello.tara` |
+| Compile to bytecode | `.\target\release\Tara.exe build hello.tara` | `./target/release/Tara build hello.tara` |
+| Run the compiled file | `.\target\release\tvm.exe hello.tbc` | `./target/release/tvm hello.tbc` |
+
+A successful `check` is silent. By default, `build` writes the `.tbc` file
+next to the source. See the [setup guide](docs/README.md#start-here) for
+Windows build tools and first-run instructions.
+
+## Ownership in practice
+
+The demo uses a mutable view to edit two scores in place.
 
 ```tara
 make scores = array(70, 80, 90)
@@ -36,49 +117,91 @@ push(scores, 100)
 show(scores)
 ```
 
-```text
-[75, 85, 90, 100]
-```
+`view_mut(scores, 0, 2)` lets the loop edit elements 0 and 1. While the
+view is in use, it has exclusive access to the array. Creating the view
+takes constant time and allocates no new buffer. The borrow ends at the
+last use of `first_two`, so the program can grow `scores` after the loop.
 
-The view edits the original array without copying it. Tara can see that the
-loop is the last use of the view, so growing the array afterward is safe.
-Try adding `show(first_two)` after `push`. The compiler will flag the
-invalidated view before the program runs.
+Try adding `show(first_two)` after `push`. Appending can move the array to
+a new location while the view still points to the old one. Tara catches
+that conflict before execution and reports **`E4102`**. Move the print
+before the append or create a fresh view afterward.
 
-## Use VS Code
+| What you need | What to write | Cost |
+| --- | --- | --- |
+| Transfer ownership | `make result = scores` | Constant time. The old name is unavailable until reassigned. |
+| Read a range | `view(scores, 0, 2)` | No element copies. Multiple readers can share the data. |
+| Edit a range | `view_mut(scores, 0, 2)` | No element copies. The view has exclusive access until its last use. |
+| Keep an independent snapshot | `clone(scores)` | Copies every element. Clone a view to copy just its range. |
 
-[Install the Tara extension](editors/vscode/README.md) for syntax highlighting,
-completion, formatting and live compiler diagnostics. Run
-`cargo build --locked --release --bin Tara` and use **Tara: Select Compiler**
-to choose `target/release/Tara` (`Tara.exe` on Windows). Open
-`examples/demo.tara` and click the play button to run it.
+The same ownership model applies to growable UTF-8 text. Text views are
+read-only and their bounds count bytes. The [collections example](examples/collections.tara)
+shows how to borrow the character `π` from a text buffer and why its length
+is two bytes.
 
-## Compile once and run on TVM
+## How Tara runs
 
-```sh
-cargo run --locked --release -- build examples/demo.tara -o target/demo.tbc
-cargo run --locked --release --bin tvm -- target/demo.tbc
-```
+The compiler parses the source, resolves names, and checks types. For TVM
+programs, it generates and verifies bytecode instructions. The standalone
+`tvm` runner also verifies each bytecode file it loads.
 
-The same `.tbc` file runs on Windows, Linux and macOS with a compatible
-`tvm` executable for each host. The standalone runner needs only the
-bytecode file. See [running bytecode on another machine](docs/tools.md#run-bytecode-on-another-machine)
-for PowerShell and shell commands.
+- **Direct execution** with `Tara app.tara` uses the interpreter for scalar
+  programs. Programs that use collection operations run on TVM.
+- **In-memory compilation** with `Tara run app.tara` runs the program on
+  TVM without writing a bytecode file.
+- **Portable builds** with `Tara build app.tara` produce a `.tbc` file.
+  Ship that file to a machine with a compatible `tvm` executable. The
+  recipient can run it without the source code, compiler, or Rust toolchain.
+
+The [portability tests](ci/portable.py) compile examples on Linux and run
+the same bytecode on Windows and macOS. They compare both the file contents
+and the program output across systems.
+
+To look inside a program, use `Tara ir app.tara` to inspect the intermediate
+representation, `Tara verify app.tbc` to check a compiled file, or
+`Tara disassemble app.tbc` to read its instructions. The [command guide](docs/tools.md)
+covers diagnostics, runtime limits, and execution modes.
+
+## VS Code
+
+The [Tara extension](editors/vscode/README.md)
+provides syntax highlighting with your current theme, completion, snippets,
+hover help, formatting, and live compiler and ownership diagnostics.
+
+After installing the extension, use **Tara: Select Compiler** to choose the
+`Tara` executable you built above (`Tara.exe` on Windows). Open
+[examples/comprehensive.tara](examples/comprehensive.tara) and use the
+editor’s Run or Build button to try the complete score report.
 
 ## Explore Tara 0.5
 
-| Example | What it demonstrates |
+| Topic | Where to start |
 | --- | --- |
-| [Functions](examples/functions.tara) | Recursion, type annotations and generic functions |
-| [Collections](examples/collections.tara) | Ownership transfers, explicit copies and UTF-8 slices |
-| [Score report](examples/comprehensive.tara) | Functions, loops and arrays in a complete program |
+| Numbers, booleans, strings, and type inference | [Values and expressions](docs/values.md) |
+| Conditions, loops, and block scope | [Control flow](docs/control-flow.md) |
+| Typed functions, recursion, and generic functions | [Functions and types](docs/functions.md) · [Example](examples/functions.tara) |
+| Integer arrays, UTF-8 text, moves, and borrowing | [Collections and ownership](docs/collections.md) · [Example](examples/collections.tara) |
+| A complete program with a step-by-step explanation | [Build a score report](docs/README.md#build-a-score-report) |
+| Keywords, grammar, built-ins, and operation costs | [Language reference](docs/reference.md) |
+| Bytecode layout, verification, and execution limits | [TVM bytecode reference](docs/bytecode.md) |
 
-Tara 0.5 supports single-file programs. Arrays hold signed 64-bit integers.
-Borrowed views stay within their defining function. Captured variables and
-higher-order functions require the interpreter. See
-[execution modes](docs/tools.md#choose-an-execution-mode) for the details.
+Tara 0.5 runs single-file programs. Arrays hold signed 64-bit integers and
+borrowed views stay within the function that creates them. Captures and
+higher-order functions currently require the interpreter. See
+[which programs compile to TVM](docs/tools.md#which-programs-can-i-compile)
+and the [current language limits](docs/reference.md#scope-of-this-version).
 
-## Development
+## Contributing
+
+Try an [example](examples/), improve the guide, or [report a bug](https://github.com/TA2x/Tara-Lang/issues).
+For a bug report, include the smallest Tara program that reproduces the
+problem, the command you ran, your operating system, and what you expected
+to happen.
+
+If you’re working on the [compiler or runtime](src/), the [test suite](tests/)
+covers language behavior, diagnostics, bytecode verification, and memory
+allocation. Run the same Rust checks as [CI](.github/workflows/ci.yml)
+from the repository root.
 
 ```sh
 cargo fmt --check
@@ -87,10 +210,6 @@ cargo test --locked
 cargo test --locked --release
 ```
 
-The tests run the guide examples, check diagnostics and compare program
-output across execution modes. The [bytecode reference](docs/bytecode.md)
-covers the file format, verifier and runtime limits.
-
 ## License
 
-[GNU General Public License v3.0](LICENSE.txt)
+Tara is distributed under the [GNU General Public License v3.0](LICENSE.txt).

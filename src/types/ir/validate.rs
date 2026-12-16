@@ -233,7 +233,11 @@ fn function(plan: &Checked<'_>, module: &Module<'_>, f: &Function<'_>) -> Result
                         }
                         Op::Load(p) if !slot(p)?.collection() => slot(p)?,
                         Op::Take(p, _) if slot(p)?.owned() => slot(p)?,
-                        Op::Access(p) if slot(p)?.collection() => slot(p)?,
+                        Op::Access(p)
+                            if slot(p)?.collection() || matches!(slot(p)?, Ty::Record(..)) =>
+                        {
+                            slot(p)?
+                        }
                         Op::Load(_) | Op::Take(..) | Op::Access(_) => {
                             return Err("invalid slot access".into())
                         }

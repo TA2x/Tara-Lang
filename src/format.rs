@@ -113,7 +113,7 @@ tags!(Code {
     Get=48, Set=49, Push=50, Borrow=51, BorrowMut=52,
     Cast=53, NegN=54, AddN=55, SubN=56, MulN=57, DivN=58, RemN=59,
     LtN=60, LeN=61, GtN=62, GeN=63,
-    Construct=64, Field=65, Update=66,
+    Construct=64, Field=65, Update=66, Invoke=67,
 });
 
 #[derive(Debug, Clone, PartialEq)]

@@ -154,7 +154,7 @@ fn dispatch(
         return Err("entry frame exceeds limits".into());
     }
     let mut slots = vec![Nil; size];
-    let mut callers: Vec<(Frame, Id)> = Vec::new();
+    let mut callers: Vec<(Frame, Id, Option<Id>)> = Vec::new();
     let mut line = String::new();
     'dispatch: loop {
         let f = &m.functions[pc.function];
@@ -316,7 +316,7 @@ fn dispatch(
                     show(&mut line, args, frame, &mut limits.output_bytes, out)?;
                     continue;
                 }
-                Call => {
+                Call | Invoke => {
                     if callers.len() + 1 >= limits.frames {
                         return Err("frame limit exceeded".into());
                     }
@@ -331,12 +331,19 @@ fn dispatch(
                         .checked_sub(size as u64)
                         .ok_or("instruction limit exceeded")?;
                     slots.reserve(size);
-                    for &arg in &f.lists[c as usize] {
+                    let args = &f.lists[c as usize];
+                    let receiver = (code == Invoke).then(|| args[0]);
+                    for &arg in args {
                         let value = buffer::transfer(&mut slots[pc.base + arg as usize]);
                         slots.push(value);
                     }
+                    // Preserve repeated copyable arguments such as p.add(p).
+                    // Release the caller's reference only after staging them all.
+                    if let Some(r) = receiver {
+                        slots[pc.base + r as usize] = Nil;
+                    }
                     slots.resize(base + size, Nil);
-                    callers.push((*pc, a));
+                    callers.push((*pc, a, receiver));
                     *pc = Frame {
                         function: b as usize,
                         base,
@@ -362,9 +369,18 @@ fn dispatch(
                 }
             }
             End::Return(r) => {
-                let Some((caller, dst)) = callers.pop() else {
+                let Some((caller, dst, receiver)) = callers.pop() else {
                     return Ok(());
                 };
+                if let Some(slot) = receiver {
+                    // Returning copyable self leaves a second copy in the caller.
+                    let value = if r == 0 {
+                        slots[pc.base].clone()
+                    } else {
+                        std::mem::replace(&mut slots[pc.base], Nil)
+                    };
+                    slots[caller.base + slot as usize] = value;
+                }
                 let result = if r == NONE {
                     Nil
                 } else {

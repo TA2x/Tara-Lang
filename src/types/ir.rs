@@ -207,6 +207,15 @@ impl<'p, 'a> Builder<'p, 'a> {
     fn release(&mut self, scope: usize) {
         if self.open() {
             for (slot, ty) in self.plan.scopes[scope].slots.iter().enumerate().rev() {
+                if scope == self.function.root
+                    && slot == 0
+                    && self
+                        .function
+                        .definition
+                        .is_some_and(|d| self.plan.definitions[d].name.contains('.'))
+                {
+                    continue;
+                }
                 if ty.owned() {
                     self.instruction(Instruction::Release(Place { scope, slot }));
                 }
@@ -517,6 +526,28 @@ impl<'p, 'a> Builder<'p, 'a> {
                 self.builtin(scope, *op, args, place, expr.span)?
             }
             ExprKind::Call { callee, args } => {
+                if let Some(member) = &callee.member {
+                    let receiver = self.plan.lookup(scope, callee);
+                    let Ty::Record(id, _) = receiver else {
+                        return Err("missing receiver".into());
+                    };
+                    let def = self.plan.methods[&(id, member.as_ref())];
+                    let callee_reg = self.emit(Op::Closure(def), Ty::Function(def));
+                    let mut regs =
+                        vec![self.emit(Op::Access(self.plan.place(scope, callee)), receiver)];
+                    regs.extend(self.args(scope, args)?);
+                    let target =
+                        self.specialize(def, regs.iter().map(|&r| self.ty(r)).collect())?;
+                    let ty = self.plan.results[target].ok_or("unresolved method result")?;
+                    return Ok(self.emit(
+                        Op::Call {
+                            target,
+                            callee: callee_reg,
+                            args: regs,
+                        },
+                        ty,
+                    ));
+                }
                 let callee = self.load(scope, callee, expr.span);
                 let Ty::Function(def) = self.ty(callee) else {
                     return Err("invalid call target".into());

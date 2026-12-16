@@ -68,10 +68,25 @@ pub fn verify_with_context(
             return Err("invalid argument list slot".into());
         }
     }
+    let mut methods = vec![false; module.functions.len()];
+    for op in module
+        .functions
+        .iter()
+        .flat_map(|f| &f.blocks)
+        .flat_map(|b| &b.ops)
+    {
+        if op.code == Code::Invoke {
+            *methods
+                .get_mut(op.b as usize)
+                .ok_or("invalid method target")? = true;
+        }
+    }
     let mut budget = 32_000_000;
     for (index, f) in module.functions.iter().enumerate() {
-        check_function(&module, f, &mut budget, |b, i, e| explain(index, b, i, e))
-            .map_err(|e| format!("function {index}: {e}"))?;
+        check_function(&module, f, methods[index], &mut budget, |b, i, e| {
+            explain(index, b, i, e)
+        })
+        .map_err(|e| format!("function {index}: {e}"))?;
     }
     Ok(Verified(module))
 }
@@ -322,7 +337,7 @@ fn instruction(
             }
             return Ok(());
         }
-        Call => {
+        Call | Invoke => {
             let callee = m
                 .functions
                 .get(b as usize)
@@ -339,6 +354,13 @@ fn instruction(
                     loans.access(bits, r, true, budget)?;
                     clear(bits, r);
                 }
+            }
+            if code == Invoke {
+                let &receiver = args.first().ok_or("missing receiver")?;
+                if kind(f, receiver)?.shape().is_none() {
+                    return Err("invalid receiver".into());
+                }
+                mark(bits, receiver);
             }
             callee.result
         }
@@ -436,6 +458,7 @@ fn instruction(
 fn check_function(
     m: &Module,
     f: &Function,
+    method: bool,
     budget: &mut usize,
     explain: impl Fn(usize, usize, String) -> String,
 ) -> Result<(), String> {
@@ -478,6 +501,13 @@ fn check_function(
                     read(f, &bits, r)?
                 };
                 expect(ty, f.result)?;
+                if method {
+                    let receiver =
+                        read(f, &bits, 0).map_err(|_| "method must leave self initialized")?;
+                    if receiver.owned() && r == 0 {
+                        return Err("cannot move self out of a method".into());
+                    }
+                }
                 continue;
             }
             End::Jump(e) => [Some(e), None],

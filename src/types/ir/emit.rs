@@ -493,8 +493,20 @@ fn function<'a>(
                             layout.binary(&mut ops, op, *r, *x, *y, f)?;
                             continue;
                         }
-                        Op::Call { target, args, .. } => {
-                            (Code::Call, ids[target], list(&layout, &mut lists, args)?)
+                        Op::Call {
+                            target,
+                            callee,
+                            args,
+                        } => {
+                            let Ty::Function(def) = f.registers[*callee] else {
+                                unreachable!()
+                            };
+                            let code = if plan.definitions[def].name.contains('.') {
+                                Code::Invoke
+                            } else {
+                                Code::Call
+                            };
+                            (code, ids[target], list(&layout, &mut lists, args)?)
                         }
                     };
                     if code != Code::Move || a != b {

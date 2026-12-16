@@ -310,6 +310,7 @@ pub struct NumericPlan {
 #[derive(Default)]
 pub struct Checked<'a> {
     records: &'a [crate::ast::RecordDef],
+    methods: HashMap<(u16, &'a str), usize>,
     scopes: Vec<Scope>,
     definitions: Vec<Definition<'a>>,
     instances: HashMap<(usize, Vec<Ty>), usize>,
@@ -580,6 +581,12 @@ impl<'a> Checked<'a> {
                 return_type,
             } => {
                 let id = self.definitions.len();
+                if let Some((_, method)) = name.split_once('.') {
+                    let Some(TypeAnnotation::Record(receiver, _)) = params[0].annotation else {
+                        unreachable!()
+                    };
+                    self.methods.insert((receiver, method), id);
+                }
                 self.scopes[ctx.scope].slots.push(Ty::Function(id));
                 self.definitions.push(Definition {
                     public: *public,
@@ -817,7 +824,33 @@ impl<'a> Checked<'a> {
                 })
             }
             ExprKind::Call { callee, args } => {
-                let target = self.lookup(ctx.scope, callee);
+                let receiver = self.lookup(ctx.scope, callee);
+                let target = if let Some(method) = &callee.member {
+                    match receiver {
+                        Ty::Unknown => Ty::Unknown,
+                        Ty::Record(id, _) => Ty::Function(
+                            *self.methods.get(&(id, method.as_ref())).ok_or_else(|| {
+                                Diagnostic::new(
+                                    "E4202",
+                                    expr.span,
+                                    format!(
+                                        "unknown method '{method}' on '{}'",
+                                        self.records[id as usize].name
+                                    ),
+                                )
+                            })?,
+                        ),
+                        _ => {
+                            return Err(Diagnostic::new(
+                                "E4202",
+                                expr.span,
+                                "expected a struct receiver",
+                            ))
+                        }
+                    }
+                } else {
+                    receiver
+                };
                 let Ty::Function(id) = target else {
                     if target == Ty::Unknown {
                         for arg in args {
@@ -832,21 +865,26 @@ impl<'a> Checked<'a> {
                     ));
                 };
                 let def = self.definitions[id];
-                if args.len() != def.params.len() {
+                let offset = usize::from(callee.member.is_some());
+                let params = &def.params[offset..];
+                if args.len() != params.len() {
                     return Err(Diagnostic::new(
                         "E4002",
                         expr.span,
                         format!(
                             "'{}' expects {} arg(s), got {}",
                             callee.text,
-                            def.params.len(),
+                            params.len(),
                             args.len()
                         ),
                     )
                     .related(def.span));
                 }
                 let mut types = Vec::with_capacity(args.len());
-                for (param, arg) in def.params.iter().zip(args) {
+                if offset != 0 {
+                    types.push(receiver);
+                }
+                for (param, arg) in params.iter().zip(args) {
                     let actual = self.contextual(ctx, arg, param.annotation.map(Ty::from))?;
                     if actual.view() {
                         return Err(Diagnostic::new("E4101",arg.span,"cannot pass a view across a function boundary. Use clone for an owned copy"));

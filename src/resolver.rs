@@ -23,6 +23,7 @@ pub fn resolve(mut program: Program) -> Result<ResolvedProgram, Diagnostic> {
     let mut resolver = Resolver {
         scopes: vec![HashMap::new()],
         function_root: 0,
+        receiver: None,
         records: &program.records,
     };
     resolver.statements(&mut program.stmts)?;
@@ -44,6 +45,7 @@ struct Resolver<'a> {
     records: &'a [crate::ast::RecordDef],
     scopes: Vec<HashMap<Rc<str>, Binding>>,
     function_root: usize,
+    receiver: Option<u16>,
 }
 
 impl Resolver<'_> {
@@ -92,6 +94,21 @@ impl Resolver<'_> {
         access: Access,
     ) -> Result<(), Diagnostic> {
         for (depth, scope) in self.scopes.iter().rev().enumerate() {
+            // Locals and parameters win. Look for an implicit field
+            // before falling through to declarations outside the method.
+            if self.scopes.len() - 1 - depth == self.function_root
+                && reference.member.is_none()
+                && !scope.contains_key(&reference.text)
+                && !matches!(access, Access::Call)
+                && self.receiver.is_some_and(|id| {
+                    self.records[id as usize]
+                        .fields
+                        .iter()
+                        .any(|(n, _)| n == &reference.text)
+                })
+            {
+                reference.member = Some(std::mem::replace(&mut reference.text, "self".into()));
+            }
             if let Some(binding) = scope.get(reference.text.as_ref()) {
                 if matches!(access, Access::Write) && binding.constant {
                     return Err(Diagnostic::new(
@@ -207,6 +224,16 @@ impl Resolver<'_> {
                 // Bind before checking the body so direct recursion works.
                 self.declare(name, stmt.span, false, false)?;
                 let outer = self.function_root;
+                let receiver = self.receiver;
+                self.receiver = if name.contains('.') {
+                    let Some(crate::ast::TypeAnnotation::Record(id, _)) = params[0].annotation
+                    else {
+                        unreachable!()
+                    };
+                    Some(id)
+                } else {
+                    None
+                };
                 self.function_root = self.scopes.len();
                 self.scopes.push(HashMap::new());
                 for param in params {
@@ -215,6 +242,7 @@ impl Resolver<'_> {
                 self.statements(body)?;
                 self.scopes.pop();
                 self.function_root = outer;
+                self.receiver = receiver;
             }
             StmtKind::Expression(expr) => self.expr(expr, 0)?,
         }
@@ -250,7 +278,11 @@ impl Resolver<'_> {
             | ExprKind::Grouped(operand) => self.expr(operand, depth + 1)?,
             ExprKind::Call { callee, args } => {
                 if callee.member.is_some() {
-                    return Err(Diagnostic::new("E4200", expr.span, "unknown method"));
+                    self.bind(callee, expr.span, Access::Write)?;
+                    for arg in args {
+                        self.expr(arg, depth + 1)?;
+                    }
+                    return Ok(());
                 }
                 // Ordinary declarations take precedence over builtins.
                 let builtin = match self.bind(callee, expr.span, Access::Call) {

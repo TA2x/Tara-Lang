@@ -60,7 +60,7 @@ pub fn disassemble(program: &Verified, out: &mut impl Write) -> io::Result<()> {
                         write!(out, "r{a}, r{b}")?
                     }
                     Show => args(out, &f.lists[a as usize])?,
-                    Call => {
+                    Invoke | Call => {
                         write!(out, "r{a}, @{b}")?;
                         args(out, &f.lists[c as usize])?;
                     }

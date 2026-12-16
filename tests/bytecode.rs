@@ -830,3 +830,64 @@ fn verifier_checks_struct_layouts_and_field_indices() {
         .c = 1;
     assert!(verify(m).is_err());
 }
+
+#[test]
+fn methods_mutate_only_the_receiver_and_handle_shadowing_and_recursion() {
+    let case = Case::new(
+        "
+        make health=900
+        struct Player {
+            health: int32
+            public func damage(amount: int32): void { health -= amount }
+            func restore(health:int32):int32 { self.health += health return self.health }
+            func drain(n:int32):void {
+                if (n==0) {return}
+                self.damage(1)
+                self.drain(n-1)
+            }
+            func merge(other:Player) {health+=other.health}
+        }
+        make a=Player(100)
+        make b=a
+        b.damage(25)
+        show(a.health, \" \", b.health, \" \", health)
+        show(b.restore(5))
+        b.drain(3)
+        b.merge(b)
+        show(b.health)",
+    );
+    let out = case.compare();
+    success(&out);
+    assert_eq!(out.stdout, b"100 75 900\n80\n154\n");
+}
+
+#[test]
+fn methods_restore_owned_receivers_and_check_arguments() {
+    let case = Case::new(
+        "struct Box { value:int data:Text func count(){value+=1} }
+        make b=Box(0,text(\"ok\")) b.count() b.count() show(b.value) show(b.data)",
+    );
+    let out = case.compare();
+    success(&out);
+    assert_eq!(out.stdout, b"2\nok\n");
+    for (src, err) in [
+        (
+            "struct A{x:int func f(){}} make a=A(1) a.g()",
+            "unknown method",
+        ),
+        (
+            "struct A{x:int func f(y:int){}} make a=A(1) a.f(false)",
+            "E4001",
+        ),
+        (
+            "struct A{x:int func f(){x+=1}} const a=A(1) a.f()",
+            "constant",
+        ),
+        (
+            "struct A{x:Text func f():Text{return x}} make a=A(text(\"x\")) a.f()",
+            "leave self initialized",
+        ),
+    ] {
+        failure(&Case::new(src).invoke(TARA, &["check", "input.tara"]), err);
+    }
+}

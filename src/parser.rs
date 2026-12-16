@@ -32,7 +32,7 @@ impl<'src> Parser<'src> {
                 continue;
             }
             if self.check(&TokenKind::Struct) {
-                self.parse_record()?;
+                self.parse_record(&mut program.stmts)?;
                 continue;
             }
             program.stmts.push(self.parse_stmt()?);
@@ -48,7 +48,7 @@ impl<'src> Parser<'src> {
             .map(|i| i as u16)
     }
 
-    fn parse_record(&mut self) -> Result<(), Diagnostic> {
+    fn parse_record(&mut self, declarations: &mut Vec<Stmt>) -> Result<(), Diagnostic> {
         self.advance();
         let name = self.expect_ident()?;
         if &*name == "Array" || self.record(&name).is_some() || self.records.len() >= 4096 {
@@ -57,10 +57,14 @@ impl<'src> Parser<'src> {
         self.expect(TokenKind::LeftBrace)?;
         let mut fields = vec![];
         let mut unique = false;
-        while !self.check(&TokenKind::RightBrace) {
+        while !matches!(
+            self.peek_kind(),
+            TokenKind::RightBrace | TokenKind::Public | TokenKind::Func
+        ) {
             let span = self.current.span;
             let field = self.expect_ident()?;
-            if fields.len() >= 1024 || fields.iter().any(|(n, _)| n == &field) {
+            if &*field == "self" || fields.len() >= 1024 || fields.iter().any(|(n, _)| n == &field)
+            {
                 return Err(Diagnostic::new(
                     "E2002",
                     span,
@@ -85,12 +89,52 @@ impl<'src> Parser<'src> {
                 self.advance();
             }
         }
-        self.advance();
+        let id = self.records.len() as u16;
         self.records.push(RecordDef {
-            name,
+            name: name.clone(),
             fields,
             unique,
         });
+        // Methods use the ordinary function pipeline. The receiver is a
+        // hidden first parameter, and the internal name cannot be shadowed.
+        while !self.check(&TokenKind::RightBrace) {
+            let span = self.current.span;
+            let public = self.check(&TokenKind::Public);
+            if public {
+                self.advance();
+            }
+            let mut method = self.parse_func_def(public)?;
+            let StmtKind::FuncDef {
+                name: method_name,
+                params,
+                ..
+            } = &mut method
+            else {
+                unreachable!()
+            };
+            if self.records[id as usize]
+                .fields
+                .iter()
+                .any(|(n, _)| n == method_name)
+            {
+                return Err(Diagnostic::new(
+                    "E2002",
+                    span,
+                    "method conflicts with a field",
+                ));
+            }
+            *method_name = format!("{name}.{method_name}").into();
+            params.insert(
+                0,
+                Parameter {
+                    span,
+                    name: "self".into(),
+                    annotation: Some(TypeAnnotation::Record(id, unique)),
+                },
+            );
+            declarations.push(Stmt::new(span, method));
+        }
+        self.advance();
         Ok(())
     }
 

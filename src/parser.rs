@@ -1,5 +1,5 @@
 use crate::ast::{BinOp, Expr, ExprKind, Parameter, Program, Stmt, StmtKind, TypeAnnotation, UnOp};
-use crate::ast::{RecordDef, Reference, TypeParameter};
+use crate::ast::{Constraint, RecordDef, Reference, TypeParameter};
 use crate::diagnostic::Diagnostic;
 use crate::lexer::Lexer;
 use crate::token::{Token, TokenKind};
@@ -874,7 +874,8 @@ impl<'src> Parser<'src> {
                     "at most 16 type parameters per function",
                 ));
             }
-            self.generics.push(TypeParameter { name, span });
+            let bounds = self.constraints()?;
+            self.generics.push(TypeParameter { name, span, bounds });
             if !self.check(&TokenKind::Comma) {
                 break;
             }
@@ -882,6 +883,70 @@ impl<'src> Parser<'src> {
         }
         self.expect(TokenKind::Greater)?;
         Ok(())
+    }
+
+    fn constraints(&mut self) -> Result<Box<[Constraint]>, Diagnostic> {
+        let mut bounds = Vec::new();
+        if self.check(&TokenKind::Colon) {
+            self.advance();
+            loop {
+                let span = self.current.span;
+                let name = self.expect_ident()?;
+                let bound = match self.record(&name) {
+                    Some(id) if self.records[id as usize].class => Constraint::Object(id),
+                    None if &*name == "Number" => Constraint::Number,
+                    None if &*name == "Integer" => Constraint::Integer,
+                    _ => return Err(Diagnostic::new(
+                        "E4500",
+                        span,
+                        format!(
+                            "unknown constraint '{name}'. Use Number, Integer, a class or a trait"
+                        ),
+                    )),
+                };
+                if bounds.contains(&bound) {
+                    return Err(Diagnostic::new(
+                        "E4500",
+                        span,
+                        format!("duplicate constraint '{name}'"),
+                    ));
+                }
+                if let Constraint::Object(id) = bound {
+                    if bounds.iter().any(|other| match other {
+                        Constraint::Object(other) => {
+                            !self.records[id as usize].is_trait
+                                && !self.records[*other as usize].is_trait
+                        }
+                        _ => true,
+                    }) {
+                        return Err(Diagnostic::new(
+                            "E4500",
+                            span,
+                            "use one class and any number of traits, or one numeric constraint",
+                        ));
+                    }
+                } else if !bounds.is_empty() {
+                    return Err(Diagnostic::new(
+                        "E4500",
+                        span,
+                        "use one numeric constraint on its own",
+                    ));
+                }
+                if bounds.len() >= 32 {
+                    return Err(Diagnostic::new(
+                        "E4500",
+                        span,
+                        "at most 32 constraints per type parameter",
+                    ));
+                }
+                bounds.push(bound);
+                if !self.check(&TokenKind::Plus) {
+                    break;
+                }
+                self.advance();
+            }
+        }
+        Ok(bounds.into_boxed_slice())
     }
 
     fn type_variable(&self, name: &str) -> Option<u8> {

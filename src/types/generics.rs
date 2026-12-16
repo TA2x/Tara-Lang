@@ -1,6 +1,7 @@
 //! Type parameters are local to the signature and body. Every parameter
 //! occurs in an input, so the existing concrete argument key is sufficient.
 use super::*;
+use crate::ast::{Constraint, TypeParameter};
 
 pub(super) fn resolve(ty: TypeAnnotation, bindings: &[Ty], span: Span) -> Result<Ty, Diagnostic> {
     match ty {
@@ -20,6 +21,45 @@ pub(super) fn resolve(ty: TypeAnnotation, bindings: &[Ty], span: Span) -> Result
 }
 
 impl Checked<'_> {
+    fn check_bounds(
+        &self,
+        param: &TypeParameter,
+        actual: Ty,
+        span: Span,
+    ) -> Result<(), Diagnostic> {
+        if actual == Ty::Unknown {
+            return Ok(());
+        }
+        for &bound in &param.bounds {
+            let (valid, name) = match bound {
+                Constraint::Number => (actual.number(), "Number"),
+                Constraint::Integer => (
+                    actual.number() && !matches!(actual, Ty::Float | Ty::Fixed(Kind::F32)),
+                    "Integer",
+                ),
+                Constraint::Object(id) => (
+                    self.accepts(Ty::Object(id), actual),
+                    self.records[id as usize].name.as_ref(),
+                ),
+            };
+            if !valid {
+                let got = match actual {
+                    Ty::Object(id) | Ty::Record(id, _) => {
+                        self.records[id as usize].name.to_string()
+                    }
+                    _ => actual.to_string(),
+                };
+                return Err(Diagnostic::new(
+                    "E4502",
+                    span,
+                    format!("{} requires {name}, got {got}", param.name),
+                )
+                .related(param.span));
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn generic_call(
         &mut self,
         ctx: Context,
@@ -68,6 +108,7 @@ impl Checked<'_> {
                     };
                     let bound = &mut bindings[index];
                     if *bound == Ty::Unknown {
+                        self.check_bounds(t, inferred, arg.span)?;
                         *bound = inferred;
                     } else if inferred != Ty::Unknown && *bound != inferred {
                         return Err(Diagnostic::new(

@@ -1507,3 +1507,54 @@ fn generic_signatures_diagnose_bad_bindings_and_ownership() {
         );
     }
 }
+
+#[test]
+fn numeric_and_nominal_bounds_keep_the_concrete_type() {
+    let case = Case::new(
+        "
+        trait Value { func get():int }
+        trait Scale { func factor():int }
+        class Base:Value { public func get():int{return 7} }
+        class Item:Base,Scale {
+            public func factor():int{return 3}
+            public func extra():int{return 1}
+        }
+        func add<T:Number>(a:T,b:T):T {return a+b}
+        func product<T:Value+Scale>(x:T):int {return x.get()*x.factor()}
+        func keep<T:Base+Scale>(x:T):T {return x}
+        func last<T:Integer>(xs:Array<T>):T {return get(xs,len(xs)-1)}
+        make i=keep(Item())
+        make xs:Array<uint16>=array(123,256)
+        make v:float32=1.25
+        show(product(i),i.extra())
+        show(add(v,2.5))
+        show(last(xs))
+    ",
+    );
+    let result = case.compare();
+    success(&result);
+    assert_eq!(result.stdout, b"211\n3.75\n256\n");
+}
+
+#[test]
+fn constraints_reject_invalid_inputs_even_if_unused_in_body() {
+    for (s, err) in [
+        ("func f<T:Number>(x:T){} f(true)", "E4502"),
+        ("func f<T:Integer>(x:T){} f(1.5)", "E4502"),
+        ("func f<T:Integer>(x:T){} f(float32(1.5))", "E4502"),
+        ("func f<T:Missing>(x:T){}", "E4500"),
+        ("trait A{} func f<T:A+A>(x:T){}", "E4500"),
+        ("trait A{} func f<T:A+Integer>(x:T){}", "E4500"),
+        ("class A{} class B{} func f<T:A+B>(x:T){}", "E4500"),
+        (
+            "trait A{} trait B{} class C:A{} func f<T:A+B>(x:T){} f(C())",
+            "T requires B, got C",
+        ),
+        (
+            "trait A{} class C{} func f<T:A>(x:T){} func g(x){f(x)} g(C())",
+            "E4502",
+        ),
+    ] {
+        failure(&Case::new(s).invoke(TARA, &["check", "input.tara"]), err);
+    }
+}

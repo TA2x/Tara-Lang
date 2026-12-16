@@ -46,8 +46,16 @@ impl TypeAnnotation {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Constraint {
+    Number,
+    Integer,
+    Object(u16),
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct TypeParameter {
+    pub bounds: Box<[Constraint]>,
     pub name: Rc<str>,
     pub span: Span,
 }

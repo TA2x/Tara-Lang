@@ -25,10 +25,10 @@ Windows SDK if required. Open a fresh terminal and check that
 `cargo --version` works.
 
 For a fresh checkout, run these commands in PowerShell or in a Linux or
-macOS shell. These commands select the 0.6 integration branch.
+macOS shell.
 
 ```sh
-git clone --branch integration/tara-0.6 https://github.com/TA2x/Tara-Lang.git
+git clone https://github.com/TA2x/Tara-Lang.git
 cd Tara-Lang
 cargo build --locked --release
 ```

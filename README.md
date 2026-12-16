@@ -74,7 +74,7 @@ only the standard library. Run these commands in PowerShell or a Linux
 or macOS terminal.
 
 ```sh
-git clone --branch integration/tara-0.6 https://github.com/TA2x/Tara-Lang.git
+git clone https://github.com/TA2x/Tara-Lang.git
 cd Tara-Lang
 cargo build --locked --release
 cargo run --locked --release -- examples/demo.tara

@@ -1,8 +1,8 @@
 {
   "name": "tara-language",
   "displayName": "Tara Language",
-  "description": "Tara 0.9 syntax highlighting, code completion, formatting, compiler diagnostics, and Run and Build actions.",
-  "version": "0.5.0",
+  "description": "Tara 0.10 syntax highlighting, code completion, formatting, compiler diagnostics, and Run and Build actions.",
+  "version": "0.6.0",
   "publisher": "TA2x",
   "license": "GPL-3.0-only",
   "repository": {
@@ -141,7 +141,7 @@
           "type": "string",
           "default": "Tara",
           "scope": "machine-overridable",
-          "description": "Tara 0.9 executable on PATH or an absolute path. Supports ${workspaceFolder}."
+          "description": "Tara 0.10 executable on PATH or an absolute path. Supports ${workspaceFolder}."
         },
         "tara.checkOn": {
           "type": "string",

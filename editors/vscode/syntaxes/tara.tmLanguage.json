@@ -36,7 +36,7 @@
       ]
     },
     {
-      "match": "\\b(class|struct|enum)\\s+([A-Za-z_][A-Za-z_0-9]*)\\b",
+      "match": "\\b(class|trait|struct|enum)\\s+([A-Za-z_][A-Za-z_0-9]*)\\b",
       "captures": {
         "1": { "name": "storage.type.tara" },
         "2": { "name": "entity.name.type.tara" }
@@ -51,7 +51,7 @@
       }
     },
     { "include": "#type" },
-    { "name": "storage.type.tara", "match": "\\b(?:make|const|public|private|init|func|class|struct|enum)\\b" },
+    { "name": "storage.type.tara", "match": "\\b(?:make|const|public|private|abstract|virtual|override|super|init|func|class|trait|struct|enum)\\b" },
     { "name": "keyword.control.tara", "match": "\\b(?:if|else|for|while|match|return)\\b" },
     { "name": "constant.language.tara", "match": "\\b(?:true|false|nil)\\b" },
     { "name": "constant.numeric.tara", "match": "\\b[0-9]+(?:\\.[0-9]+)?\\b" },

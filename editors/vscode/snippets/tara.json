@@ -1,4 +1,28 @@
 {
+  "Define a trait": {
+    "prefix": "trait",
+    "body": [
+      "trait ${1:Named} {",
+      "\tfunc ${2:name}(): ${3:String}",
+      "}$0"
+    ]
+  },
+  "Define an abstract class": {
+    "prefix": "abstract",
+    "body": [
+      "abstract class ${1:Shape} {",
+      "\tabstract func ${2:area}(): ${3:int32}",
+      "}$0"
+    ]
+  },
+  "Override a method": {
+    "prefix": "override",
+    "body": [
+      "override func ${1:area}(): ${2:int32} {",
+      "\treturn ${3:0}",
+      "}$0"
+    ]
+  },
   "Define a class with a constructor": {
     "prefix": "class",
     "body": [

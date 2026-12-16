@@ -71,6 +71,11 @@ test('TextMate recognizes Tara types, functions, comments, and multiline strings
   const observer = Object.fromEntries(lex('make w: Weak<Meter> = weak(m)'));
   assert.equal(observer.Weak, 'support.type.primitive.tara');
   assert.equal(observer.weak, 'support.function.builtin.tara');
+  const trait = Object.fromEntries(lex('trait Named { func name(): String }'));
+  assert.equal(trait.Named, 'entity.name.type.tara');
+  for (const word of ['trait','virtual','abstract','override','super']) {
+    assert.equal(lex(word)[0][1], 'storage.type.tara');
+  }
   registry.dispose();
 });
 

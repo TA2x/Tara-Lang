@@ -32,7 +32,7 @@ async function run() {
   const position = new vscode.Position(1, 7);
   const items = await commands.executeCommand('vscode.executeCompletionItemProvider', doc.uri, position);
   assert.ok(items.items.some(i => i.label === 'scores'));
-  for (const label of ['view_mut', 'int32', 'float32', 'char', 'Text', 'public', 'const', 'struct', 'match', 'enum', 'class', 'init', 'private', 'weak', 'alive', 'upgrade']) {
+  for (const label of ['view_mut', 'int32', 'float32', 'char', 'Text', 'public', 'const', 'struct', 'match', 'enum', 'class', 'init', 'private', 'weak', 'alive', 'upgrade', 'trait', 'abstract', 'override', 'virtual', 'super']) {
     assert.ok(items.items.some(i => i.label === label), label);
   }
   const hovers = await commands.executeCommand('vscode.executeHoverProvider', doc.uri, new vscode.Position(0,14));
@@ -78,7 +78,11 @@ async function run() {
     doc.positionAt(doc.getText().length));
   assert.ok(visible.items.some(i => i.label === 'read'));
   assert.ok(!visible.items.some(i => i.label === 'n' && i.kind === vscode.CompletionItemKind.Field));
-  const typed = meter + 'make w: Weak<Meter> = weak(m)\nshow(alive(w), m.read())\n' + player + 'damage(25)\nenum Status { Active, Out }\n' +
+  const shape = 'trait Named {func name():String}\nabstract class Shape {abstract func area():int}\n';
+  await replace(shape + 'class Square:Shape{}');
+  await waitFor(() => diagnostics().some(d => d.code === 'E4402'), 'missing abstract method');
+  const square = 'class Square:Shape, Named {override func area():int{return 9} public func name():String{return "square"}}\n';
+  const typed = shape + square + 'make item:Shape=Square()\nshow(item.area())\n' + meter + 'make w: Weak<Meter> = weak(m)\nshow(alive(w), m.read())\n' + player + 'damage(25)\nenum Status { Active, Out }\n' +
     'match Status.Active { Status.Active => { show(p.health) } Status.Out => {} }\n' +
     'public func showHealth(value: int32): void { show(value) }\n' +
     'make health: int32 = 100\nhealth -= 25\nshowHealth(health)\nmake bytes: Array<byte> = array(0, 255)\nshow(bytes)\n';

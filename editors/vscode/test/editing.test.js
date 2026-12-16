@@ -81,3 +81,19 @@ test('class completion respects privacy, init parameters and weak types', () => 
   assert.deepEqual([...contextAt(code+'m.', 'm')], [['unit','Field'],['get','Method']]);
   assert.equal(format('make w:Weak < Meter >=weak(m)', '  '), 'make w: Weak<Meter> = weak(m)');
 });
+
+test('derived classes suggest public base methods and trait defaults', () => {
+  const code = 'trait Named {func name():String func hello():void{}} ' +
+    'abstract class Player { private n:int init(){n=0} abstract func run():void virtual func points():int{return n}} ' +
+    'class Captain:Player, Named {override func run(){';
+  const inside = contextAt(code + 'self.', 'self');
+  assert.equal(inside.get('hello'), 'Method');
+  assert.equal(inside.get('points'), 'Method');
+  assert.ok(!inside.has('n'));
+  const done = code + '} public func name():String{return "A"}} make c=Captain() ';
+  assert.equal(contextAt(done).get('Named'), 'Interface');
+  const members = contextAt(done+'c.', 'c');
+  for (const m of ['name', 'run', 'hello', 'points']) assert.equal(members.get(m), 'Method');
+  assert.ok(!members.has('n'));
+  assert.equal(format('class A:B,C{\ninit(){super(1)}\n}', '  '), 'class A: B, C {\n  init() { super(1) }\n}');
+});

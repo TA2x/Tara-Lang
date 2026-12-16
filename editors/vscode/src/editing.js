@@ -19,7 +19,7 @@ const builtins = {
   push: ['push(owner, value) → nil', 'Append a matching element to an array or an immutable string to owned text.'],
 };
 const types = new Set('int int8 int16 int32 int64 int128 uint8 uint16 uint32 uint64 uint128 byte float float32 float64 bool char String Text void'.split(' '));
-const keywords = [...'make const public private func class init struct enum match self if else for while return and or true false nil'.split(' '), ...types];
+const keywords = [...'make const public private abstract virtual override trait super func class init struct enum match self if else for while return and or true false nil'.split(' '), ...types];
 const identifier = /^[A-Za-z_][A-Za-z_0-9]*$/;
 const token = /[a-zA-Z_][a-zA-Z_0-9]*|\d+(?:\.\d+)?|&&|\|\||=>|[-+*/%]=|[=!<>]=?|\S/y;
 
@@ -74,6 +74,7 @@ function contextAt(prefix, receiver) {
   const bindings = new WeakMap();
   const enums = new Map();
   const publicMembers = new WeakMap();
+  const traits = new WeakSet();
   function bind(scope, name, fields) {
     if (!bindings.has(scope)) bindings.set(scope, new Map());
     bindings.get(scope).set(name, fields);
@@ -97,10 +98,11 @@ function contextAt(prefix, receiver) {
       const scope = scopes.at(-1);
       const visible = publicMembers.get(scope);
       if (t === 'func' || t === 'for' || (visible && t === 'init' && !header)) {
-        header = { kind: t, names: new Map(), depth, public: last === 'public' };
+        const exported = traits.has(scope) || ['public', 'virtual', 'override', 'abstract'].includes(last);
+        header = { kind: t, names: new Map(), depth, public: exported };
       } else if (t === '{') {
         const inner = header?.names ?? new Map();
-        if (header?.kind === 'struct' || header?.kind === 'class') {
+        if (['struct', 'class', 'trait'].includes(header?.kind)) {
           inner.set('self', 'Variable');
           bind(inner, 'self', inner);
         }
@@ -117,12 +119,20 @@ function contextAt(prefix, receiver) {
         scope.set(last, 'Field');
         if (beforeLast === 'public') visible?.add(last);
       } else if (identifier.test(t) && !types.has(t)) {
-        if (['class', 'struct', 'enum'].includes(last)) {
-          const kind = { class: 'Class', struct: 'Struct', enum: 'Enum' }[last];
+        if (['class', 'trait', 'struct', 'enum'].includes(last)) {
+          const kind = { class: 'Class', trait: 'Interface', struct: 'Struct', enum: 'Enum' }[last];
           scope.set(t, kind);
           header = { kind: last, names: new Map(), depth };
           (kind === 'Enum' ? enums : declarations).set(t, header.names);
-          if (kind === 'Class') publicMembers.set(header.names, new Set());
+          if (kind === 'Class' || kind === 'Interface') publicMembers.set(header.names, new Set());
+          if (kind === 'Interface') traits.add(header.names);
+        } else if (header?.kind === 'class' && (last === ':' || last === ',')) {
+          // Only public members cross the inheritance boundary.
+          const parent = declarations.get(t);
+          for (const name of publicMembers.get(parent) ?? []) {
+            header.names.set(name, parent.get(name));
+            publicMembers.get(header.names).add(name);
+          }
         } else if (scopes.length === 2 && scope === enums.get(receiver)) {
           scope.set(t, 'EnumMember');
         } else if (last === ':' || last === '=') {

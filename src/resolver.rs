@@ -130,6 +130,18 @@ impl Resolver<'_> {
                             "self is unavailable until init finishes",
                         ));
                     };
+                    let mut ancestor = self.receiver.and_then(|id| self.records[id as usize].base);
+                    while let Some(id) = ancestor {
+                        let parent = &self.records[id as usize];
+                        if parent.private.contains(&member) {
+                            return Err(Diagnostic::new(
+                                "E4301",
+                                span,
+                                format!("'{}.{member}' is private", parent.name),
+                            ));
+                        }
+                        ancestor = parent.base;
+                    }
                     reference.text = format!("#{member}").into();
                 } else if matches!(access, Access::Write) && reference.member.is_none() {
                     return Err(Diagnostic::new("E4300", span, "cannot reassign self"));
@@ -180,6 +192,27 @@ impl Resolver<'_> {
 
     fn statement(&mut self, stmt: &mut Stmt) -> Result<(), Diagnostic> {
         match &mut stmt.kind {
+            StmtKind::BaseInit {
+                base,
+                params,
+                args,
+                body,
+            } => {
+                for arg in args {
+                    self.expr(arg, 0)?;
+                }
+                let outer = self.function_root;
+                let receiver = self.receiver.replace(*base);
+                self.function_root = self.scopes.len();
+                self.scopes.push(HashMap::new());
+                for p in params {
+                    self.declare(&p.name, p.span, false, false)?;
+                }
+                self.statements(body)?;
+                self.scopes.pop();
+                self.function_root = outer;
+                self.receiver = receiver;
+            }
             StmtKind::FieldSlot { name, .. } => self.declare(name, stmt.span, false, false)?,
             StmtKind::Make {
                 name,

@@ -109,9 +109,35 @@ impl<'src> Parser<'src> {
         {
             return Err(self.error(format!("duplicate, reserved or excess struct '{name}'")));
         }
-        self.expect(TokenKind::LeftBrace)?;
+        let base = if class && self.check(&TokenKind::Colon) {
+            self.advance();
+            let parent = self.expect_ident()?;
+            let id = self
+                .record(&parent)
+                .filter(|&i| self.records[i as usize].class)
+                .ok_or_else(|| {
+                    self.error(format!(
+                        "expected a previously declared base class, got '{parent}'"
+                    ))
+                })?;
+            Some(id)
+        } else {
+            None
+        };
+        let mut supers = Vec::new();
         let mut fields = vec![];
         let mut unique = false;
+        if let Some(id) = base {
+            let parent = &self.records[id as usize];
+            if parent.supers.len() >= 32 {
+                return Err(self.error("inheritance depth limit exceeded"));
+            }
+            supers.extend_from_slice(&parent.supers);
+            supers.push(id);
+            fields.clone_from(&parent.fields);
+            unique = parent.unique;
+        }
+        self.expect(TokenKind::LeftBrace)?;
         let mut visibility = None;
         loop {
             if class && matches!(self.peek_kind(), TokenKind::Public | TokenKind::Private) {
@@ -129,6 +155,12 @@ impl<'src> Parser<'src> {
             let field = self.expect_ident()?;
             if class && !visibility.take().unwrap_or(false) {
                 private.insert(field.clone());
+            }
+            if supers
+                .iter()
+                .any(|&i| self.records[i as usize].methods.contains(&field))
+            {
+                return Err(self.error("field conflicts with inherited method"));
             }
             if &*field == "self" || fields.len() >= 1024 || fields.iter().any(|(n, _)| n == &field)
             {
@@ -162,25 +194,42 @@ impl<'src> Parser<'src> {
             fields,
             unique,
             class,
+            base,
+            supers,
+            methods: Default::default(),
+            constructor: class.then_some(declarations.len()),
             private,
         });
         let annotation = self.records[id as usize].annotation(id);
         if class {
-            if visibility == Some(false)
-                || !matches!(self.peek_kind(),TokenKind::Identifier(n) if &**n=="init")
+            let explicit = matches!(self.peek_kind(),TokenKind::Identifier(n) if &**n=="init");
+            if explicit && visibility == Some(false) {
+                return Err(self.error("init must be accessible"));
+            }
+            if !explicit
+                && self.records[id as usize].fields.len()
+                    != base.map_or(0, |b| self.records[b as usize].fields.len())
             {
                 return Err(self.error("expected init(...) after class fields"));
             }
-            declarations.push(self.constructor(id)?);
+            declarations.push(self.constructor(id, declarations, explicit)?);
+            if explicit {
+                visibility = None;
+            }
         }
         // Methods use the ordinary function pipeline. The receiver is a
         // hidden first parameter, and the internal name cannot be shadowed.
         while !self.check(&TokenKind::RightBrace) {
             let span = self.current.span;
-            let public = self.check(&TokenKind::Public);
-            if public || (class && self.check(&TokenKind::Private)) {
-                self.advance();
-            }
+            let public = if let Some(flag) = visibility.take() {
+                flag
+            } else {
+                let public = self.check(&TokenKind::Public);
+                if public || (class && self.check(&TokenKind::Private)) {
+                    self.advance();
+                }
+                public
+            };
             let mut method = self.parse_func_def(public)?;
             let StmtKind::FuncDef {
                 name: method_name,
@@ -201,6 +250,20 @@ impl<'src> Parser<'src> {
                     "method conflicts with a field",
                 ));
             }
+            if self.records[id as usize]
+                .supers
+                .iter()
+                .any(|&i| self.records[i as usize].methods.contains(method_name))
+            {
+                return Err(Diagnostic::new(
+                    "E4401",
+                    span,
+                    "cannot replace an inherited non-virtual method",
+                ));
+            }
+            self.records[id as usize]
+                .methods
+                .insert(method_name.clone());
             if class && !public {
                 self.records[id as usize]
                     .private
@@ -429,10 +492,29 @@ impl<'src> Parser<'src> {
         self.function_body(public, name, legacy_type)
     }
 
-    fn constructor(&mut self, id: u16) -> Result<Stmt, Diagnostic> {
-        let span = self.advance().span;
+    fn constructor(
+        &mut self,
+        id: u16,
+        declarations: &[Stmt],
+        explicit: bool,
+    ) -> Result<Stmt, Diagnostic> {
+        let span = if explicit {
+            self.advance().span
+        } else {
+            self.current.span
+        };
         let name = format!("{}#init", self.records[id as usize].name).into();
-        let mut function = self.function_body(true, name, None)?;
+        let mut function = if explicit {
+            self.function_body(true, name, None)?
+        } else {
+            StmtKind::FuncDef {
+                public: true,
+                name,
+                params: vec![],
+                body: vec![],
+                return_type: None,
+            }
+        };
         let StmtKind::FuncDef {
             params,
             return_type,
@@ -452,6 +534,59 @@ impl<'src> Parser<'src> {
                 span,
                 "init requires typed parameters, no self parameter and no result annotation",
             ));
+        }
+        if let Some(base) = self.records[id as usize].base {
+            let parent = &self.records[base as usize];
+            let StmtKind::FuncDef {
+                params: inputs,
+                body: template,
+                ..
+            } = &declarations[parent.constructor.unwrap()].kind
+            else {
+                unreachable!()
+            };
+            let args = if !explicit {
+                params.clone_from(inputs);
+                inputs
+                    .iter()
+                    .map(|p| Expr::new(span, ExprKind::Identifier(Reference::from(p.name.clone()))))
+                    .collect()
+            } else if matches!(body.first().map(|s|&s.kind),Some(StmtKind::Expression(Expr{kind:ExprKind::Call{callee,..},..})) if &*callee.text=="super" && callee.member.is_none())
+            {
+                let StmtKind::Expression(Expr {
+                    kind: ExprKind::Call { args, .. },
+                    ..
+                }) = body.remove(0).kind
+                else {
+                    unreachable!()
+                };
+                args
+            } else {
+                vec![]
+            };
+            if args.len() != inputs.len() {
+                return Err(Diagnostic::new(
+                    "E4400",
+                    span,
+                    format!(
+                        "start init with super(...) using {} argument(s)",
+                        inputs.len()
+                    ),
+                ));
+            }
+            let inherited = template[parent.fields.len()..template.len() - 1].to_vec();
+            body.insert(
+                0,
+                Stmt::new(
+                    span,
+                    StmtKind::BaseInit {
+                        base,
+                        params: inputs.clone(),
+                        args,
+                        body: inherited,
+                    },
+                ),
+            );
         }
         *return_type = Some(TypeAnnotation::Object(id));
         // Build a factory. Only the final Construct instruction publishes

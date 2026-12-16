@@ -76,6 +76,33 @@ pub fn verify_with_context(
             return Err("invalid argument list slot".into());
         }
     }
+    let mut budget = 32_000_000;
+    if !module.hierarchy.is_empty() && module.hierarchy.len() != module.shapes.len() {
+        return Err("incomplete class metadata".into());
+    }
+    for (i, h) in module.hierarchy.iter().enumerate() {
+        if h.supers.len() > 64 || h.supers.windows(2).any(|w| w[0] >= w[1]) {
+            return Err("invalid supertype list".into());
+        }
+        for &parent in &h.supers {
+            let p = parent as usize;
+            if p >= i {
+                return Err("invalid base class".into());
+            }
+            charge(
+                &mut budget,
+                module.shapes[p].len() + module.hierarchy[p].supers.len(),
+            )?;
+            if !module.shapes[i].starts_with(&module.shapes[p])
+                || !module.hierarchy[p]
+                    .supers
+                    .iter()
+                    .all(|s| h.supers.binary_search(s).is_ok())
+            {
+                return Err("incompatible base layout".into());
+            }
+        }
+    }
     let mut methods = vec![false; module.functions.len()];
     for op in module
         .functions
@@ -89,7 +116,6 @@ pub fn verify_with_context(
                 .ok_or("invalid method target")? = true;
         }
     }
-    let mut budget = 32_000_000;
     for (index, f) in module.functions.iter().enumerate() {
         check_function(&module, f, methods[index], &mut budget, |b, i, e| {
             explain(index, b, i, e)
@@ -130,6 +156,14 @@ fn read(f: &Function, bits: &[u64], r: Id) -> Result<Kind, String> {
         return Err(format!("{reason} {r}"));
     }
     Ok(k)
+}
+fn assign(m: &Module, actual: Kind, expected: Kind) -> Result<(), String> {
+    if matches!((actual,expected),(Kind::Object(child),Kind::Object(parent)) if m.subtype(child,parent))
+    {
+        Ok(())
+    } else {
+        expect(actual, expected)
+    }
 }
 fn expect(actual: Kind, expected: Kind) -> Result<(), String> {
     if actual == expected {
@@ -232,6 +266,10 @@ fn instruction(
         }
         Construct => {
             let dest = kind(f, a)?;
+            if matches!(dest,Object(id) if m.hierarchy.get(id as usize).is_some_and(|h|h.abstract_type))
+            {
+                return Err("cannot construct an abstract type".into());
+            }
             let layout = fields(dest)?;
             let args = list(b)?;
             if args.len() != layout.len() || c != 0 {
@@ -397,7 +435,7 @@ fn instruction(
             }
             charge(budget, args.len())?;
             for (&r, &k) in args.iter().zip(&callee.slots) {
-                expect(read(f, bits, r)?, k)?;
+                assign(m, read(f, bits, r)?, k)?;
                 if k.owned() {
                     loans.access(bits, r, true, budget)?;
                     clear(bits, r);
@@ -492,7 +530,7 @@ fn instruction(
             output
         }
     };
-    expect(kind(f, a)?, result)?;
+    assign(m, result, kind(f, a)?)?;
     if result.owned() {
         loans.access(bits, a, true, budget)?;
     }
@@ -548,7 +586,7 @@ fn check_function(
                 } else {
                     read(f, &bits, r)?
                 };
-                expect(ty, f.result)?;
+                assign(m, ty, f.result)?;
                 if method {
                     let receiver =
                         read(f, &bits, 0).map_err(|_| "method must leave self initialized")?;
@@ -616,6 +654,7 @@ mod tests {
     }
     fn fixture() -> Module {
         Module {
+            hierarchy: vec![],
             shapes: vec![],
             constants: vec![Value::Bool(true), Value::Int(1)],
             functions: vec![Function {

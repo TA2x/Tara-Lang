@@ -266,7 +266,13 @@ impl Layout {
                                 Some(*p)
                             }
                             _ if last == pos + 1 => match b.instructions.get(index + 1) {
-                                Some(Instruction::Store(p, src)) if src == r => Some(*p),
+                                Some(Instruction::Store(p, src))
+                                    if src == r
+                                        && plan.scopes[p.scope].slots[p.slot]
+                                            == f.registers[*r] =>
+                                {
+                                    Some(*p)
+                                }
                                 _ => None,
                             },
                             _ => None,
@@ -650,6 +656,17 @@ pub(super) fn translate<'a>(
         .collect::<Result<_, _>>()?;
     tara::verify_with_context(
         bc::Module {
+            hierarchy: if plan.records.iter().any(|r| !r.supers.is_empty()) {
+                plan.records
+                    .iter()
+                    .map(|r| bc::Hierarchy {
+                        supers: r.supers.clone(),
+                        abstract_type: false,
+                    })
+                    .collect()
+            } else {
+                vec![]
+            },
             shapes: plan
                 .records
                 .iter()

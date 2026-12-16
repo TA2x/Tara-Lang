@@ -1213,3 +1213,63 @@ fn expired_weak_upgrade_traps_and_wrong_types_are_rejected() {
         );
     }
 }
+
+#[test]
+fn inheritance_keeps_one_identity_and_reuses_the_base_initializer() {
+    let case = Case::new(
+        r#"
+class Player {
+    private health:int32
+    init(h:int32){self.health=h}
+    public func damage(n:int32){health-=n}
+    public func remaining():int32{return health}
+}
+class Hero: Player {
+    public level:int32
+    init(h:int32,l:int32){super(h) level=l}
+}
+class Knight: Hero {}
+func hit(p:Player){p.damage(20)}
+func player():Player {return Knight(50,2)}
+make h=Knight(100,3)
+hit(h)
+show(h.remaining(),h.level)
+make p:Player=h
+p.damage(5)
+show(h.remaining())
+p=player()
+show(p.remaining())
+    "#,
+    );
+    let data = fs::read(case.build()).unwrap();
+    let mut m = format::decode(&data).unwrap();
+    assert_eq!(m.minor(), 6);
+    m.hierarchy[2].supers = vec![1];
+    assert!(verify(m).is_err());
+    let mut m = format::decode(&data).unwrap();
+    m.shapes[1][0] = format::Kind::Bool;
+    assert!(verify(m).is_err());
+    let out = case.compare();
+    success(&out);
+    assert_eq!(out.stdout, b"803\n75\n50\n");
+}
+
+#[test]
+fn inherited_privacy_and_type_boundaries() {
+    let base = "class Base{private n:int init(n:int){self.n=n} public func get():int{return n}} ";
+    for (bad, msg) in [
+        ("class A:Base{init(){}}", "E4400"),
+        ("class A:Base{init(){super(false)}}", "E4001"),
+        ("class A:Base{init(){super(1) n=5}}", "E4301"),
+        ("class A:Base{public func leak():int{return n}}", "E4301"),
+        ("class A:Base{} make a=A(1) show(a.n)", "E4301"),
+        ("class A:Base{public func get():int{return 2}}", "E4401"),
+        ("class A:Base{} make a:A=Base(1)", "E4001"),
+        ("class A:A{}", "previously declared"),
+    ] {
+        failure(
+            &Case::new(&format!("{base}{bad}")).invoke(TARA, &["check", "input.tara"]),
+            msg,
+        );
+    }
+}

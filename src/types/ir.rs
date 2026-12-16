@@ -194,7 +194,12 @@ impl<'p, 'a> Builder<'p, 'a> {
         };
         self.emit(op, ty)
     }
-    fn specialize(&mut self, def: usize, args: Vec<Ty>) -> Result<usize, String> {
+    fn specialize(&mut self, def: usize, mut args: Vec<Ty>) -> Result<usize, String> {
+        for (p, arg) in self.plan.definitions[def].params.iter().zip(&mut args) {
+            if let Some(TypeAnnotation::Object(id)) = p.annotation {
+                *arg = Ty::Object(id);
+            }
+        }
         let id = *self
             .plan
             .instances
@@ -242,6 +247,14 @@ impl<'p, 'a> Builder<'p, 'a> {
             }
             let place = Place { scope, slot };
             match &stmt.kind {
+                StmtKind::BaseInit { args, body, .. } => {
+                    let inner = self.plan.children[&(scope, stmt.span.start, false)];
+                    for (slot, arg) in args.iter().enumerate() {
+                        let r = self.expr(scope, arg)?;
+                        self.instruction(Instruction::Store(Place { scope: inner, slot }, r));
+                    }
+                    self.statements(inner, body, args.len())?;
+                }
                 StmtKind::FieldSlot { .. } => slot += 1,
                 StmtKind::Make { init, .. } => {
                     let value = self.expr(scope, init)?;
@@ -578,7 +591,7 @@ impl<'p, 'a> Builder<'p, 'a> {
                     let (Ty::Record(id, _) | Ty::Object(id)) = receiver else {
                         return Err("missing receiver".into());
                     };
-                    let def = self.plan.methods[&(id, member.as_ref())];
+                    let def = self.plan.method(id, member).ok_or("missing method")?;
                     let callee_reg = self.emit(Op::Closure(def), Ty::Function(def));
                     // A class call snapshots the handle before evaluating the
                     // arguments. Only value structs need receiver writeback.

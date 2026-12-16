@@ -223,7 +223,9 @@ impl<'a> Interpreter<'a> {
                 Ok(Signal::Return(val))
             }
 
-            StmtKind::FieldSlot { .. } => Err("class requires TVM".into()),
+            StmtKind::BaseInit { .. } | StmtKind::FieldSlot { .. } => {
+                Err("class requires TVM".into())
+            }
             StmtKind::Match { .. } => Err("match requires TVM".into()),
             StmtKind::If {
                 condition,

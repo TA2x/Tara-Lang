@@ -1,4 +1,4 @@
-//! TBC 1.0 through 1.5. Every wire tag and width is explicit. Never transmute Rust layouts.
+//! TBC 1.0 through 1.6. Every wire tag and width is explicit. Never transmute Rust layouts.
 use crate::number::Number;
 use std::{io::Read, path::Path, rc::Rc};
 
@@ -238,15 +238,33 @@ pub struct Function {
     pub blocks: Vec<Block>,
 }
 
+#[derive(Debug, Default, PartialEq)]
+pub struct Hierarchy {
+    // Sorted transitive closure. Parents always precede their children.
+    pub supers: Vec<Id>,
+    pub abstract_type: bool,
+}
+
 #[derive(Debug, PartialEq, Default)]
 pub struct Module {
+    pub hierarchy: Vec<Hierarchy>,
     pub shapes: Vec<Vec<Kind>>,
     pub constants: Vec<Value>,
     pub functions: Vec<Function>,
 }
 
 impl Module {
+    pub fn subtype(&self, child: Id, parent: Id) -> bool {
+        child == parent
+            || self
+                .hierarchy
+                .get(child as usize)
+                .is_some_and(|h| h.supers.binary_search(&parent).is_ok())
+    }
     pub fn minor(&self) -> u16 {
+        if !self.hierarchy.is_empty() {
+            return 6;
+        }
         if self
             .shapes
             .iter()
@@ -381,6 +399,18 @@ pub fn encode(module: &Module) -> Result<Vec<u8>, String> {
             w.count(fields.len())?;
             for &k in fields {
                 w.kind(k);
+            }
+        }
+    }
+    if module.minor() >= 6 {
+        if module.hierarchy.len() != module.shapes.len() {
+            return Err("missing class metadata".into());
+        }
+        for h in &module.hierarchy {
+            w.byte(u8::from(h.abstract_type));
+            w.count(h.supers.len())?;
+            for &id in &h.supers {
+                w.id(id);
             }
         }
     }
@@ -600,7 +630,7 @@ pub fn decode(bytes: &[u8]) -> Result<Module, String> {
     }
     let major = r.id()?;
     let minor = r.id()?;
-    if major != VERSION || minor > 5 {
+    if major != VERSION || minor > 6 {
         return Err("unsupported TBC version".into());
     }
     if r.id()? != 0 || r.id()? != 0 {
@@ -619,6 +649,24 @@ pub fn decode(bytes: &[u8]) -> Result<Module, String> {
     if minor >= 4 {
         for _ in 0..code.id()? {
             module.shapes.push(code.kinds()?);
+        }
+    }
+    if minor >= 6 {
+        for _ in &module.shapes {
+            let abstract_type = match code.byte()? {
+                0 => false,
+                1 => true,
+                _ => return Err("invalid class flags".into()),
+            };
+            let n = code.id()?;
+            if n > 64 {
+                return Err("too many supertypes".into());
+            }
+            let supers = (0..n).map(|_| code.id()).collect::<Result<_, _>>()?;
+            module.hierarchy.push(Hierarchy {
+                supers,
+                abstract_type,
+            });
         }
     }
     let n = code.id()? as usize;
@@ -651,6 +699,7 @@ mod tests {
 
     fn sample() -> Module {
         Module {
+            hierarchy: vec![],
             shapes: vec![],
             constants: vec![
                 Value::Nil,

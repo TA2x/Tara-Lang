@@ -418,6 +418,33 @@ impl<'a> Checked<'a> {
             .map(|(i, (_, t))| (i, Ty::from(*t)))
     }
 
+    fn accepts(&self, expected: Ty, actual: Ty) -> bool {
+        expected == actual
+            || matches!((expected,actual),(Ty::Object(parent),Ty::Object(child))
+            if self.records[child as usize].supers.binary_search(&parent).is_ok())
+    }
+    fn require(
+        &self,
+        expected: Ty,
+        actual: Ty,
+        span: Span,
+        context: &str,
+    ) -> Result<(), Diagnostic> {
+        if self.accepts(expected, actual) {
+            Ok(())
+        } else {
+            require(expected, actual, span, context)
+        }
+    }
+    fn method(&self, mut id: u16, name: &str) -> Option<usize> {
+        loop {
+            if let Some(&def) = self.methods.get(&(id, name)) {
+                return Some(def);
+            }
+            id = self.records[id as usize].base?;
+        }
+    }
+
     fn visibility(
         &self,
         ctx: Context,
@@ -425,8 +452,14 @@ impl<'a> Checked<'a> {
         member: &str,
         span: Span,
     ) -> Result<(), Diagnostic> {
-        if let Ty::Object(id) = base {
+        let mut current = if let Ty::Object(id) = base {
+            Some(id)
+        } else {
+            None
+        };
+        while let Some(id) = current {
             let def = &self.records[id as usize];
+            current = def.base;
             if ctx.class != Some(id) && def.private.contains(member) {
                 return Err(Diagnostic::new(
                     "E4301",
@@ -524,7 +557,7 @@ impl<'a> Checked<'a> {
             ));
         }
         match self.results[ctx.function] {
-            Some(expected) => require(expected, ty, span, "return"),
+            Some(expected) => self.require(expected, ty, span, "return"),
             None => {
                 self.results[ctx.function] = Some(ty);
                 Ok(())
@@ -629,6 +662,22 @@ impl<'a> Checked<'a> {
 
     fn statement(&mut self, ctx: Context, stmt: &'a Stmt) -> Result<bool, Diagnostic> {
         match &stmt.kind {
+            StmtKind::BaseInit {
+                base,
+                params,
+                args,
+                body,
+            } => {
+                let mut inner = self.child(ctx, stmt.span, false);
+                inner.class = Some(*base);
+                for (p, arg) in params.iter().zip(args) {
+                    let ty = Ty::from(p.annotation.unwrap());
+                    let actual = self.contextual(ctx, arg, Some(ty))?;
+                    self.require(ty, actual, arg.span, "super")?;
+                    self.scopes[inner.scope].slots.push(ty);
+                }
+                self.statements(inner, body)?;
+            }
             StmtKind::FieldSlot { ty, .. } => self.scopes[ctx.scope].slots.push(Ty::from(*ty)),
             StmtKind::Make {
                 name,
@@ -638,7 +687,7 @@ impl<'a> Checked<'a> {
             } => {
                 let actual = self.contextual(ctx, init, annotation.map(Ty::from))?;
                 let ty = annotation.map(Ty::from).unwrap_or(actual);
-                require(ty, actual, init.span, name)?;
+                self.require(ty, actual, init.span, name)?;
                 if *constant && ty.collection() {
                     return Err(Diagnostic::new(
                         "E4001",
@@ -863,7 +912,7 @@ impl<'a> Checked<'a> {
                         "cannot reassign a view",
                     ));
                 }
-                require(expected, actual, expr.span, &name.text)?;
+                self.require(expected, actual, expr.span, &name.text)?;
                 Ok(if actual.owned() || name.member.is_some() {
                     Ty::Nil
                 } else {
@@ -973,8 +1022,8 @@ impl<'a> Checked<'a> {
                     self.visibility(ctx, receiver, method, expr.span)?;
                     match receiver {
                         Ty::Unknown => Ty::Unknown,
-                        Ty::Record(id, _) | Ty::Object(id) => Ty::Function(
-                            *self.methods.get(&(id, method.as_ref())).ok_or_else(|| {
+                        Ty::Record(id, _) | Ty::Object(id) => {
+                            Ty::Function(self.method(id, method).ok_or_else(|| {
                                 Diagnostic::new(
                                     "E4202",
                                     expr.span,
@@ -983,8 +1032,8 @@ impl<'a> Checked<'a> {
                                         self.records[id as usize].name
                                     ),
                                 )
-                            })?,
-                        ),
+                            })?)
+                        }
                         _ => {
                             return Err(Diagnostic::new(
                                 "E4202",
@@ -1031,7 +1080,7 @@ impl<'a> Checked<'a> {
                 }
                 let mut types = Vec::with_capacity(args.len());
                 if offset != 0 {
-                    types.push(receiver);
+                    types.push(Ty::from(def.params[0].annotation.unwrap()));
                 }
                 for (param, arg) in params.iter().zip(args) {
                     let actual = self.contextual(ctx, arg, param.annotation.map(Ty::from))?;
@@ -1039,7 +1088,7 @@ impl<'a> Checked<'a> {
                         return Err(Diagnostic::new("E4101",arg.span,"cannot pass a view across a function boundary. Use clone for an owned copy"));
                     }
                     if let Some(annotation) = param.annotation {
-                        require(
+                        self.require(
                             annotation.into(),
                             actual,
                             arg.span,

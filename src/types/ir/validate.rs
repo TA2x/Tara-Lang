@@ -168,7 +168,7 @@ fn function(plan: &Checked<'_>, module: &Module<'_>, f: &Function<'_>) -> Result
                     }
                 }
                 Instruction::Store(place, r) => {
-                    if slot(place)? != get(r)? {
+                    if !plan.accepts(slot(place)?, get(r)?) {
                         return Err("invalid store".into());
                     }
                 }
@@ -288,7 +288,7 @@ fn function(plan: &Checked<'_>, module: &Module<'_>, f: &Function<'_>) -> Result
                                 return Err("call signature mismatch".into());
                             }
                             for (arg, ty) in args.iter().zip(&to.parameters) {
-                                if get(arg)? != *ty {
+                                if !plan.accepts(*ty, get(arg)?) {
                                     return Err("call argument mismatch".into());
                                 }
                             }
@@ -304,7 +304,9 @@ fn function(plan: &Checked<'_>, module: &Module<'_>, f: &Function<'_>) -> Result
         let at_end = |r| read(r, b.instructions.len() + 1);
         let end = b.end.as_ref().ok_or("missing terminator")?;
         match end {
-            End::Return(r) if r.map(at_end).transpose()?.unwrap_or(Ty::Nil) != f.result => {
+            End::Return(r)
+                if !plan.accepts(f.result, r.map(at_end).transpose()?.unwrap_or(Ty::Nil)) =>
+            {
                 return Err("return mismatch".into())
             }
             End::Branch(r, _, _) if at_end(*r)? != Ty::Bool => {

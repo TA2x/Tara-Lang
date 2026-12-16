@@ -223,6 +223,14 @@ pub struct MatchArm {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum StmtKind {
+    // Run a base initializer in its own lexical scope, using the same
+    // uninitialized field slots as the derived constructor.
+    BaseInit {
+        base: u16,
+        params: Vec<Parameter>,
+        args: Vec<Expr>,
+        body: Vec<Stmt>,
+    },
     // Constructor fields start as uninitialized frame slots. The verifier
     // requires every path to initialize them before construction.
     FieldSlot {
@@ -289,6 +297,10 @@ pub struct RecordDef {
     pub fields: Vec<(Rc<str>, TypeAnnotation)>,
     pub unique: bool,
     pub class: bool,
+    pub base: Option<u16>,
+    pub supers: Vec<u16>,
+    pub constructor: Option<usize>,
+    pub methods: std::collections::HashSet<Rc<str>>,
     pub private: std::collections::HashSet<Rc<str>>,
 }
 

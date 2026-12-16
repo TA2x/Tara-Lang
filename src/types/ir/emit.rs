@@ -225,7 +225,7 @@ impl Layout {
         let mut order: Vec<_> = (0..ranges.len()).collect();
         order.sort_unstable_by_key(|&r| (ranges[r].1, r));
         let mut live = std::collections::BinaryHeap::<std::cmp::Reverse<(usize, usize, Id)>>::new();
-        let mut free: [Vec<Id>; Kind::Char as usize + 1] = Default::default();
+        let mut free: [Vec<Id>; Kind::COUNT] = std::array::from_fn(|_| Vec::new());
         for r in order {
             if layout.regs[r] != NONE || matches!(f.registers[r], Ty::Function(_)) {
                 continue;

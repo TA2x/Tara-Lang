@@ -12,15 +12,51 @@ pub(super) fn transfer(value: &mut Value) -> Value {
 
 pub(super) enum Contents<'a> {
     Array(&'a [i64]),
+    Packed(Kind, &'a [u8]),
     Text(&'a str),
 }
 
 impl Contents<'_> {
-    fn len(&self) -> usize {
+    pub(super) fn len(&self) -> usize {
         match self {
             Self::Array(v) => v.len(),
+            Self::Packed(k, bytes) => bytes.len() / k.element_width().unwrap(),
             Self::Text(s) => s.len(),
         }
+    }
+    pub(super) fn get(&self, i: usize) -> Result<Value, String> {
+        // Check in element units before scaling an arbitrary user index.
+        if i >= self.len() {
+            return Err("index out of bounds".into());
+        }
+        Ok(match self {
+            Self::Array(v) => Value::Int(v[i]),
+            Self::Packed(k, bytes) => {
+                let width = k.element_width().unwrap();
+                let src = &bytes[i * width..(i + 1) * width];
+                match k {
+                    Kind::Bool => Value::Bool(src[0] != 0),
+                    Kind::Char => Value::Char(
+                        char::from_u32(u32::from_le_bytes(src.try_into().unwrap())).unwrap(),
+                    ),
+                    Kind::Float => Value::Float(f64::from_le_bytes(src.try_into().unwrap())),
+                    _ => Value::Fixed(Number::decode(*k, src)?),
+                }
+            }
+            Self::Text(_) => unreachable!("verified array"),
+        })
+    }
+}
+
+// Each value occupies exactly one element, without a per-element type tag.
+// Only verified scalar values enter this buffer, never untrusted byte strings.
+fn store(dst: &mut [u8], value: &Value) {
+    match value {
+        Value::Fixed(n) => dst.copy_from_slice(n.bytes()),
+        Value::Float(n) => dst.copy_from_slice(&n.to_le_bytes()),
+        Value::Bool(b) => dst[0] = u8::from(*b),
+        Value::Char(c) => dst.copy_from_slice(&(*c as u32).to_le_bytes()),
+        _ => unreachable!("verified packed element"),
     }
 }
 
@@ -32,6 +68,10 @@ pub(super) fn contents(frame: &[Value], r: Id) -> Contents<'_> {
         };
         return match &**buf {
             Buffer::Array(a) => Contents::Array(&a[range]),
+            Buffer::Packed(p) => {
+                let width = p.element.element_width().unwrap();
+                Contents::Packed(p.element, &p.bytes[range.start * width..range.end * width])
+            }
             Buffer::Text(s) => Contents::Text(&s[range]),
         };
     }
@@ -40,6 +80,7 @@ pub(super) fn contents(frame: &[Value], r: Id) -> Contents<'_> {
     };
     match &**buf {
         Buffer::Array(v) => Contents::Array(v),
+        Buffer::Packed(p) => Contents::Packed(p.element, &p.bytes),
         Buffer::Text(s) => Contents::Text(s),
     }
 }
@@ -65,6 +106,7 @@ fn index(v: &Value) -> Result<usize, String> {
 
 pub(super) fn operate(
     code: Code,
+    dest: Kind,
     frame: &mut [Value],
     args: &[Id],
     limits: &mut Limits,
@@ -74,8 +116,19 @@ pub(super) fn operate(
     let arg = |i: usize| &frame[args[i] as usize];
     let data = match code {
         NewArray => {
-            charge(limits, args.len() * 8)?;
-            Buffer::Array(args.iter().map(|&r| integer(&frame[r as usize])).collect())
+            let element = dest.element().unwrap();
+            let width = element.element_width().unwrap();
+            let size = args.len() * width; // list count is u16
+            charge(limits, size)?;
+            if element == Kind::Int {
+                Buffer::Array(args.iter().map(|&r| integer(&frame[r as usize])).collect())
+            } else {
+                let mut bytes = vec![0; size];
+                for (dst, &r) in bytes.chunks_exact_mut(width).zip(args) {
+                    store(dst, &frame[r as usize]);
+                }
+                Buffer::Packed(Packed { element, bytes })
+            }
         }
         NewText => {
             let Str(s) = arg(0) else { unreachable!() };
@@ -92,21 +145,16 @@ pub(super) fn operate(
             if start > end || end > source.len() {
                 return Err("slice out of bounds".into());
             }
-            let kind = match source {
-                Contents::Text(s) => {
-                    if !s.is_char_boundary(start) || !s.is_char_boundary(end) {
-                        return Err("invalid UTF-8 boundary".into());
-                    }
-                    Kind::TextSlice
+            if let Contents::Text(s) = source {
+                if !s.is_char_boundary(start) || !s.is_char_boundary(end) {
+                    return Err("invalid UTF-8 boundary".into());
                 }
-                Contents::Array(_) if code == BorrowMut => Kind::MutSlice,
-                Contents::Array(_) => Kind::Slice,
-            };
+            }
             return Ok(Slice(View {
                 owner: args[0],
                 start: start as u32,
                 end: u32::try_from(end).map_err(|_| "slice too large")?,
-                kind,
+                kind: dest,
             }));
         }
         CopyBuffer => match contents(frame, args[0]) {
@@ -114,21 +162,23 @@ pub(super) fn operate(
                 charge(limits, v.len() * 8)?;
                 Buffer::Array(v.to_vec())
             }
+            Contents::Packed(element, bytes) => {
+                charge(limits, bytes.len())?;
+                Buffer::Packed(Packed {
+                    element,
+                    bytes: bytes.to_vec(),
+                })
+            }
             Contents::Text(s) => {
                 charge(limits, s.len())?;
                 Buffer::Text(s.to_owned())
             }
         },
         Len => return Ok(Int(contents(frame, args[0]).len() as i64)),
-        Get => {
-            let Contents::Array(v) = contents(frame, args[0]) else {
-                unreachable!()
-            };
-            return Ok(Int(*v.get(index(arg(1))?).ok_or("index out of bounds")?));
-        }
+        Get => return contents(frame, args[0]).get(index(arg(1))?),
         Set => {
             let i = index(arg(1))?;
-            let value = integer(arg(2));
+            let value = arg(2).clone();
             let (r, i) = match arg(0) {
                 Slice(v) => {
                     if i >= (v.end - v.start) as usize {
@@ -138,10 +188,17 @@ pub(super) fn operate(
                 }
                 _ => (args[0], i),
             };
-            let Buffer::Array(v) = owner(frame, r) else {
-                unreachable!()
-            };
-            *v.get_mut(i).ok_or("index out of bounds")? = value;
+            match owner(frame, r) {
+                Buffer::Array(v) => *v.get_mut(i).ok_or("index out of bounds")? = integer(&value),
+                Buffer::Packed(p) => {
+                    let width = p.element.element_width().unwrap();
+                    if i >= p.bytes.len() / width {
+                        return Err("index out of bounds".into());
+                    }
+                    store(&mut p.bytes[i * width..(i + 1) * width], &value);
+                }
+                Buffer::Text(_) => unreachable!("verified array"),
+            }
             return Ok(Nil);
         }
         Push => {
@@ -160,7 +217,16 @@ pub(super) fn operate(
                     };
                     v.push_str(&s);
                 }
-                _ => unreachable!(),
+                value => {
+                    let Buffer::Packed(p) = owner(frame, args[0]) else {
+                        unreachable!()
+                    };
+                    let width = p.element.element_width().unwrap();
+                    charge(limits, width)?;
+                    let start = p.bytes.len();
+                    p.bytes.resize(start + width, 0);
+                    store(&mut p.bytes[start..], &value);
+                }
             }
             return Ok(Nil);
         }

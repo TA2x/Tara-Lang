@@ -197,26 +197,39 @@ fn instruction(
             }
             let ty = |i: usize| f.slots[args[i] as usize];
             let result = match (code, args.len()) {
-                (NewArray, _) if args.iter().all(|&r| f.slots[r as usize] == Int) => Array,
+                (NewArray, _) => {
+                    let dest = kind(f, a)?;
+                    let element = dest
+                        .element()
+                        .filter(|_| dest.owned())
+                        .ok_or("invalid array destination")?;
+                    for &r in args {
+                        expect(f.slots[r as usize], element)?;
+                    }
+                    dest
+                }
                 (NewText, 1) if ty(0) == Str => Text,
                 (Borrow | BorrowMut, 1 | 3)
                     if args.len() == 1 || (ty(1) == Int && ty(2) == Int) =>
                 {
-                    match (code, ty(0)) {
-                        (Borrow, Array) => Slice,
-                        (Borrow, Text) => TextSlice,
-                        (BorrowMut, Array) => MutSlice,
-                        _ => return Err("invalid view source".into()),
-                    }
+                    ty(0)
+                        .borrow(code == BorrowMut)
+                        .ok_or("invalid view source")?
                 }
-                (CopyBuffer, 1) if matches!(ty(0), Array | Slice | MutSlice) => Array,
                 (CopyBuffer, 1) if matches!(ty(0), Text | TextSlice) => Text,
+                (CopyBuffer, 1) => ty(0)
+                    .element()
+                    .and_then(Kind::array)
+                    .ok_or("invalid clone source")?,
                 (Len, 1) if !ty(0).scalar() => Int,
-                (Get, 2) if matches!(ty(0), Array | Slice | MutSlice) && ty(1) == Int => Int,
-                (Set, 3) if matches!(ty(0), Array | MutSlice) && ty(1) == Int && ty(2) == Int => {
+                (Get, 2) if ty(1) == Int => ty(0).element().ok_or("invalid get source")?,
+                (Set, 3)
+                    if ty(0).writable_array() && ty(1) == Int && ty(0).element() == Some(ty(2)) =>
+                {
                     Nil
                 }
-                (Push, 2) if matches!((ty(0), ty(1)), (Array, Int) | (Text, Str)) => Nil,
+                (Push, 2) if ty(0) == Text && ty(1) == Str => Nil,
+                (Push, 2) if ty(0).owned() && ty(0).element() == Some(ty(1)) => Nil,
                 _ => return Err(format!("invalid {code:?} operands")),
             };
             if !matches!(code, NewArray | NewText) && ty(0).owned() {

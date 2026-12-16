@@ -1,4 +1,4 @@
-//! TBC 1.0 through 1.2. Every wire tag and width is explicit. Never transmute Rust layouts.
+//! TBC 1.0 through 1.3. Every wire tag and width is explicit. Never transmute Rust layouts.
 use crate::number::Number;
 use std::{io::Read, path::Path, rc::Rc};
 
@@ -25,14 +25,69 @@ macro_rules! tags {
     };
 }
 
-tags!(Kind { Nil=0, Int=1, Float=2, Bool=3, Str=4, Array=5, Text=6, Slice=7, TextSlice=8, MutSlice=9,
-    I8=10,I16=11,I32=12,I128=13,U8=14,U16=15,U32=16,U64=17,U128=18,F32=19,Char=20 });
-impl Kind {
-    pub fn owned(self) -> bool {
-        matches!(self, Self::Array | Self::Text)
+// Every array family has three distinct wire tags. Keep the mapping in
+// one place so the compiler, verifier and VM agree even for empty arrays.
+macro_rules! array_kinds {
+    ($($element:ident => $owner:ident=$a:literal, $shared:ident=$s:literal, $unique:ident=$m:literal;)+) => {
+        tags!(Kind {
+            Nil=0, Int=1, Float=2, Bool=3, Str=4, Text=6, TextSlice=8,
+            I8=10,I16=11,I32=12,I128=13,U8=14,U16=15,U32=16,U64=17,U128=18,F32=19,Char=20,
+            $($owner=$a, $shared=$s, $unique=$m,)+
+        });
+        impl Kind {
+            pub fn array(self) -> Option<Self> {
+                match self { $(Self::$element => Some(Self::$owner),)+ _ => None }
+            }
+            pub fn element(self) -> Option<Self> {
+                match self {
+                    $(Self::$owner | Self::$shared | Self::$unique => Some(Self::$element),)+
+                    _ => None
+                }
+            }
+            pub fn borrow(self, mutable: bool) -> Option<Self> {
+                match self {
+                    $(Self::$owner => Some(if mutable { Self::$unique } else { Self::$shared }),)+
+                    Self::Text if !mutable => Some(Self::TextSlice),
+                    _ => None
+                }
+            }
+            pub fn owned(self) -> bool {
+                matches!(self, Self::Text $(| Self::$owner)+)
+            }
+            pub fn view(self) -> bool {
+                matches!(self, Self::TextSlice $(| Self::$shared | Self::$unique)+)
+            }
+            pub fn writable_array(self) -> bool {
+                matches!(self, $(Self::$owner | Self::$unique)|+)
+            }
+        }
     }
-    pub fn view(self) -> bool {
-        matches!(self, Self::Slice | Self::TextSlice | Self::MutSlice)
+}
+
+array_kinds! {
+    Int => Array=5, Slice=7, MutSlice=9;
+    I8 => ArrayI8=21, SliceI8=22, MutSliceI8=23;
+    I16 => ArrayI16=24, SliceI16=25, MutSliceI16=26;
+    I32 => ArrayI32=27, SliceI32=28, MutSliceI32=29;
+    I128 => ArrayI128=30, SliceI128=31, MutSliceI128=32;
+    U8 => ArrayU8=33, SliceU8=34, MutSliceU8=35;
+    U16 => ArrayU16=36, SliceU16=37, MutSliceU16=38;
+    U32 => ArrayU32=39, SliceU32=40, MutSliceU32=41;
+    U64 => ArrayU64=42, SliceU64=43, MutSliceU64=44;
+    U128 => ArrayU128=45, SliceU128=46, MutSliceU128=47;
+    F32 => ArrayF32=48, SliceF32=49, MutSliceF32=50;
+    Float => ArrayF64=51, SliceF64=52, MutSliceF64=53;
+    Bool => ArrayBool=54, SliceBool=55, MutSliceBool=56;
+    Char => ArrayChar=57, SliceChar=58, MutSliceChar=59;
+}
+impl Kind {
+    pub const COUNT: usize = Self::MutSliceChar as usize + 1;
+    pub fn element_width(self) -> Option<usize> {
+        match self {
+            Self::Char => Some(4),
+            Self::Bool => Some(1),
+            _ => self.width(),
+        }
     }
     pub fn scalar(self) -> bool {
         !self.owned() && !self.view()
@@ -53,7 +108,14 @@ tags!(Code {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Buffer {
     Array(Vec<i64>),
+    Packed(Packed),
     Text(String),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Packed {
+    pub(crate) element: Kind,
+    pub(crate) bytes: Vec<u8>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -89,6 +151,7 @@ impl Value {
             Self::Slice(v) => v.kind,
             Self::Owned(buffer) => match **buffer {
                 Buffer::Array(_) => Kind::Array,
+                Buffer::Packed(ref p) => p.element.array().expect("array element"),
                 Buffer::Text(_) => Kind::Text,
             },
         }
@@ -141,6 +204,13 @@ pub struct Module {
 
 impl Module {
     pub fn minor(&self) -> u16 {
+        if self.functions.iter().any(|f| {
+            std::iter::once(&f.result)
+                .chain(&f.slots)
+                .any(|&k| k as u8 > Kind::Char as u8)
+        }) {
+            return 3;
+        }
         let new_kind = |k: Kind| k.extended() || k == Kind::Char;
         if self.constants.iter().any(|v| new_kind(v.kind()))
             || self.functions.iter().any(|f| {
@@ -435,7 +505,7 @@ pub fn decode(bytes: &[u8]) -> Result<Module, String> {
     }
     let major = r.id()?;
     let minor = r.id()?;
-    if major != VERSION || minor > 2 {
+    if major != VERSION || minor > 3 {
         return Err("unsupported TBC version".into());
     }
     if r.id()? != 0 || r.id()? != 0 {

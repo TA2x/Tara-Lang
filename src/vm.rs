@@ -34,6 +34,17 @@ struct Frame {
     ip: usize,
 }
 
+fn show_element(line: &mut String, value: &Value) {
+    match value {
+        Value::Fixed(v) => write!(line, "{v}").unwrap(),
+        Value::Int(v) => write!(line, "{v}").unwrap(),
+        Value::Float(v) => write!(line, "{v}").unwrap(),
+        Value::Char(ch) => line.push(*ch),
+        Value::Bool(v) => line.push_str(if *v { "true" } else { "false" }),
+        _ => unreachable!("verified scalar element"),
+    }
+}
+
 fn show(
     line: &mut String,
     args: &[Id],
@@ -46,19 +57,14 @@ fn show(
     for &r in args {
         match &slots[r as usize] {
             Value::Nil => line.push_str("nil"),
-            Value::Fixed(v) => write!(line, "{v}").unwrap(),
-            Value::Int(v) => write!(line, "{v}").unwrap(),
-            Value::Float(v) => write!(line, "{v}").unwrap(),
-            Value::Char(ch) => line.push(*ch),
-            Value::Bool(v) => line.push_str(if *v { "true" } else { "false" }),
             Value::Owned(_) | Value::Slice(_) => match buffer::contents(slots, r) {
-                buffer::Contents::Array(values) => {
+                values @ (buffer::Contents::Array(_) | buffer::Contents::Packed(..)) => {
                     line.push('[');
-                    for (i, n) in values.iter().enumerate() {
+                    for i in 0..values.len() {
                         if i > 0 {
                             line.push_str(", ");
                         }
-                        write!(line, "{n}").unwrap();
+                        show_element(line, &values.get(i)?);
                         if line.len() >= *remaining {
                             return Err(error.into());
                         }
@@ -78,6 +84,7 @@ fn show(
                 }
                 line.push_str(v);
             }
+            value => show_element(line, value),
         }
         if line.len() >= *remaining {
             return Err(error.into());
@@ -175,7 +182,7 @@ fn dispatch(
                         .fuel
                         .checked_sub(args.len() as u64)
                         .ok_or("instruction limit exceeded")?;
-                    buffer::operate(code, frame, args, limits)?
+                    buffer::operate(code, f.slots[a as usize], frame, args, limits)?
                 }
                 Cast => {
                     let n = match left() {

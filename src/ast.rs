@@ -15,6 +15,8 @@ impl<T> Node<T> {
     }
 }
 
+pub const MAX_TYPE_PARAMS: usize = 16;
+
 pub type Expr = Node<ExprKind>;
 pub type Stmt = Node<StmtKind>;
 

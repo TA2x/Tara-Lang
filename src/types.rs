@@ -343,6 +343,7 @@ pub struct Checked<'a> {
     methods: HashMap<(u16, &'a str), usize>,
     scopes: Vec<Scope>,
     definitions: Vec<Definition<'a>>,
+    remaining_work: usize,
     active_types: Vec<Ty>,
     instances: HashMap<(usize, Vec<Ty>), usize>,
     results: Vec<Option<Ty>>,
@@ -359,7 +360,15 @@ pub struct Checked<'a> {
 }
 
 pub fn check(program: &ResolvedProgram) -> Result<Checked<'_>, Diagnostic> {
+    check_with_budget(program, 1_000_000)
+}
+
+fn check_with_budget(
+    program: &ResolvedProgram,
+    remaining_work: usize,
+) -> Result<Checked<'_>, Diagnostic> {
     let mut checker = Checked {
+        remaining_work,
         enums: program.enums(),
         records: program.records(),
         collections: !program.records().is_empty() || !program.enums().is_empty(),
@@ -511,7 +520,7 @@ impl<'a> Checked<'a> {
         &mut self,
         id: usize,
         args: Vec<Ty>,
-        bindings: Vec<Ty>,
+        bindings: &[Ty],
         span: Span,
         caller: Option<usize>,
     ) -> Result<Ty, Diagnostic> {
@@ -556,7 +565,7 @@ impl<'a> Checked<'a> {
             slots: key.1.clone(),
         });
         self.roots.push(ctx.scope);
-        let outer_types = std::mem::replace(&mut self.active_types, bindings);
+        let outer_types = std::mem::replace(&mut self.active_types, bindings.to_vec());
         self.results.push(
             def.result
                 .map(|t| generics::resolve(t, &self.active_types, def.span))
@@ -685,7 +694,18 @@ impl<'a> Checked<'a> {
         Ok(falls_through)
     }
 
+    // A limit on the number of instances alone lets a large body be
+    // replicated thousands of times. Bound the work before lowering to IR.
+    fn charge(&mut self, ctx: Context, span: Span) -> Result<(), Diagnostic> {
+        if ctx.function != 0 {
+            self.remaining_work = self.remaining_work.checked_sub(1).ok_or_else(||
+                Diagnostic::new("E4005", span, "specialization work limit exceeded. Reduce the body or use fewer type combinations"))?;
+        }
+        Ok(())
+    }
+
     fn statement(&mut self, ctx: Context, stmt: &'a Stmt) -> Result<bool, Diagnostic> {
+        self.charge(ctx, stmt.span)?;
         match &stmt.kind {
             StmtKind::BaseInit {
                 base,
@@ -823,7 +843,13 @@ impl<'a> Checked<'a> {
                     .iter()
                     .map(|p| p.annotation.map_or(Ty::Unknown, Ty::from))
                     .collect();
-                self.instantiate(id, args, vec![Ty::Unknown; generics.len()], stmt.span, None)?;
+                self.instantiate(
+                    id,
+                    args,
+                    &[Ty::Unknown; crate::ast::MAX_TYPE_PARAMS][..generics.len()],
+                    stmt.span,
+                    None,
+                )?;
             }
             StmtKind::Expression(expr) => {
                 self.expr(ctx, expr)?;
@@ -846,6 +872,7 @@ impl<'a> Checked<'a> {
         expr: &Expr,
         hint: Option<Ty>,
     ) -> Result<Ty, Diagnostic> {
+        self.charge(ctx, expr.span)?;
         if self.depth >= 128 {
             return Err(Diagnostic::new(
                 "E4005",
@@ -1176,7 +1203,7 @@ impl<'a> Checked<'a> {
                         types.push(actual);
                     }
                 }
-                self.instantiate(id, types, vec![], expr.span, Some(ctx.function))
+                self.instantiate(id, types, &[], expr.span, Some(ctx.function))
             }
         }
     }

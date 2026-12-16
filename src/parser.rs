@@ -1,5 +1,5 @@
 use crate::ast::{BinOp, Expr, ExprKind, Parameter, Program, Stmt, StmtKind, TypeAnnotation, UnOp};
-use crate::ast::{Constraint, RecordDef, Reference, TypeParameter};
+use crate::ast::{Constraint, RecordDef, Reference, TypeParameter, MAX_TYPE_PARAMS};
 use crate::diagnostic::Diagnostic;
 use crate::lexer::Lexer;
 use crate::token::{Token, TokenKind};
@@ -877,7 +877,7 @@ impl<'src> Parser<'src> {
                     format!("duplicate or reserved type parameter '{name}'"),
                 ));
             }
-            if self.generics.len() >= 16 {
+            if self.generics.len() >= MAX_TYPE_PARAMS {
                 return Err(Diagnostic::new(
                     "E4500",
                     span,
@@ -1281,7 +1281,7 @@ impl<'src> Parser<'src> {
             let Ok(ty) = self.parse_type_annotation() else {
                 break;
             };
-            if types.len() == 16 {
+            if types.len() == MAX_TYPE_PARAMS {
                 return Err(Diagnostic::new(
                     "E4501",
                     start.span,

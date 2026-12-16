@@ -1,6 +1,7 @@
 """Compare equivalent TVM call loops. Build release binaries first.
 
 python ci/dispatch.py [--baseline /path/to/0.9/release]
+python ci/dispatch.py --generics
 Times include startup, loading, verification and execution, excluding compilation.
 """
 import argparse
@@ -51,9 +52,48 @@ def binary(directory, name):
     return directory / (name + (".exe" if sys.platform == "win32" else ""))
 
 
+def generic_runs(temp, release):
+    compiler = binary(release, "Tara")
+    runner = binary(release, "tvm")
+
+    def build(name, source):
+        path = temp / (name + ".tara")
+        path.write_text(source, encoding="utf-8")
+        subprocess.run([compiler, "build", path], check=True)
+        return path.with_suffix(".tbc")
+
+    loop = f" make i=0 while(i<{LOOPS}){{i=step(i)}} show(i)"
+    generic = "func step<T:Number>(x:T):T{return x+1}"
+    concrete = "func step(x:int):int{return x+1}"
+    direct = build("direct", concrete + loop)
+    inferred = build("generic", generic + loop)
+    if direct.read_bytes() != inferred.read_bytes():
+        raise RuntimeError("generic and concrete artifacts differ")
+    print(f"Equivalent counter loops: {direct.stat().st_size} identical bytes each")
+
+    widths = "int int8 int16 int32 int128 uint8 uint16 uint32 uint64 uint128 float32 float64".split()
+    double = "func step<T:Number>(x:T):T{return x+x}"
+    for n in (1, 4, 8, 12):
+        # Keep 12 call sites constant while varying the number of concrete types.
+        calls = []
+        for i in range(12):
+            ty = widths[i % n]
+            literal = "1.0" if ty.startswith("float") else "1"
+            calls.append(f"step<{ty}>({literal})")
+        path = build(f"widths{n}", double + " " + " ".join(calls))
+        dump = subprocess.check_output([compiler, "disassemble", path])
+        if dump.count(b'"step"/1') != n:
+            raise RuntimeError(f"expected {n} specializations")
+        subprocess.run([runner, path], check=True)
+        print(f"{n:2} step bodies, 12 calls: {path.stat().st_size} bytes")
+    return {"concrete": [runner, direct], "generic": [runner, inferred]}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--baseline", type=Path)
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--baseline", type=Path)
+    modes.add_argument("--generics", action="store_true")
     parser.add_argument("--rounds", type=int, default=9)
     args = parser.parse_args()
     if args.rounds < 1:
@@ -61,17 +101,20 @@ def main():
     with tempfile.TemporaryDirectory() as temp:
         runs = {}
         release = Path("target/release")
-        for mode in ["direct", "virtual", "trait"] + (["baseline"] if args.baseline else []):
-            directory = args.baseline if mode == "baseline" else release
-            path = Path(temp) / (mode + ".tara")
-            path.write_text(program("direct" if mode == "baseline" else mode), encoding="utf-8")
-            compiler = binary(directory, "Tara")
-            subprocess.run([compiler, "build", path], check=True)
-            artifact = path.with_suffix(".tbc")
-            dump = subprocess.check_output([compiler, "disassemble", artifact])
-            if (b"Dispatch " in dump) != (mode in ("virtual", "trait")):
-                raise RuntimeError(f"unexpected call path for {mode}")
-            runs[mode] = [binary(directory, "tvm"), artifact]
+        if args.generics:
+            runs = generic_runs(Path(temp), release)
+        else:
+            for mode in ["direct", "virtual", "trait"] + (["baseline"] if args.baseline else []):
+                directory = args.baseline if mode == "baseline" else release
+                path = Path(temp) / (mode + ".tara")
+                path.write_text(program("direct" if mode == "baseline" else mode), encoding="utf-8")
+                compiler = binary(directory, "Tara")
+                subprocess.run([compiler, "build", path], check=True)
+                artifact = path.with_suffix(".tbc")
+                dump = subprocess.check_output([compiler, "disassemble", artifact])
+                if (b"Dispatch " in dump) != (mode in ("virtual", "trait")):
+                    raise RuntimeError(f"unexpected call path for {mode}")
+                runs[mode] = [binary(directory, "tvm"), artifact]
         times = {name: [] for name in runs}
         order = list(runs)
         rng = random.Random(10)

@@ -333,3 +333,40 @@ fn dynamic_calls_reuse_frames_and_inherited_fields_share_one_allocation() {
     println!("Peak live bytes in execute: {}", one.1);
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn generic_calls_match_concrete_bytecode_and_peak_heap() {
+    use std::{fs, process::Command};
+    let dir = std::env::temp_dir().join(format!("tara-generic-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let measure = |signature: &str, rounds: usize| {
+        let source =
+            format!("func step{signature}{{return x+1}} make i=0 while(i<{rounds}){{i=step(i)}}");
+        fs::write(dir.join("step.tara"), source).unwrap();
+        assert!(Command::new(env!("CARGO_BIN_EXE_Tara"))
+            .current_dir(&dir)
+            .args(["build", "step.tara"])
+            .status()
+            .unwrap()
+            .success());
+        let bytes = fs::read(dir.join("step.tbc")).unwrap();
+        let m = verify(decode(&bytes).unwrap()).unwrap();
+        assert_eq!(m.module().functions.len(), 2);
+        HEAP.with(|meter| meter.set(Some((0, 0))));
+        let counts = count(&m, false);
+        let (remaining, peak) = HEAP.with(|meter| meter.take().unwrap());
+        assert_eq!(remaining, 0);
+        (bytes, counts, peak)
+    };
+    let generic = measure("<T:Number>(x:T):T", 100_000);
+    assert_eq!(generic, measure("(x:int):int", 100_000));
+    let once = measure("<T:Number>(x:T):T", 1);
+    assert_eq!((once.1, once.2), (generic.1, generic.2));
+    println!(
+        "Concrete and generic: {} byte TBC, {} allocations, {} peak live bytes",
+        generic.0.len(),
+        generic.1.allocations,
+        generic.2
+    );
+    fs::remove_dir_all(dir).unwrap();
+}

@@ -69,7 +69,9 @@ impl Checked<'_> {
         span: Span,
     ) -> Result<Ty, Diagnostic> {
         let def = self.definitions[id];
-        let mut bindings = vec![Ty::Unknown; def.generics.len()];
+        // Stack scratch storage keeps a cache hit free of extra type-binding allocations.
+        let mut scratch = [Ty::Unknown; crate::ast::MAX_TYPE_PARAMS];
+        let bindings = &mut scratch[..def.generics.len()];
         for (i, &annotation) in type_args.iter().enumerate() {
             let ty = resolve(annotation, &self.active_types, span)?;
             self.check_bounds(&def.generics[i], ty, span)?;
@@ -90,7 +92,7 @@ impl Checked<'_> {
                 let param = &def.params[i + offset];
                 let hint = param
                     .annotation
-                    .map(|t| resolve(t, &bindings, arg.span))
+                    .map(|t| resolve(t, bindings, arg.span))
                     .transpose()?;
                 let actual = self.contextual(ctx, arg, hint)?;
                 if actual.view() {
@@ -144,9 +146,28 @@ impl Checked<'_> {
         if types.contains(&Ty::Unknown) {
             return def
                 .result
-                .map(|t| resolve(t, &bindings, span))
+                .map(|t| resolve(t, bindings, span))
                 .unwrap_or(Ok(Ty::Unknown));
         }
         self.instantiate(id, types, bindings, span, Some(ctx.function))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{lexer::Lexer, parser::Parser, resolver::resolve};
+
+    #[test]
+    fn work_budget_counts_each_body_once_per_distinct_signature() {
+        let source = "func id<T>(x:T):T{return x} id(1) id(2) id<int>(3) id(true)";
+        let program = resolve(Parser::new(Lexer::new(source)).parse_program().unwrap()).unwrap();
+        // Return and identifier, once each for the definition, int and bool.
+        let plan = check_with_budget(&program, 6).unwrap();
+        assert_eq!(plan.instances.len(), 3);
+        assert_eq!(plan.remaining_work, 0);
+        let error = check_with_budget(&program, 5).err().unwrap();
+        assert_eq!(error.code, "E4005");
+        assert!(error.message.contains("specialization work"));
     }
 }

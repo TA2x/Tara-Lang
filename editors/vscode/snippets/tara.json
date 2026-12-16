@@ -1,4 +1,16 @@
 {
+  "Define a value struct": {
+    "prefix": "struct",
+    "body": ["struct ${1:Player} {", "\t${2:health}: ${3:int32}", "", "\tpublic func ${4:damage}(amount: $3): void {", "\t\t$2 -= amount", "\t}", "}$0"]
+  },
+  "Define an enum": {
+    "prefix": "enum",
+    "body": "enum ${1:Status} { ${2:Active}, ${3:Out} }$0"
+  },
+  "Match a value": {
+    "prefix": "match",
+    "body": ["match (${1:status}) {", "\t${2:Status.Active} => { ${3:show(1)} }", "\t_ => { $0 }", "}"]
+  },
   "Declare a variable": {
     "prefix": "make",
     "body": "make ${1:name} = ${2:0}$0"

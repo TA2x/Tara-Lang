@@ -15,13 +15,15 @@ function activate(context) {
   context.subscriptions.push(
     vscode.languages.registerCompletionItemProvider('tara', {
       provideCompletionItems(document, position) {
-        const names = contextAt(document.getText().slice(0, document.offsetAt(position)));
+        const prefix = document.lineAt(position.line).text.slice(0, position.character);
+        const receiver = /\b([A-Za-z_][A-Za-z_0-9]*)\s*\.\s*\w*$/.exec(prefix)?.[1];
+        const names = contextAt(document.getText().slice(0, document.offsetAt(position)), receiver);
         if (!names) return [];
         const items = [];
         for (const [label, kind] of names) {
           items.push(new vscode.CompletionItem(label, kinds[kind]));
         }
-        const prefix = document.lineAt(position.line).text.slice(0, position.character);
+        if (receiver) return items;
         if (/:\s*[A-Za-z_0-9]*$/.test(prefix)) {
           const array = new vscode.CompletionItem('Array', kinds.Class);
           array.detail = 'Packed array of a numeric type, bool or char';
@@ -29,6 +31,7 @@ function activate(context) {
           items.push(array);
         }
         for (const word of keywords) {
+          if (names.has(word)) continue;
           items.push(new vscode.CompletionItem(word, types.has(word) ? kinds.TypeParameter : kinds.Keyword));
         }
         for (const [name, [signature, explanation]] of Object.entries(builtins)) {
@@ -43,7 +46,7 @@ function activate(context) {
         }
         return items;
       },
-    }),
+    }, '.'),
     vscode.languages.registerHoverProvider('tara', {
       provideHover(document, position) {
         const range = document.getWordRangeAtPosition(position);

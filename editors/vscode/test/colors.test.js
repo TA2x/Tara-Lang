@@ -73,3 +73,13 @@ test('Array is a type in annotations and can still be used as a variable', () =>
   assert.deepEqual(colors('make Array: Array<byte> = array()').filter(([word]) => word === 'Array'),
     [['Array', 'Names'], ['Array', 'Types']]);
 });
+
+test('record names, methods and pattern arrows retain theme roles', () => {
+  const roles = Object.fromEntries(colors('struct Player { state: Status func f() { match self.state { Status.Up => { self.push() } } } }'));
+  assert.equal(roles.Player, 'Types');
+  assert.equal(roles.push, 'Functions');
+  assert.equal(roles['=>'], 'Operators');
+  assert.equal(roles.match, 'Keywords');
+  assert.equal(roles.self, 'Keywords');
+  assert.deepEqual(colors('enum Status'), [['enum','Keywords'],['Status','Types']]);
+});

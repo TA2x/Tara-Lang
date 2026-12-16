@@ -7,7 +7,7 @@ const words = new Set(keywords);
 function role(word, previous, beforePrevious, line, end) {
   if (word === '#') return 'Comments';
   if (word === '"') return 'Strings';
-  if (types.has(word) || (word === 'Array' && previous === ':')) return 'Types';
+  if (types.has(word) || (['struct', 'enum', ':'].includes(previous) && /^[A-Za-z_]/.test(word))) return 'Types';
   if (/^(?:true|false|nil)$/.test(word) || /^\d/.test(word)) return 'Literals';
   if (words.has(word) || ['!', '&&', '||'].includes(word)) return 'Keywords';
   if (/^[=!<>+*/%-]/.test(word)) return 'Operators';
@@ -16,7 +16,7 @@ function role(word, previous, beforePrevious, line, end) {
   if (previous === 'func' || (beforePrevious === 'func' && types.has(previous))) return 'Functions';
   if (word === 'show') return 'Built-ins';
   if (previous !== 'make' && previous !== 'const' && /^\s*\(/.test(line.slice(end))) {
-    return Object.hasOwn(builtins, word) ? 'Built-ins' : 'Functions';
+    return previous !== '.' && Object.hasOwn(builtins, word) ? 'Built-ins' : 'Functions';
   }
   return 'Names';
 }

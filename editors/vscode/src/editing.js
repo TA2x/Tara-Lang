@@ -16,9 +16,9 @@ const builtins = {
   push: ['push(owner, value) → nil', 'Append a matching element to an array or an immutable string to owned text.'],
 };
 const types = new Set('int int8 int16 int32 int64 int128 uint8 uint16 uint32 uint64 uint128 byte float float32 float64 bool char String Text void'.split(' '));
-const keywords = [...'make const public func if else for while return and or true false nil'.split(' '), ...types];
+const keywords = [...'make const public func struct enum match self if else for while return and or true false nil'.split(' '), ...types];
 const identifier = /^[A-Za-z_][A-Za-z_0-9]*$/;
-const token = /[a-zA-Z_][a-zA-Z_0-9]*|\d+(?:\.\d+)?|&&|\|\||[-+*/%]=|[=!<>]=?|\S/y;
+const token = /[a-zA-Z_][a-zA-Z_0-9]*|\d+(?:\.\d+)?|&&|\|\||=>|[-+*/%]=|[=!<>]=?|\S/y;
 
 function scan(line, inString, visit) {
   const tokens = [];
@@ -64,7 +64,21 @@ function scan(line, inString, visit) {
 
 // Follow declarations up to the cursor. A for header and its body share
 // the lifetime of the counter. A function introduces its own parameters.
-function contextAt(prefix) {
+function contextAt(prefix, receiver) {
+  // A declaration owns its member table. Local variables point to that
+  // table only for explicit types, constructors and simple copies.
+  const declarations = new Map();
+  const bindings = new WeakMap();
+  const enums = new Map();
+  function bind(scope, name, fields) {
+    if (!bindings.has(scope)) bindings.set(scope, new Map());
+    bindings.get(scope).set(name, fields);
+  }
+  function lookup(name) {
+    const scope = scopes.findLast(s => s.has(name));
+    return bindings.get(scope)?.get(name);
+  }
+  let beforeLast;
   const scopes = [new Map()];
   let inString = false;
   let inChar;
@@ -80,7 +94,12 @@ function contextAt(prefix) {
       if (t === 'func' || t === 'for') {
         header = { kind: t, names: new Map(), depth };
       } else if (t === '{') {
-        scopes.push(header?.names ?? new Map());
+        const inner = header?.names ?? new Map();
+        if (header?.kind === 'struct') {
+          inner.set('self', 'Variable');
+          bind(inner, 'self', inner);
+        }
+        scopes.push(inner);
         header = undefined;
       } else if (t === '}') {
         if (scopes.length > 1) scopes.pop();
@@ -89,21 +108,43 @@ function contextAt(prefix) {
         depth++;
       } else if (t === ')') {
         depth = Math.max(0, depth - 1);
+      } else if (t === ':' && !header && scopes.length === 2 && scope.has('self')) {
+        scope.set(last, 'Field');
       } else if (identifier.test(t) && !types.has(t)) {
-        if (last === 'make' || last === 'const') {
+        if (last === 'struct' || last === 'enum') {
+          const kind = last === 'struct' ? 'Struct' : 'Enum';
+          scope.set(t, kind);
+          header = { kind: last, names: new Map(), depth };
+          (kind === 'Enum' ? enums : declarations).set(t, header.names);
+        } else if (scopes.length === 2 && scope === enums.get(receiver)) {
+          scope.set(t, 'EnumMember');
+        } else if (last === ':' || last === '=') {
+          const target = header?.names.has(beforeLast) ? header.names : scope;
+          if (target.has(beforeLast)) {
+            const fields = declarations.get(t) ?? lookup(t);
+            if (fields) bind(target, beforeLast, fields);
+          }
+        } else if (last === 'make' || last === 'const') {
           (header?.names ?? scope).set(t, last === 'const' ? 'Constant' : 'Variable');
         } else if (header?.kind === 'func') {
           if (depth === header.depth && (last === 'func' || types.has(last))) {
-            scope.set(t, 'Function');
+            scope.set(t, scope.has('self') && scopes.length === 2 ? 'Method' : 'Function');
           } else if (depth === header.depth + 1 && (last === '(' || last === ',')) {
             header.names.set(t, 'Variable');
           }
         }
       }
+      beforeLast = last;
       last = t;
     }
   }
   if (comment || inString || inChar) return undefined;
+  if (receiver) {
+    if (enums.has(receiver)) return enums.get(receiver);
+    const members = new Map(lookup(receiver));
+    members.delete('self');
+    return members;
+  }
   const names = new Map();
   for (const scope of scopes) for (const [name, kind] of scope) names.set(name, kind);
   if (header) for (const entry of header.names) names.set(...entry);
@@ -126,10 +167,10 @@ function spaced(tokens) {
       if (tokens[i] === '>=') t += ' =';
     }
     const prefixMinus = t === '-' && (!previous || binary.test(previous) ||
-      ['(', ',', ';', 'return', '!', '-', 'and', 'or'].includes(previous));
-    const tight = !previous || ['(', '!'].includes(previous) || unary ||
+      ['(', '{', '}', ',', ';', 'match', 'return', '!', '-', 'and', 'or'].includes(previous));
+    const tight = !previous || ['(', '!', '.'].includes(previous) || t === '.' || unary ||
       [')', ',', ';', ':'].includes(t) || (previous === '{' && t === '}') ||
-      (t === '(' && identifier.test(previous) && !['if', 'while', 'for', 'return', 'and', 'or'].includes(previous));
+      (t === '(' && identifier.test(previous) && !['if', 'match', 'while', 'for', 'return', 'and', 'or'].includes(previous));
     if (!tight) result += ' ';
     result += t;
     unary = prefixMinus;

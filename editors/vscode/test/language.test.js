@@ -58,6 +58,13 @@ test('TextMate recognizes Tara types, functions, comments, and multiline strings
   for (const word of ['Array', 'uint8', 'char']) {
     assert.equal(packed[word], 'support.type.primitive.tara');
   }
+  const record = Object.fromEntries(lex('struct Player {'));
+  assert.equal(record.Player, 'entity.name.type.tara');
+  const arm = Object.fromEntries(lex('match status { Status.Active => { self.damage(1) } }'));
+  assert.equal(arm.match, 'keyword.control.tara');
+  assert.equal(arm['=>'], 'keyword.operator.tara');
+  assert.equal(arm.self, 'variable.language.tara');
+  assert.equal(arm.damage, 'entity.name.function.call.tara');
   registry.dispose();
 });
 

@@ -1,13 +1,13 @@
 # Tara for Visual Studio Code
 
-Write and run [Tara 0.7](https://github.com/TA2x/Tara-Lang) programs in
+Write and run [Tara 0.8](https://github.com/TA2x/Tara-Lang) programs in
 VS Code desktop 1.90 or newer. The extension provides syntax highlighting,
 snippets, completion, hover help and formatting. Connect the Tara compiler
 for live error messages, ownership checks, execution and bytecode builds.
 
 ## Install
 
-1. Get `tara-language-0.3.0.vsix` from a successful
+1. Get `tara-language-0.4.0.vsix` from a successful
    [Tara for VS Code build](https://github.com/TA2x/Tara-Lang/actions/workflows/vscode.yml).
    Download the `tara-language-vsix` artifact and extract the ZIP. You can
    also [build the extension locally](#build-and-test).
@@ -31,7 +31,7 @@ highlighting, turn off **Tara: Syntax Colors** in Settings or set
 
 | Code | Color |
 | --- | --- |
-| `make`, `const`, `public`, `func`, `return`, `if` | Purple |
+| `make`, `const`, `public`, `func`, `return`, `if`, `struct`, `enum`, `match` | Purple |
 | Variables and parameters | Blue |
 | Types such as `int32`, `float32` and `Text` | Teal |
 | Functions you define and call | Gold |
@@ -42,11 +42,11 @@ highlighting, turn off **Tara: Syntax Colors** in Settings or set
 
 ### Connect the compiler
 
-If Tara 0.7 is on the editor's `PATH`, you're ready. Otherwise, install
+If Tara 0.8 is on the editor's `PATH`, you're ready. Otherwise, install
 [Rust](https://rustup.rs/) and run these commands from a terminal.
 
 ```sh
-git clone https://github.com/TA2x/Tara-Lang.git
+git clone --branch integration/tara-0.8 https://github.com/TA2x/Tara-Lang.git
 cd Tara-Lang
 cargo build --locked --release --bin Tara
 ```
@@ -81,9 +81,12 @@ Tara reports `E4102` in the Problems panel because assigning `scores` to
 
 - Press **Ctrl+Space** for visible variables, parameters, functions, keywords
   and built-ins. Suggestions follow declarations before the cursor in the
-  current document. They don't infer types or search other files.
+  current document. Type `Status.` for enum variants, or `player.` for
+  fields and methods after `make player = Player(100)`. The editor recognizes
+  explicit type annotations, simple constructors, copies and `self`. For
+  inferred function results, add an annotation to enable member suggestions.
 - Hover over `clone` or `view_mut` for a signature and description.
-- Choose a snippet such as `func`, `public`, `typed`, `const`, `generic`, `ifelse`, `forarray` or `slice`
+- Choose a snippet such as `struct`, `enum`, `match`, `func`, `public`, `typed`, `const`, `generic`, `ifelse`, `forarray` or `slice`
   from the suggestions. Press **Tab** to move between fields.
 - Use **Format Document** to normalize spaces and indentation. The formatter
   respects the editor's tab settings and leaves multiline string contents intact.

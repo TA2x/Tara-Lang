@@ -32,7 +32,7 @@ async function run() {
   const position = new vscode.Position(1, 7);
   const items = await commands.executeCommand('vscode.executeCompletionItemProvider', doc.uri, position);
   assert.ok(items.items.some(i => i.label === 'scores'));
-  for (const label of ['view_mut', 'int32', 'float32', 'char', 'Text', 'public', 'const']) {
+  for (const label of ['view_mut', 'int32', 'float32', 'char', 'Text', 'public', 'const', 'struct', 'match', 'enum']) {
     assert.ok(items.items.some(i => i.label === label), label);
   }
   const hovers = await commands.executeCommand('vscode.executeHoverProvider', doc.uri, new vscode.Position(0,14));
@@ -60,7 +60,17 @@ async function run() {
   assert.ok(arrayItems.items.some(i => i.label === 'Array'));
   await replace('make pixels: Array<uint8> = array(1)\npush(pixels, false)');
   await waitFor(() => diagnostics().some(d => d.code === 'E4100'), 'packed array element check');
-  const typed = 'public func showHealth(value: int32): void { show(value) }\n' +
+  await replace('enum Status { Active, Out }\nmatch Status.Active { Status.Active => {} }');
+  await waitFor(() => diagnostics().some(d => d.code === 'E4204'), 'missing enum case');
+  const player = 'struct Player { health:int32 public func damage(amount:int32):void { health-=amount } }\n' +
+    'make p = Player(100)\np.';
+  await replace(player);
+  const members = await commands.executeCommand('vscode.executeCompletionItemProvider', doc.uri,
+    doc.positionAt(doc.getText().length));
+  for (const label of ['health', 'damage']) assert.ok(members.items.some(i => i.label === label), label);
+  const typed = player + 'damage(25)\nenum Status { Active, Out }\n' +
+    'match Status.Active { Status.Active => { show(p.health) } Status.Out => {} }\n' +
+    'public func showHealth(value: int32): void { show(value) }\n' +
     'make health: int32 = 100\nhealth -= 25\nshowHealth(health)\nmake bytes: Array<byte> = array(0, 255)\nshow(bytes)\n';
   await replace(typed);
   await commands.executeCommand('tara.check');

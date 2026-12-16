@@ -49,3 +49,23 @@ test('formatting keeps compact array types without changing comparisons or strin
   assert.equal(format(after, '  '), after);
   assert.equal(format('show(Array<x,y>=z,"Array< byte >")','  '), 'show(Array < x, y >= z, "Array< byte >")');
 });
+
+test('member completion respects receivers and nested scopes', () => {
+  const code = 'enum S{A,B} struct P {x:int func reset(){self.x=0}} make p=P(1) ';
+  assert.equal(contextAt(code).get('P'), 'Struct');
+  assert.equal(contextAt(code).get('S'), 'Enum');
+  assert.deepEqual([...contextAt(code + 'S.', 'S')], [['A','EnumMember'], ['B','EnumMember']]);
+  for (const init of ['make v=p', 'make v:P=f()', 'func f(v:P) {']) {
+    assert.deepEqual([...contextAt(code + init + ' v.', 'v')], [['x','Field'], ['reset','Method']]);
+  }
+  assert.equal(contextAt(code + 'if(true){ make p=0 p.', 'p').size, 0);
+  assert.equal(contextAt(code + ' # p.', 'p'), undefined);
+  assert.equal(contextAt('struct P { x:int func f(){self.', 'self').get('x'), 'Field');
+});
+
+test('member and match formatting is idempotent', () => {
+  const source = 'match(p . state()){\nS.A=>{self . x+=1}\n_=>{}\n}';
+  const expected = 'match (p.state()) {\n  S.A => { self.x += 1 }\n  _ => {}\n}';
+  assert.equal(format(source, '  '), expected);
+  assert.equal(format(expected, '  '), expected);
+});

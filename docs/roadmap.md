@@ -4,7 +4,7 @@ See [Tara’s design principles and library plan](philosophy.md) for the decisio
 
 Tara supports procedural, object-oriented, functional, and generic programming
 as a design goal. The [language reference](reference.md) describes the syntax
-available in 0.9. Later entries here are plans, and their order may change.
+available in 0.10. Later entries here are plans, and their order may change.
 
 ## 0.6 · Scalar types and function signatures
 
@@ -43,12 +43,19 @@ verifies the target layouts, initialization and reference operations.
 See the [class](../examples/classes.tara) and [observer](../examples/weak.tara)
 examples.
 
-## 0.10–0.11 · Inheritance and generics
+## 0.10 · Inheritance and traits
 
-- **0.10** adds single inheritance, abstract classes, explicit virtual
-  methods and overrides, and traits for multiple independent behaviors.
-- **0.11** adds explicit type parameters and constraints. Reuse the compiler's
-  specialization machinery and enforce bounded code generation.
+[Single inheritance and traits](inheritance.md) let classes share behavior
+through abstract methods, virtual methods, overrides and trait defaults.
+Each object stores its fields in one allocation. The compiler resolves
+calls directly when possible. [TBC 1.6](bytecode.md#tbc-16-extension)
+shares dispatch tables across instances.
+
+## 0.11 · Explicit generics
+
+Add explicit type parameters and constraints. Reuse the compiler's
+specialization machinery, bound code generation and measure the effect
+on execution time, peak memory and bytecode size.
 
 ## 0.12 onward · Libraries and production readiness
 

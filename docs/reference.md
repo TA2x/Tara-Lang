@@ -1,6 +1,6 @@
 [Guide](README.md) / Language reference · [Commands and errors](tools.md)
 
-# Tara 0.9 language reference
+# Tara 0.10 language reference
 
 Use this page to look up syntax while writing a program. For complete
 examples, start with the [score report](README.md#build-a-score-report).
@@ -11,9 +11,9 @@ examples, start with the [score report](README.md#build-a-score-report).
 | --- | --- |
 | Declaration and output | `make`, `const`, `show` |
 | Control flow | `if`, `else`, `while`, `for`, `match` |
-| Type declarations | `struct`, `class`, `enum` |
+| Type declarations | `struct`, `class`, `enum`, `trait`, `abstract` |
 | Member visibility | `public`, `private` |
-| Functions | `public`, `func`, `return` |
+| Functions | `public`, `func`, `return`, `virtual`, `override` |
 | Logical operators | `and`, `or` |
 | Literal values | `true`, `false`, `nil` |
 | Numeric types | `int`, `float`, `byte`, `int8`, `int16`, `int32`, `int64`, `int128`, `uint8`, `uint16`, `uint32`, `uint64`, `uint128`, `float32`, `float64` |
@@ -96,12 +96,17 @@ separates alternatives. The end of a grammar rule is marked with a
 semicolon. In Tara source, only the quoted semicolons represent tokens.
 
 ```text
-program     = { statement | record | class | enumeration | ";" } ;
+program     = { statement | record | class | trait | enumeration | ";" } ;
 record      = "struct" name "{" {name ":" type ["," | ";"]} {function} "}" ;
-class       = "class" name "{" {field} ["public"] "init" "(" [typed {"," typed}] ")" block {method} "}" ;
+class       = ["abstract"] "class" name [":" name {"," name}] "{" {field} [initializer] {method} "}" ;
+initializer = ["public"] "init" "(" [typed {"," typed}] ")" block ;
+trait       = "trait" name "{" {["public"] signature [block | ";"]} "}" ;
+signature   = "func" name "(" [typed {"," typed}] ")" ":" (type | "void") ;
 field       = ["public" | "private"] name ":" type ["," | ";"] ;
 typed       = name ":" type ;
-method      = ["public" | "private"] "func" name "(" [param {"," param}] ")" [":" (type | "void")] block ;
+method      = ["public" | "private"] "func" name "(" [param {"," param}] ")" [":" (type | "void")] block
+            | ["public"] ("virtual" | "override") signature block
+            | ["public"] "abstract" signature [";"] ;
 enumeration = "enum" name "{" name ["," | ";"] {name ["," | ";"]} "}" ;
 block       = "{" {statement | ";"} "}" ;
 statement   = declaration | "show" "(" [arguments] ")" | "return" [expr]
@@ -131,8 +136,9 @@ primary     = integer | float | string | character | numeric "(" expr ")" | "tru
             | name ["." name] ["(" [arguments] ")"] | "(" expr ")" ;
 ```
 
-- `public` marks a file-level function, field or method. Class members default to private.
-  `init` is contextual. See [classes](classes.md) for `self`, `weak`, `alive` and `upgrade`. The 0.5 prefix return annotation is
+- `public` marks a file-level function, field or method. Ordinary class members default to private.
+  `init` and `super` are contextual. A class may name one base class first,
+  then traits. See [inheritance](inheritance.md) for signature and constructor rules. See [classes](classes.md) for `self`, `weak`, `alive` and `upgrade`. The 0.5 prefix return annotation is
   accepted for compatibility. Numeric type names are single tokens.
 - `character` is one [Unicode scalar](values.md#explicit-types-and-constants) in single quotes.
 - `integer` is one or more decimal digits. `float` is decimal digits,
@@ -160,6 +166,9 @@ cannot be treated as a guaranteed number of recursive calls.
 | Binary expression chain | 128 operators per chain, subject to the expression depth checks |
 | Resolver and type-checker depth | 128 each |
 | Interpreter execution depth | 128 nested evaluation steps |
+| Struct, class and trait declarations | 4,096 combined, 1,024 fields per layout including inherited fields |
+| Supertypes | 32 per class including inherited classes and traits |
+| Inherited initializer expansion | 4 MiB budget across the source file, charging inherited initializer spans and 16 bytes per field per layer |
 | Function specializations | 4,096 per program including definition checks |
 | TBC artifact | 16 MiB, 4,097 functions including entry, 8,192 blocks per function |
 | TBC instructions, terminators and argument lists | 1,000,000 combined |
@@ -179,8 +188,8 @@ capacity, descriptors, stacks and other allocations. See
 ## Scope of this version
 
 A program consists of one `.tara` source file. Imports, packages,
-inheritance, nested structs, enum payloads, general-purpose file I/O, interactive input
-and native executable generation are outside 0.9. The compiler emits
+multiple base classes, nested structs, enum payloads, general-purpose file I/O, interactive input
+and native executable generation are outside 0.10. The compiler emits
 portable `.tbc` files. For the distribution format, see the
 [TBC 1.0 specification](bytecode.md#wire-format) and
 [TBC extensions](bytecode.md#tbc-11-extension).

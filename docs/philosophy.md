@@ -21,6 +21,11 @@ and package examples below are design targets for [future releases](roadmap.md).
 - Make allocation, copying, sharing, borrowing and cleanup explainable.
   Prefer borrowing buffers to silently copying them. Keep an explicit
   `clone` for an independent buffer. Avoid a mandatory tracing collector.
+- Treat memory and speed as part of every milestone. Measure peak live
+  bytes and allocations alongside release timings on equivalent programs.
+  Prefer a compiler or runtime optimization that keeps the ordinary call
+  simple. For example, [a trait call](inheritance.md#measure-the-cost)
+  can use a direct call without asking the programmer to change the code.
 - Give errors a source location and a concrete fix. Make ordinary error
   handling readable while preserving explicit typed results.
 - Keep the portable path available. Document when a package needs native

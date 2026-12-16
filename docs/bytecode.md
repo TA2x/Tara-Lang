@@ -7,10 +7,11 @@ Tara compiles a source file into a portable binary file with the extension
 execution. The file contains no host pointers, object layouts or source
 paths. The bytecode version is independent of the language version.
 
-Tara 0.9 writes the lowest required version. The original scalar operations
+Tara 0.10 writes the lowest required version. The original scalar operations
 use TBC 1.0, text and `int64` arrays use [TBC 1.1](#tbc-11-extension), and fixed-width
 numbers, casts and characters use [TBC 1.2](#tbc-12-extension). Other array types
-require [TBC 1.3](#tbc-13-extension). Structs require [TBC 1.4](#tbc-14-extension). Classes and weak references use [TBC 1.5](#tbc-15-extension). See [execution modes](tools.md#choose-an-execution-mode)
+require [TBC 1.3](#tbc-13-extension). Structs require [TBC 1.4](#tbc-14-extension). Classes and weak references use [TBC 1.5](#tbc-15-extension). Inheritance, abstract types and dispatch use [TBC 1.6](#tbc-16-extension).
+See [execution modes](tools.md#choose-an-execution-mode)
 for supported programs and [the disassembly example](tools.md#read-the-intermediate-representation)
 to follow a program from source to instructions.
 
@@ -269,6 +270,41 @@ All three operations take constant time. When the last strong handle
 goes away the VM drops all fields, including buffers. The allocation for
 the reference counts and field cells stays reserved while weak references
 exist. No serialized object can appear in the constant pool.
+
+## TBC 1.6 extension
+
+Insert the following after the layout section and before the function
+count. All indexes and counts below are u16. Kinds use the existing
+variable-length encoding.
+
+1. For each layout, in layout order, write a u8 abstract flag (0 or 1),
+   a supertype count, and that many layout indexes. Include indirect
+   supertypes. A trait is an abstract layout with no fields.
+2. Write the dispatch table count. For each table write the parameter
+   count, the parameter kinds starting with an object receiver, the
+   result kind, the target count, then pairs of concrete layout index
+   and function index in increasing layout order.
+
+Supertypes must be strictly increasing, refer to earlier layouts and
+include their own supertypes. Each parent field sequence must be an exact
+prefix of the child's. The verifier permits at most 64 supertypes per
+layout. The source compiler has a lower limit of 32. Construct cannot
+create an abstract object. An object may flow into a slot of a supertype
+while keeping its concrete layout index. Identity comparisons also accept
+related object types.
+
+Instruction **71 Dispatch** uses A for the result, B for a dispatch table
+index and C for the argument list starting with the receiver. Verify the
+call against the table signature. Each concrete receiver assignable to
+the declared receiver must have exactly one target, with no extras.
+A target must be a non-entry function accepting that concrete receiver,
+with the same arity, remaining parameter kinds and result. The verifier
+charges its work budget for hierarchy and table validation.
+
+TVM looks up the concrete layout by binary search in the shared table,
+then uses the normal call frame. Lookup takes O(log n) time for n targets
+and no heap allocation. A single compatible implementation can use Call
+directly. See the [measurement guide](inheritance.md#measure-the-cost).
 
 ## Validation and limits
 

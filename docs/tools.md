@@ -12,13 +12,13 @@ The tables below abbreviate the paths to the two programs.
 
 `cargo build` without `--release` writes separate binaries to
 `target/debug`. Rebuild the version you actually invoke after switching
-branches. The [installation instructions](README.md#start-here) target 0.9.
+branches. The [installation instructions](README.md#start-here) target 0.10.
 
 ## Choose an execution mode
 
 | Command | What it does |
 | --- | --- |
-| `Tara app.tara` | Run the source directly. Uses the interpreter for scalar programs and TVM for collection operations, structs, classes, enums and `match` |
+| `Tara app.tara` | Run the source directly. Uses the interpreter for scalar programs and TVM for collection operations, structs, classes, traits, enums and `match` |
 | `Tara check app.tara` | Check syntax, names, types and control flow, including ownership where applicable. Success is silent |
 | `Tara ir app.tara` | Print the checked intermediate representation without executing the program |
 | `Tara run app.tara` | Compile to verified instructions in memory and execute on TVM |
@@ -39,11 +39,11 @@ to standard error and exit 1. Program output goes to standard output.
 ### Which programs can I compile?
 
 - Scalar values, typed and inferred functions, direct recursion, known
-  function aliases, loops, conditions, printing, structs, classes, enums, `match` and collections work on TVM.
+  function aliases, loops, conditions, printing, structs, classes, traits, enums, `match` and collections work on TVM.
 - Passing or returning functions, printing or comparing function values
   and accessing a variable captured from an outer function or script
   require the interpreter. See [interpreter-only functions](functions.md#interpreter-only-functions).
-- Using collection built-ins, structs, classes, enums or `match` selects TVM for the entire source file, even
+- Using collection built-ins, structs, classes, traits, enums or `match` selects TVM for the entire source file, even
   with direct execution. Pass outer data explicitly to functions.
 - A scalar program can pass `check` and still depend on interpreter
   features. Use `build` to confirm it can be shipped as bytecode.
@@ -86,13 +86,14 @@ hello π!
 **On the receiving machine**, put the downloaded `collections.tbc` next
 to a compatible `tvm.exe` or `tvm`. In that directory run
 `.\tvm.exe collections.tbc` on Windows or `./tvm collections.tbc` on Linux
-or macOS. To build just the runner from a 0.9 checkout, use
+or macOS. To build just the runner from a 0.10 checkout, use
 `cargo build --locked --release --bin tvm`. The runner works without
 the checkout once built.
 
-0.9 emits TBC 1.0 for the original scalar operations, TBC 1.1 for
+0.10 emits TBC 1.0 for the original scalar operations, TBC 1.1 for
 text and `int64` arrays, TBC 1.2 for fixed-width scalars or casts, and
-TBC 1.3 for other array types. Structs require TBC 1.4. Classes and weak references require TBC 1.5. The 0.9 runner reads all six versions. Use `disassemble` to
+TBC 1.3 for other array types. Structs require TBC 1.4. Classes and weak references require TBC 1.5. Inheritance, abstract types and
+dynamic dispatch use TBC 1.6. The 0.10 runner reads all seven versions. Use `disassemble` to
 inspect the version in the first line. Verification checks structure,
 types, control flow and ownership. It cannot establish who wrote the
 program or whether it is safe to trust. Run artifacts from trusted sources.
@@ -193,6 +194,10 @@ output visible.
 | `E4300` | Check the constructor signature and avoid returning or reassigning `self` |
 | `E4301` | A private member is visible only inside its declaring class |
 | `E4302` | Initialize the named field on every path through `init` before reading it |
+| `E4400` | Start the child initializer with `super(...)` and supply the parent’s arguments |
+| `E4401` | Check method visibility, explicit parameter and result types, and whether the base method allows an override |
+| `E4402` | Construct a concrete class and implement all required methods |
+| `E4403` | Match the public trait signature or provide one implementation for competing defaults |
 | `E5001` | Internal IR failure. Save a minimal reproducing file and the compiler revision for a bug report |
 
 ### TVM traps
@@ -228,7 +233,7 @@ or recursive call that never stops.
 | Symptom | Action |
 | --- | --- |
 | PowerShell cannot find `Tara.exe` | Use `.\target\release\Tara.exe` from the repository root after a release build |
-| Usage only lists `check` and `ir` | Run `git switch master`, then `git pull --ff-only` and `cargo build --locked --release`. Use the new binary in `target/release` |
+| Usage only lists `check` and `ir` | Run `git switch integration/tara-0.10`, then `git pull --ff-only` and `cargo build --locked --release`. Use the new binary in `target/release` |
 | Cargo cannot find `Cargo.toml` | Change into the `Tara-Lang` repository directory |
 | Unsupported TBC version | Rebuild the receiver's `tvm` from the compiler's source revision |
 | Captured variables require the interpreter | Pass the captured value as a parameter, or run a scalar file directly |

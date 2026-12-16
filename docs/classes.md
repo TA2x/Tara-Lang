@@ -39,14 +39,15 @@ Same health, different player true
 
 `make teammate = player` copies a reference. Both names reach the same
 health field. A second call to `Player(75)` creates a distinct player.
-`==` and `!=` compare object identity within one class. Passing an object
+`==` and `!=` compare object identity within one class or between related types. Passing an object
 to a function or returning it shares the same instance.
 
 ## Initialize and protect fields
 
 Declare a class at file scope before use. Write the fields first, then
-one `init` with typed parameters, then the methods. Use `init() {}` for a
-class with no fields or parameters. Calling the class name runs `init`.
+one `init` with typed parameters, then the methods. If the class adds
+no fields you can omit `init`. Tara forwards the parent’s parameters, or
+takes no arguments for a root class. Calling the class name runs `init`.
 The constructor has no result annotation or explicit return statement.
 Every field must have a value on every path before construction finishes.
 
@@ -65,7 +66,7 @@ You can read initialized fields in `init`. Calling methods on the new object
 or passing it elsewhere must wait until construction finishes.
 
 A parameter or local wins over a field of the same name. Use `self.health`
-to select the field. Class fields and methods are private by default.
+to select the field. Fields and ordinary methods are private by default.
 `public` makes a member accessible outside the class. A private method can
 be called through `self` from a later method of the same class.
 
@@ -89,7 +90,7 @@ the object. Bind a call result to a name before using a member.
 
 Fields can store scalar values, enums, `String`, `Text`, `Array<T>` and
 `Weak<T>`. Strong object fields, nested structs and borrowed views are
-outside 0.9. Use an earlier class as the target of `Weak<T>`.
+outside 0.10. Use an earlier class or trait as the target of `Weak<T>`.
 
 ```tara
 class Queue {
@@ -168,4 +169,4 @@ corresponding locals. The last strong reference releases the fields and
 their buffers. A weak reference can retain the object's storage for its
 reference counts and field slots until the observer goes away.
 
-[Bytecode and memory costs](bytecode.md#tbc-15-extension) · [Diagnostics](tools.md)
+[Next → Inheritance and traits](inheritance.md) · [Bytecode and memory costs](bytecode.md#tbc-15-extension) · [Diagnostics](tools.md)

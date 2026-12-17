@@ -1,4 +1,12 @@
 {
+  "Handle a Result": {
+    "prefix": "matchresult",
+    "body": ["match ${1:result} {", "\tOk(${2:value}) => { ${3:show($2)} }", "\tErr(${4:error}) => { ${5:show($4)} }", "}$0"]
+  },
+  "Handle an Option": {
+    "prefix": "matchoption",
+    "body": ["match ${1:option} {", "\tSome(${2:value}) => { ${3:show($2)} }", "\tNone => { $4 }", "}$0"]
+  },
   "Define a trait": {
     "prefix": "trait",
     "body": [

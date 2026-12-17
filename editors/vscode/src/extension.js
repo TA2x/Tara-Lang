@@ -33,6 +33,12 @@ function activate(context) {
           weak.detail = 'Non-owning reference to a class instance';
           weak.insertText = new vscode.SnippetString('Weak<${1:Player}>$0');
           items.push(weak);
+          for (const name of ['Option', 'Result']) {
+            const item = new vscode.CompletionItem(name, kinds.Class);
+            item.detail = name === 'Option' ? 'A value or None' : 'Success or an error (String by default)';
+            item.insertText = new vscode.SnippetString(name + '<${1:int}>$0');
+            items.push(item);
+          }
         }
         for (const word of keywords) {
           if (names.has(word)) continue;

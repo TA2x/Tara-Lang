@@ -18,6 +18,11 @@ test('TextMate recognizes Tara types, functions, comments, and multiline strings
     state = result.ruleStack;
     return result.tokens.map(t => [line.slice(t.startIndex, t.endIndex), t.scopes.at(-1)]);
   }
+  const variants = Object.fromEntries(lex('make r:Result<int> = Ok(Some(1)?) Err("error") None'));
+  assert.equal(variants.Result, 'support.type.primitive.tara');
+  assert.equal(variants.None, 'constant.language.tara');
+  for (const c of ['Some', 'Ok', 'Err']) assert.equal(variants[c], 'support.function.builtin.tara');
+  assert.equal(variants['?'], 'keyword.operator.tara');
   const names = Object.fromEntries(lex('func int square(n: int) { # note'));
   assert.equal(names.square, 'entity.name.function.tara');
   assert.equal(names.n, 'variable.parameter.tara');

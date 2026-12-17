@@ -115,3 +115,15 @@ test('format type constraints, nested arguments and comparisons', () => {
   assert.equal(format(output,'  '),output);
   assert.equal(format('show(a<b,a<int32(3),f<int>(1))','  '), 'show(a < b, a < int32(3), f<int>(1))');
 });
+
+test('payloads are local to one arm and propagation stays attached', () => {
+  const start = 'enum Event { Add(int), End } match Event.Add(2) { Event.Add(n) => {';
+  assert.equal(contextAt(start).get('n'), 'Variable');
+  assert.equal(contextAt(start + '} Event.End => {').has('n'), false);
+  assert.equal(contextAt('match item { Some(_) => {').has('_'), false);
+  assert.equal(contextAt('match item { Err(reason) => {').get('reason'), 'Variable');
+  const source = 'make a:Result < Array<byte>, Failure >=load()\nmake b:Option<int>=Some(read() ?+1)';
+  const output = 'make a: Result<Array<byte>, Failure> = load()\nmake b: Option<int> = Some(read()? + 1)';
+  assert.equal(format(source,'  '), output);
+  assert.equal(format(output,'  '), output);
+});

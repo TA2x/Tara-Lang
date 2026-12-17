@@ -1,13 +1,13 @@
 # Tara for Visual Studio Code
 
-Write and run [Tara 0.11](https://github.com/TA2x/Tara-Lang) programs in
+Write and run [Tara 0.12](https://github.com/TA2x/Tara-Lang) programs in
 VS Code desktop 1.90 or newer. The extension provides syntax highlighting,
 snippets, completion, hover help and formatting. Connect the Tara compiler
 for live error messages, ownership checks, execution and bytecode builds.
 
 ## Install
 
-1. Get `tara-language-0.7.0.vsix` from a successful
+1. Get `tara-language-0.8.0.vsix` from a successful
    [Tara for VS Code build](https://github.com/TA2x/Tara-Lang/actions/workflows/vscode.yml).
    Download the `tara-language-vsix` artifact and extract the ZIP. You can
    also [build the extension locally](#build-and-test).
@@ -42,11 +42,11 @@ highlighting, turn off **Tara: Syntax Colors** in Settings or set
 
 ### Connect the compiler
 
-If Tara 0.11 is on the editor's `PATH`, you're ready. Otherwise, install
+If Tara 0.12 is on the editor's `PATH`, you're ready. Otherwise, install
 [Rust](https://rustup.rs/) and run these commands from a terminal.
 
 ```sh
-git clone https://github.com/TA2x/Tara-Lang.git
+git clone --branch integration/tara-0.12 https://github.com/TA2x/Tara-Lang.git
 cd Tara-Lang
 cargo build --locked --release --bin Tara
 ```
@@ -106,6 +106,14 @@ health -= 25
 display(health)
 ```
 
+### Options and errors
+
+Complete `Option` or `Result` after a type colon. Type `matchoption` or
+`matchresult` for both arms of a match. Payload names appear in completion
+inside their arm. Hover over `Some`, `Ok` or `Err` for examples of their
+signatures. The formatter keeps `?` next to its operand.
+See the [error handling guide](https://github.com/TA2x/Tara-Lang/blob/integration/tara-0.12/docs/results.md).
+
 ### Generic functions
 
 Use `generic` for inferred parameters or `bounded` for explicit constraints.
@@ -124,7 +132,7 @@ show(twice<float32>(1.25))
 2.5
 ```
 
-See the [generics guide](https://github.com/TA2x/Tara-Lang/blob/master/docs/generics.md).
+See the [generics guide](https://github.com/TA2x/Tara-Lang/blob/integration/tara-0.12/docs/generics.md).
 
 ### Classes and weak references
 
@@ -133,7 +141,7 @@ method. Inside a class, `self.` suggests its fields and methods. Outside,
 member suggestions for a known class show public members. The compiler
 checks private access and missing field initialization as you edit.
 Complete `Weak` after a type colon. Hover over `weak`, `alive` or `upgrade`
-for lifetime guidance. See the [language guide](https://github.com/TA2x/Tara-Lang/blob/master/docs/classes.md)
+for lifetime guidance. See the [language guide](https://github.com/TA2x/Tara-Lang/blob/integration/tara-0.12/docs/classes.md)
 for runnable examples.
 
 ### Inheritance and traits
@@ -142,7 +150,7 @@ Use the `trait`, `abstract` and `override` snippets to declare typed
 contracts. In `class Captain: Player, Named`, completion includes public
 members from `Player` and `Named`. Live diagnostics catch missing methods,
 invalid overrides and incompatible trait signatures. Try the
-[polymorphism example](https://github.com/TA2x/Tara-Lang/blob/master/examples/polymorphism.tara).
+[polymorphism example](https://github.com/TA2x/Tara-Lang/blob/integration/tara-0.12/examples/polymorphism.tara).
 
 ### Packed arrays
 
@@ -172,7 +180,7 @@ save the current file first and display results in a task terminal.
 | Show Intermediate Representation | Print the checked IR |
 
 Some programs require the interpreter. See the
-[execution modes](https://github.com/TA2x/Tara-Lang/blob/master/docs/tools.md#choose-an-execution-mode)
+[execution modes](https://github.com/TA2x/Tara-Lang/blob/integration/tara-0.12/docs/tools.md#choose-an-execution-mode)
 if a program runs directly but fails to build.
 
 ## Settings

@@ -7,12 +7,13 @@ const words = new Set(keywords);
 function role(word, previous, beforePrevious, line, end) {
   if (word === '#') return 'Comments';
   if (word === '"') return 'Strings';
-  if (previous === '<' && (['Array', 'Weak'].includes(beforePrevious) ||
+  if (previous === '<' && (['Array', 'Weak', 'Option', 'Result'].includes(beforePrevious) ||
       /^\s*[:,>]/.test(line.slice(end))) && /^[A-Za-z_]/.test(word)) return 'Types';
+  if (['Option', 'Result', 'Array', 'Weak'].includes(word) && /^\s*</.test(line.slice(end))) return 'Types';
   if (types.has(word) || (['struct', 'class', 'trait', 'enum', ':'].includes(previous) && /^[A-Za-z_]/.test(word))) return 'Types';
-  if (/^(?:true|false|nil)$/.test(word) || /^\d/.test(word)) return 'Literals';
+  if (/^(?:true|false|nil|None)$/.test(word) || /^\d/.test(word)) return 'Literals';
   if (words.has(word) || ['!', '&&', '||'].includes(word)) return 'Keywords';
-  if (/^[=!<>+*/%-]/.test(word)) return 'Operators';
+  if (/^[?=!<>+*/%-]/.test(word)) return 'Operators';
   // Leave punctuation and bracket-pair colors to the current theme.
   if (!/^[a-zA-Z_]/.test(word)) return;
   if (previous === 'func' || (beforePrevious === 'func' && types.has(previous))) return 'Functions';

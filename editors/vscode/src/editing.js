@@ -2,7 +2,11 @@
 
 // Keep offsets in JavaScript's UTF-16 units, like VS Code. Incomplete input
 // is normal while editing. The compiler remains responsible for validation.
+const containers = new Set(['Array', 'Weak', 'Option', 'Result']);
 const builtins = {
+  Some: ['Some(value) → Option<T>', 'Wrap a value that is present. Use None for a missing value.'],
+  Ok: ['Ok(value) → Result<T, E>', 'Return a successful result. Use Ok() for Result<void>.'],
+  Err: ['Err(error) → Result<T, E>', 'Report a failure. Result<T> uses String errors.'],
   weak: ['weak(object) → Weak<T>', 'Observe an object without extending its lifetime.'],
   alive: ['alive(reference) → bool', 'Check whether the target of a weak reference still exists.'],
   upgrade: ['upgrade(reference) → T', 'Get a strong reference. Check alive first to avoid an expired reference error.'],
@@ -19,7 +23,7 @@ const builtins = {
   push: ['push(owner, value) → nil', 'Append a matching element to an array or an immutable string to owned text.'],
 };
 const types = new Set('int int8 int16 int32 int64 int128 uint8 uint16 uint32 uint64 uint128 byte float float32 float64 bool char String Text void'.split(' '));
-const keywords = [...'make const public private abstract virtual override trait super func class init struct enum match self if else for while return and or true false nil'.split(' '), ...types];
+const keywords = [...'make const public private abstract virtual override trait super func class init struct enum match self if else for while return and or true false nil None'.split(' '), ...types];
 const identifier = /^[A-Za-z_][A-Za-z_0-9]*$/;
 const token = /[a-zA-Z_][a-zA-Z_0-9]*|\d+(?:\.\d+)?|&&|\|\||=>|[-+*/%]=|[=!<>]=?|\S/y;
 
@@ -84,6 +88,8 @@ function contextAt(prefix, receiver) {
     return bindings.get(scope)?.get(name);
   }
   let beforeLast;
+  let pattern;
+  let typeDepth = 0;
   const scopes = [new Map()];
   let inString = false;
   let inChar;
@@ -97,6 +103,9 @@ function contextAt(prefix, receiver) {
     for (const t of result.tokens) {
       const scope = scopes.at(-1);
       const visible = publicMembers.get(scope);
+      if (t === '<' && containers.has(last)) typeDepth++;
+      if ((t === '>' || t === '>=') && typeDepth) typeDepth--;
+      if (t === ')') pattern = beforeLast === '(' && identifier.test(last) && last !== '_' ? last : undefined;
       if (t === 'func' || t === 'for' || (visible && t === 'init' && !header)) {
         const exported = traits.has(scope) || ['public', 'virtual', 'override', 'abstract'].includes(last);
         header = { kind: t, names: new Map(), depth, public: exported };
@@ -121,6 +130,7 @@ function contextAt(prefix, receiver) {
           inner.set('self', 'Variable');
           bind(inner, 'self', inner);
         }
+        if (last === '=>' && pattern) inner.set(pattern, 'Variable');
         scopes.push(inner);
         header = undefined;
       } else if (t === '}') {
@@ -148,7 +158,7 @@ function contextAt(prefix, receiver) {
             header.names.set(name, parent.get(name));
             publicMembers.get(header.names).add(name);
           }
-        } else if (scopes.length === 2 && scope === enums.get(receiver)) {
+        } else if (scopes.length === 2 && depth === 0 && scope === enums.get(receiver)) {
           scope.set(t, 'EnumMember');
         } else if (last === ':' || last === '=') {
           const target = header?.names.has(beforeLast) ? header.names : scope;
@@ -162,11 +172,12 @@ function contextAt(prefix, receiver) {
           if (depth === header.depth && (last === 'func' || types.has(last))) {
             if (header.public) visible?.add(t);
             scope.set(t, scope.has('self') && scopes.length === 2 ? 'Method' : 'Function');
-          } else if (depth === header.depth + 1 && (last === '(' || last === ',')) {
+          } else if (!typeDepth && depth === header.depth + 1 && (last === '(' || last === ',')) {
             header.names.set(t, 'Variable');
           }
         }
       }
+      if (t !== ')' && t !== '=>') pattern = undefined;
       beforeLast = last;
       last = t;
     }
@@ -202,7 +213,7 @@ function callAngles(tokens) {
     let depth = 1;
     for (let j = i + 1; j < tokens.length; j++) {
       const t = tokens[j];
-      if (t === '<' && ['Array', 'Weak'].includes(tokens[j - 1]) && depth === 1) depth++;
+      if (t === '<' && containers.has(tokens[j - 1]) && depth < 4) depth++;
       else if (t === '>') {
         if (--depth) continue;
         if (tokens[j + 1] === '(') {
@@ -225,16 +236,24 @@ function spaced(tokens) {
     let t = tokens[i];
     // Only compact angle brackets in annotations. The scanner reads
     // the final two characters of Array<byte>= as a single operator.
-    if (previous === ':' && tokens[i + 1] === '<' && ['>', '>='].includes(tokens[i + 3]) &&
-        (['Array', 'Weak'].includes(t) && identifier.test(tokens[i + 2]))) {
-      t += '<' + tokens[i + 2] + '>';
-      i += 3;
-      if (tokens[i] === '>=') t += ' =';
+    if (previous === ':' && containers.has(t) && tokens[i + 1] === '<') {
+      let depth = 0;
+      for (let j = i + 1; j < tokens.length; j++) {
+        const part = tokens[j];
+        if (part === '<') depth++;
+        else if (part === '>' || part === '>=') {
+          if (--depth) continue;
+          t = tokens.slice(i, j).join('').replaceAll(',', ', ') + '>';
+          if (part === '>=') t += ' =';
+          i = j;
+          break;
+        } else if (part !== ',' && !identifier.test(part)) break;
+      }
     }
     const prefixMinus = t === '-' && (!previous || binary.test(previous) ||
       ['(', '{', '}', ',', ';', 'match', 'return', '!', '-', 'and', 'or'].includes(previous));
     const tight = angles.has(i) || angles.has(i - 1) || !previous || ['(', '!', '.'].includes(previous) || t === '.' || unary ||
-      [')', ',', ';', ':'].includes(t) || (previous === '{' && t === '}') ||
+      [')', ',', ';', ':', '?'].includes(t) || (previous === '{' && t === '}') ||
       (t === '(' && identifier.test(previous) && !['if', 'match', 'while', 'for', 'return', 'and', 'or'].includes(previous));
     if (!tight) result += ' ';
     result += t;

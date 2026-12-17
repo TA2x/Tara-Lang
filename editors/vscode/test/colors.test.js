@@ -90,3 +90,11 @@ test('generic declarations and calls use function and type colors', () => {
   assert.equal(palette.T,'Types');
   assert.equal(palette.Number,'Types');
 });
+
+test('payload syntax follows the current token palette', () => {
+  const tokens = Object.fromEntries(colors('make a: Option<int> = Some(read()?) None Ok(2) Err("bad")'));
+  assert.equal(tokens.Option, 'Types');
+  assert.equal(tokens.None, 'Literals');
+  assert.equal(tokens['?'], 'Operators');
+  for (const name of ['Ok', 'Err', 'Some']) assert.equal(tokens[name], 'Built-ins');
+});

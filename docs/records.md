@@ -59,7 +59,7 @@ show(b.x, ",", b.y)
 5,4
 ```
 
-Fields can hold numbers, booleans, characters, `String`, enums, `Array<T>`
+Fields can hold numbers, booleans, characters, `String`, plain enums, `Array<T>`
 or `Text`. Nested structs and borrowed views are outside this version.
 Read, print or compare individual fields. Use a named variable as the
 receiver. Store the result of a constructor or call before accessing a
@@ -147,9 +147,13 @@ show(a.body)
 
 ## Match every possibility
 
-Enum variants have no payload. Write the type and variant together,
+For a plain enum, write the type and variant together,
 such as `Status.Active`. `show` prints the variant name alone. Only values
 of the same enum can be compared for equality.
+
+Variants can also carry a value, as in `enum Event { Stop, Score(int) }`.
+Match `Event.Score(points)` to use the number inside the arm. See
+[enum payloads and errors](results.md) for ownership rules and examples.
 
 `match` is a statement. It evaluates its subject once and runs the first
 matching block. Each block has a local scope and ends without falling

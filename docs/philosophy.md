@@ -54,8 +54,9 @@ graphics.draw(player)
 
 Start with small, ordinary calls such as `file.read("notes.txt")` and
 `json.read("settings.json")`. Provide streaming and buffer-oriented APIs for
-large inputs. Explore `try` and `catch` backed by checked error propagation,
-alongside `Result` and `Option`. The exact error syntax is still open.
+large inputs. [Option, Result and `?`](results.md) now cover missing values and
+recoverable errors. Use `match` for local recovery. The `try` and `catch`
+syntax below is a possible future addition.
 
 ```text
 import file

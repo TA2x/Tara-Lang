@@ -1,6 +1,6 @@
 [Guide](README.md) / Language reference · [Commands and errors](tools.md)
 
-# Tara 0.11 language reference
+# Tara 0.12 language reference
 
 Use this page to look up syntax while writing a program. For complete
 examples, start with the [score report](README.md#build-a-score-report).
@@ -43,6 +43,7 @@ Rows run from tightest to loosest binding. Parentheses override grouping.
 | Operators | Meaning | Grouping |
 | --- | --- | --- |
 | `name(...)`, `name.member`, `name.method(...)`, `(...)` | Call, constructor, member access or grouped expression | Innermost first |
+| `expr?` | Unwrap success or return a failure | Postfix |
 | `-`, `!` | Numeric negation, Boolean negation | Right |
 | `*`, `/`, `%` | Multiply, divide, remainder | Left |
 | `+`, `-` | Add numbers or join strings, subtract numbers | Left |
@@ -107,7 +108,8 @@ typed       = name ":" type ;
 method      = ["public" | "private"] "func" name [generics] "(" [param {"," param}] ")" [":" (type | "void")] block
             | ["public"] ("virtual" | "override") signature block
             | ["public"] "abstract" signature [";"] ;
-enumeration = "enum" name "{" name ["," | ";"] {name ["," | ";"]} "}" ;
+enumeration = "enum" name "{" variant {variant} "}" ;
+variant     = name ["(" payload ")"] ["," | ";"] ;
 block       = "{" {statement | ";"} "}" ;
 statement   = declaration | "show" "(" [arguments] ")" | "return" [expr]
             | "if" "(" expr ")" block ["else" block]
@@ -120,10 +122,13 @@ generics    = "<" typeParam {"," typeParam} ">" ;
 typeParam   = name [":" name {"+" name}] ;
 typeArgs    = "<" type {"," type} ">" ;
 arm         = pattern "=>" block [","] ;
-pattern     = "_" | name "." name | ["-"] integer | character | string | "true" | "false" ;
+pattern     = "_" | name "." name ["(" binding ")"] | ["-"] integer | character | string | "true" | "false"
+            | "None" | ("Some" | "Err") "(" binding ")" | "Ok" "(" [binding] ")" ;
+binding     = name | "_" ;
 declaration = ("make" | "const") name [":" type] "=" expr ;
 param       = name [":" type] ;
-type        = element | name | "String" | "Text" | "Array" "<" (element | name) ">" | "Weak" "<" name ">" ;
+type        = payload | "Option" "<" payload ">" | "Result" "<" (payload | "void") ["," payload] ">" ;
+payload     = element | name | "String" | "Text" | "Array" "<" (element | name) ">" | "Weak" "<" name ">" ;
 element     = numeric | "bool" | "char" ;
 numeric     = "int" | "float" | "byte" | "float32" | "float64"
             | ("int" | "uint") ("8" | "16" | "32" | "64" | "128") ;
@@ -134,7 +139,7 @@ conjunction = comparison {("and" | "&&") comparison} ;
 comparison  = sum {("==" | "!=" | "<" | "<=" | ">" | ">=") sum} ;
 sum         = product {("+" | "-") product} ;
 product     = unary {("*" | "/" | "%") unary} ;
-unary       = ("-" | "!") unary | primary ;
+unary       = ("-" | "!") unary | primary ["?"] ;
 primary     = integer | float | string | character | numeric "(" expr ")" | "true" | "false" | "nil"
             | name ["." name] [[typeArgs] "(" [arguments] ")"] | "(" expr ")" ;
 ```
@@ -157,6 +162,10 @@ primary     = integer | float | string | character | numeric "(" expr ")" | "tru
 - `return` is legal only inside a function. A bare return ends at `;`
   or the closing brace. A member access needs a named receiver.
   See [structs, classes, enums and match](records.md) for field and pattern restrictions.
+- `Option` and `Result` name built-in types. `Some`, `None`, `Ok` and `Err`
+  have special meaning in expressions and patterns. `Result<T>` defaults
+  to `String` errors. Payloads exclude other payload enums, functions and
+  borrowed views. See [error handling](results.md) for `?` and move rules.
 - This grammar covers parsing. Scope, types, ownership and the selected
   execution mode impose additional checks.
 
@@ -169,6 +178,7 @@ cannot be treated as a guaranteed number of recursive calls.
 | Resource | Limit |
 | --- | --- |
 | Source span offsets | Unsigned 32-bit UTF-8 byte offsets |
+| Enum declarations, templates and specializations | 4,096 entries, up to 1,024 variants per enum |
 | Parser nesting | 96 nested parsing operations |
 | Binary expression chain | 128 operators per chain, subject to the expression depth checks |
 | Resolver and type-checker depth | 128 each |
@@ -197,8 +207,8 @@ capacity, descriptors, stacks and other allocations. See
 ## Scope of this version
 
 A program consists of one `.tara` source file. Imports, packages,
-multiple base classes, nested structs, enum payloads, general-purpose file I/O, interactive input
-and native executable generation are outside 0.11. The compiler emits
+multiple base classes, nested structs, nested payload enums, general-purpose file I/O, interactive input
+and native executable generation are outside 0.12. The compiler emits
 portable `.tbc` files. For the distribution format, see the
 [TBC 1.0 specification](bytecode.md#wire-format) and
 [TBC extensions](bytecode.md#tbc-11-extension).

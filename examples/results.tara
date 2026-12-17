@@ -1,0 +1,35 @@
+enum Reading { Missing, Sample(int) }
+
+func sample(reading: Reading): Option<int> {
+    match reading {
+        Reading.Missing => { return None }
+        Reading.Sample(value) => { return Some(value) }
+    }
+}
+
+func percentage(value: int): Result<int> {
+    if (value < 0 or value > 100) { return Err("outside 0 to 100") }
+    return Ok(value)
+}
+
+func display(reading: Reading): Result<void> {
+    match sample(reading) {
+        Some(value) => {
+            make level = percentage(value)?
+            show("Battery ", level, "%")
+        }
+        None => { show("No reading") }
+    }
+    return Ok()
+}
+
+func report(reading: Reading) {
+    match display(reading) {
+        Ok() => {}
+        Err(message) => { show("Invalid reading, ", message) }
+    }
+}
+
+report(Reading.Sample(75))
+report(Reading.Missing)
+report(Reading.Sample(130))

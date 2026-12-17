@@ -4,7 +4,7 @@ See [Tara’s design principles and library plan](philosophy.md) for the decisio
 
 Tara supports procedural, object-oriented, functional, and generic programming
 as a design goal. The [language reference](reference.md) describes the syntax
-available in 0.11. Later entries here are plans, and their order may change.
+available in 0.12. Later entries here are plans, and their order may change.
 
 ## 0.6 · Scalar types and function signatures
 
@@ -59,11 +59,18 @@ types or select them explicitly. The compiler bounds specialization work
 and reuses checked instances. The [benchmarks](generics.md#measure-the-cost)
 cover elapsed time, peak live heap usage and bytecode size.
 
-## 0.12 onward · Libraries and production readiness
+## 0.12 · Enum payloads and error handling
+
+[Enum variants](results.md) carry typed data. `Option<T>` expresses absence,
+`Result<T, E>` reports failures and `?` propagates them. The compiler checks
+coverage, ownership and error types. [TBC 1.7](bytecode.md#tbc-17-extension)
+keeps scalar payloads in the existing slot. Try the
+[battery example](../examples/results.tara).
+
+## 0.13 onward · Libraries and production readiness
 
 | Milestone | Focus |
 | --- | --- |
-| 0.12 | Enum payloads, `Option`, `Result` and readable error handling |
 | 0.13 | Modules, Python-style imports, aliases, multi-file projects and visibility |
 | 0.14 | Versioned C ABI, Rust adapters and trusted native packages |
 | 0.15 | Core standard library, file and console I/O, collections and testing |

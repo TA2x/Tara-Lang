@@ -76,7 +76,7 @@ only the standard library. Run these commands in PowerShell or a Linux
 or macOS terminal.
 
 ```sh
-git clone https://github.com/TA2x/Tara-Lang.git
+git clone --branch integration/tara-0.12 https://github.com/TA2x/Tara-Lang.git
 cd Tara-Lang
 cargo build --locked --release
 cargo run --locked --release -- examples/demo.tara
@@ -175,7 +175,13 @@ After installing the extension, use **Tara: Select Compiler** to choose the
 [examples/comprehensive.tara](examples/comprehensive.tara) and use the
 editor’s Run or Build button to try the complete score report.
 
-## Explore Tara 0.11
+## Explore Tara 0.12
+
+[Follow a battery reading](examples/results.tara) from a sensor to the
+display. Use `Option<int>` for a reading that may be missing and
+`Result<int>` to report an invalid percentage. A single `?` passes a
+failure to the caller. The [error handling guide](docs/results.md)
+shows how to define your own variants and handle each case with `match`.
 
 Use `larger(12, 18)` for inferred integers or `larger<int32>(12, 18)`
 to choose the width. The [generics example](examples/generics.tara)
@@ -201,7 +207,7 @@ Choose the width of a whole array with `make pixels: Array<uint8> = array(0, 255
 A million such values use one million bytes of element data. A borrowed slice
 shares those bytes and a clone copies just its selected range. Try
 [packed.tara](examples/packed.tara) or see the [roadmap](docs/roadmap.md)
-for upcoming work on error handling, modules and libraries.
+for upcoming work on modules and libraries.
 
 | Topic | Where to start |
 | --- | --- |
@@ -211,13 +217,14 @@ for upcoming work on error handling, modules and libraries.
 | Classes, constructors, private fields and weak references | [Shared objects](docs/classes.md) |
 | Type parameters, constraints and specialization | [Generics](docs/generics.md) |
 | Inheritance, abstract classes, virtual methods and traits | [Share behavior](docs/inheritance.md) |
+| Missing values, errors and payloads | [Option, Result and `?`](docs/results.md) |
 | Structs, methods, enums and pattern matching | [Model a player](docs/records.md) |
 | Typed arrays, UTF-8 text, moves, and borrowing | [Collections and ownership](docs/collections.md) · [Example](examples/collections.tara) |
 | A complete program with a step-by-step explanation | [Build a score report](docs/README.md#build-a-score-report) |
 | Keywords, grammar, built-ins, and operation costs | [Language reference](docs/reference.md) |
 | Bytecode layout, verification, and execution limits | [TVM bytecode reference](docs/bytecode.md) |
 
-Tara 0.11 runs single-file programs. Borrowed views stay within the function that creates them. Captures and
+Tara 0.12 runs single-file programs. Borrowed views stay within the function that creates them. Captures and
 higher-order functions currently require the interpreter. See
 [which programs compile to TVM](docs/tools.md#which-programs-can-i-compile)
 and the [current language limits](docs/reference.md#scope-of-this-version).

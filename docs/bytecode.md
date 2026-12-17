@@ -7,10 +7,11 @@ Tara compiles a source file into a portable binary file with the extension
 execution. The file contains no host pointers, native memory offsets or source
 paths. The bytecode version is independent of the language version.
 
-Tara 0.11 writes the lowest required version. The original scalar operations
+Tara 0.12 writes the lowest required version. The original scalar operations
 use TBC 1.0, text and `int64` arrays use [TBC 1.1](#tbc-11-extension), and fixed-width
 numbers, casts and characters use [TBC 1.2](#tbc-12-extension). Other array types
 require [TBC 1.3](#tbc-13-extension). Structs require [TBC 1.4](#tbc-14-extension). Classes and weak references use [TBC 1.5](#tbc-15-extension). Inheritance, abstract types and dispatch use [TBC 1.6](#tbc-16-extension).
+Payload enums use [TBC 1.7](#tbc-17-extension).
 See [execution modes](tools.md#choose-an-execution-mode)
 for supported programs and [the disassembly example](tools.md#read-the-intermediate-representation)
 to follow a program from source to instructions.
@@ -237,7 +238,7 @@ until mutation. Construction and copying on write charge the buffer budget
 for the number of fields times the host size of a VM value. The charge
 excludes allocator overhead. Owned records move without copying buffers.
 
-Enum identity and match coverage are checked by the compiler. Variant
+Plain enum identity and match coverage are checked by the compiler. Variant
 names use pooled immutable strings. A match uses existing equality and
 branch instructions, evaluating the subject once and taking the final arm
 unconditionally. Neither feature by itself requires a new wire tag.
@@ -310,6 +311,39 @@ TVM looks up the concrete layout by binary search in the shared table,
 then uses the normal call frame. Lookup takes O(log n) time for n targets
 and no heap allocation. A single compatible implementation can use Call
 directly. See the [measurement guide](inheritance.md#measure-the-cost).
+
+## TBC 1.7 extension
+
+[Payload enums, Option and Result](results.md) add a table after the
+dispatch tables and before the function count. A `u16` layout count is
+followed by that many layouts. Each has a `u16` variant count (1 to
+1,024), then one kind per variant in declaration order. `Nil` marks
+an empty case. Tags and layout IDs start at zero. `Some` and `Ok` have
+tag 0, `None` and `Err` tag 1.
+
+Kind 64 (`Sum`) and kind 65 (`OwnedSum`) each carry a `u16` layout ID.
+The verifier requires `OwnedSum` exactly when at least one variant
+owns its payload. It rejects invalid IDs, views, nested sums, mismatched
+ownership and tagged constants. Plain enums keep their string representation.
+
+| Code | Instruction | A | B | C |
+| --- | --- | --- | --- | --- |
+| 72 | `Pack` | Tagged destination | Payload slot or 65535 for an empty case | Tag |
+| 73 | `IsCase` | Boolean destination | Tagged source | Tag |
+| 74 | `Unpack` | Payload destination | Tagged source | Tag |
+
+`Pack` checks the source kind and transfers any owned payload. `IsCase`
+reads only the tag. `Unpack` requires a nonempty case and a compatible
+destination. The VM traps on a different active tag, including in a
+structurally valid file. Unpacking an owned sum consumes its source.
+The compiler lowers `?` to a tag test and an early return. It forwards
+the original failure when the return layout matches.
+
+The tag and scalar payload fit in one VM slot. Fixed-width values
+recover their kind from verified metadata. Strings share an immutable
+handle. Owned buffers transfer their existing allocation. Structs,
+objects and weak handles use a reference-counted wrapper charged to
+the buffer budget.
 
 ## Validation and limits
 

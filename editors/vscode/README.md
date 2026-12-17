@@ -46,7 +46,7 @@ If Tara 0.11 is on the editor's `PATH`, you're ready. Otherwise, install
 [Rust](https://rustup.rs/) and run these commands from a terminal.
 
 ```sh
-git clone --branch integration/tara-0.11 https://github.com/TA2x/Tara-Lang.git
+git clone https://github.com/TA2x/Tara-Lang.git
 cd Tara-Lang
 cargo build --locked --release --bin Tara
 ```
@@ -124,7 +124,7 @@ show(twice<float32>(1.25))
 2.5
 ```
 
-See the [generics guide](https://github.com/TA2x/Tara-Lang/blob/integration/tara-0.11/docs/generics.md).
+See the [generics guide](https://github.com/TA2x/Tara-Lang/blob/master/docs/generics.md).
 
 ### Classes and weak references
 
@@ -133,7 +133,7 @@ method. Inside a class, `self.` suggests its fields and methods. Outside,
 member suggestions for a known class show public members. The compiler
 checks private access and missing field initialization as you edit.
 Complete `Weak` after a type colon. Hover over `weak`, `alive` or `upgrade`
-for lifetime guidance. See the [language guide](https://github.com/TA2x/Tara-Lang/blob/integration/tara-0.11/docs/classes.md)
+for lifetime guidance. See the [language guide](https://github.com/TA2x/Tara-Lang/blob/master/docs/classes.md)
 for runnable examples.
 
 ### Inheritance and traits
@@ -142,7 +142,7 @@ Use the `trait`, `abstract` and `override` snippets to declare typed
 contracts. In `class Captain: Player, Named`, completion includes public
 members from `Player` and `Named`. Live diagnostics catch missing methods,
 invalid overrides and incompatible trait signatures. Try the
-[polymorphism example](https://github.com/TA2x/Tara-Lang/blob/integration/tara-0.11/examples/polymorphism.tara).
+[polymorphism example](https://github.com/TA2x/Tara-Lang/blob/master/examples/polymorphism.tara).
 
 ### Packed arrays
 

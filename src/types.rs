@@ -16,6 +16,7 @@ use crate::{
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum Ty {
+    Sum(u16, bool),
     Enum(u16),
     Record(u16, bool),
     Object(u16),
@@ -41,6 +42,7 @@ impl From<TypeAnnotation> for Ty {
     fn from(annotation: TypeAnnotation) -> Self {
         match annotation {
             TypeAnnotation::Param(_) | TypeAnnotation::ArrayParam(_) => Ty::Unknown,
+            TypeAnnotation::Sum(id, owned) => Ty::Sum(id, owned),
             TypeAnnotation::Enum(id) => Ty::Enum(id),
             TypeAnnotation::Weak(id) => Ty::Weak(id),
             TypeAnnotation::Object(id) => Ty::Object(id),
@@ -61,6 +63,7 @@ impl From<TypeAnnotation> for Ty {
 impl fmt::Display for Ty {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
+            Ty::Sum(id, _) => return write!(f, "payload enum#{id}"),
             Ty::Enum(id) => return write!(f, "enum#{id}"),
             Ty::Weak(id) => return write!(f, "Weak<class#{id}>"),
             Ty::Object(id) => return write!(f, "class#{id}"),
@@ -117,11 +120,14 @@ impl Ty {
     }
 
     fn needs_drop(self) -> bool {
-        self.owned() || matches!(self, Self::Object(_) | Self::Weak(_))
+        self.owned() || matches!(self, Self::Object(_) | Self::Weak(_) | Self::Sum(..))
     }
 
     fn owned(self) -> bool {
-        matches!(self, Self::Array(_) | Self::Text | Self::Record(_, true))
+        matches!(
+            self,
+            Self::Array(_) | Self::Text | Self::Record(_, true) | Self::Sum(_, true)
+        )
     }
     fn view(self) -> bool {
         matches!(self, Self::Slice(_) | Self::TextSlice | Self::MutSlice(_))
@@ -154,7 +160,11 @@ fn builtin_type(op: Builtin, args: &[Ty], empty: Option<Kind>) -> Option<Ty> {
         (Builtin::Clone, [Array(k) | Slice(k) | MutSlice(k)]) => Array(*k),
         (Builtin::Clone, [Text | TextSlice]) => Text,
         (Builtin::Clone, [Unknown]) => Unknown,
-        (Builtin::Len, [t]) if (t.collection() && !matches!(t, Record(..))) || *t == Unknown => Int,
+        (Builtin::Len, [t])
+            if (t.collection() && !matches!(t, Record(..) | Sum(..))) || *t == Unknown =>
+        {
+            Int
+        }
         (Builtin::Get, [Array(k) | Slice(k) | MutSlice(k), i]) if int(i) => Ty::element(*k),
         (Builtin::Get, [Unknown, i]) if int(i) => Unknown,
         (Builtin::Set, [Array(k) | MutSlice(k), i, x]) if int(i) && accepts(*k, *x) => Nil,
@@ -179,7 +189,7 @@ fn builtin_type(op: Builtin, args: &[Ty], empty: Option<Kind>) -> Option<Ty> {
 pub fn binary_result(op: &BinOp, left: Ty, right: Ty) -> Option<Ty> {
     use BinOp::*;
     use Ty::*;
-    if matches!(left, Weak(_)) || matches!(right, Weak(_)) {
+    if matches!(left, Weak(_) | Sum(..)) || matches!(right, Weak(_) | Sum(..)) {
         return None;
     }
     if matches!(left, Enum(_) | Object(_)) || matches!(right, Enum(_) | Object(_)) {
@@ -336,8 +346,20 @@ pub struct NumericPlan {
     pub calls: HashMap<(usize, u32), usize>,
 }
 
+struct Sum {
+    family: crate::ast::Family,
+    cases: Vec<Ty>,
+}
+impl Sum {
+    fn ty(&self, id: u16) -> Ty {
+        Ty::Sum(id, self.cases.iter().any(|t| t.owned()))
+    }
+}
+
 #[derive(Default)]
 pub struct Checked<'a> {
+    sums: Vec<Sum>,
+    packed: HashMap<(usize, u32), Ty>,
     enums: &'a [crate::ast::EnumDef],
     records: &'a [crate::ast::RecordDef],
     methods: HashMap<(u16, &'a str), usize>,
@@ -369,6 +391,15 @@ fn check_with_budget(
 ) -> Result<Checked<'_>, Diagnostic> {
     let mut checker = Checked {
         remaining_work,
+        sums: program
+            .enums()
+            .iter()
+            .enumerate()
+            .map(|(i, def)| Sum {
+                family: crate::ast::Family::Named(i as u16),
+                cases: def.payloads.iter().copied().map(Ty::from).collect(),
+            })
+            .collect(),
         enums: program.enums(),
         records: program.records(),
         collections: !program.records().is_empty() || !program.enums().is_empty(),
@@ -629,6 +660,7 @@ impl<'a> Checked<'a> {
         self.collections = true;
         let ty = self.expr(ctx, value)?;
         let finite = match ty {
+            Ty::Sum(id, _) => Some(self.sums[id as usize].cases.len()),
             Ty::Enum(id) => Some(self.enums[id as usize].variants.len()),
             Ty::Bool => Some(2),
             Ty::Char | Ty::Str | Ty::Int | Ty::Unknown => None,
@@ -651,9 +683,25 @@ impl<'a> Checked<'a> {
                 return Err(Diagnostic::new("E4204", arm.span, "unreachable match arm"));
             }
             if let Some(p) = &arm.pattern {
-                let actual = self.contextual(ctx, p, Some(ty))?;
-                require(ty, actual, p.span, "match pattern")?;
+                if !matches!(p.kind, ExprKind::Case(..)) {
+                    let actual = self.contextual(ctx, p, Some(ty))?;
+                    require(ty, actual, p.span, "match pattern")?;
+                }
                 let key = match &p.kind {
+                    ExprKind::Case(family, tag, _) => {
+                        match ty {
+                            Ty::Unknown => {}
+                            Ty::Sum(id, _) if self.sums[id as usize].family == *family => {}
+                            _ => {
+                                return Err(Diagnostic::new(
+                                    "E4204",
+                                    p.span,
+                                    "variant does not belong to the matched type",
+                                ))
+                            }
+                        }
+                        tag.to_string()
+                    }
                     ExprKind::Variant(_, v) => v.to_string(),
                     ExprKind::Boolean(v) => v.to_string(),
                     ExprKind::Char(v) => v.to_string(),
@@ -675,7 +723,15 @@ impl<'a> Checked<'a> {
             } else {
                 covered = true;
             }
-            falls_through |= self.block(ctx, arm.span, false, &arm.body)?;
+            let inner = self.child(ctx, arm.span, false);
+            if let Some((_, tag)) = arm.binding() {
+                let payload = match ty {
+                    Ty::Sum(id, _) => self.sums[id as usize].cases[tag as usize],
+                    _ => Ty::Unknown,
+                };
+                self.scopes[inner.scope].slots.push(payload);
+            }
+            falls_through |= self.statements(inner, &arm.body)?;
         }
         if !covered && ty != Ty::Unknown {
             let message = if let Ty::Enum(id) = ty {
@@ -756,7 +812,7 @@ impl<'a> Checked<'a> {
                 for arg in args {
                     if matches!(
                         self.expr(ctx, arg)?,
-                        Ty::Record(..) | Ty::Object(_) | Ty::Weak(_)
+                        Ty::Record(..) | Ty::Object(_) | Ty::Weak(_) | Ty::Sum(..)
                     ) {
                         return Err(Diagnostic::new("E4201", arg.span, "show individual fields"));
                     }
@@ -909,6 +965,19 @@ impl<'a> Checked<'a> {
         }
         match &expr.kind {
             ExprKind::Integer(_) => Ok(Ty::Int),
+            ExprKind::Case(family, tag, value) => {
+                self.collections = true;
+                let crate::ast::Family::Named(id) = *family;
+                let sum = &self.sums[id as usize];
+                let ty = sum.ty(id);
+                let payload = sum.cases[*tag as usize];
+                if let Some(v) = value {
+                    let actual = self.contextual(ctx, v, Some(payload))?;
+                    self.require(payload, actual, v.span, "variant payload")?;
+                }
+                self.packed.insert((ctx.function, expr.span.start), ty);
+                Ok(ty)
+            }
             ExprKind::Variant(id, _) => Ok(Ty::Enum(*id)),
             ExprKind::Wide(_) => Err(Diagnostic::new(
                 "E1001",

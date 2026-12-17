@@ -3,7 +3,7 @@
 use super::*;
 
 pub(super) fn transfer(value: &mut Value) -> Value {
-    if matches!(value, Value::Owned(_) | Value::Record(Kind::Resource(_), _)) {
+    if value.kind().owned() {
         std::mem::replace(value, Value::Nil)
     } else {
         value.clone()

@@ -1616,3 +1616,88 @@ fn type_arguments_check_arity_constraints_and_literal_ranges() {
         failure(&Case::new(s).invoke(TARA, &["check", "input.tara"]), err);
     }
 }
+
+#[test]
+fn enum_payloads_match_once_and_keep_scope_and_ownership() {
+    let case = Case::new(
+        r#"
+        enum Event { Idle, Value(int32), Name(String) }
+        func next():Event {show("once") return Event.Value(42)}
+        match next() {
+            Event.Idle=>{}
+            Event.Name(s)=>{show(s)}
+            Event.Value(n)=>{show(n)}
+        }
+        make e=Event.Name("Tara")
+        match e { Event.Name(s)=>{show(s)} _=>{} }
+        match e { Event.Name(_)=>{show("again")} _=>{} }
+        enum Packet { Bytes(Array<byte>), End }
+        make b=Packet.Bytes(array(1,2))
+        match b {Packet.Bytes(a)=>{push(a,3) show(a)} Packet.End=>{}}
+    "#,
+    );
+    let result = case.compare();
+    success(&result);
+    assert_eq!(result.stdout, b"once\n42\nTara\nagain\n[1, 2, 3]\n");
+}
+
+#[test]
+fn payload_patterns_enforce_shape_identity_and_moves() {
+    let prefix = "enum E {A(int),B} enum F {A(int)} make e=E.A(7) ";
+    for (s, err) in [
+        ("make v=E.A", "E4600"),
+        ("make v=E.B(1)", "E4600"),
+        ("make v=E.A(false)", "E4001"),
+        ("match e {E.A(2)=>{} _=>{}}", "E4204"),
+        ("match e {E.A(x)=>{} E.A(y)=>{} _=>{}}", "E4204"),
+        ("match e {E.A(x)=>{}}", "E4204"),
+        ("match e {F.A(x)=>{} _=>{}}", "E4204"),
+        ("match e {E.A(x)=>{} _=>{}} show(x)", "E2001"),
+        (
+            "enum P{Data(Text)} make p=P.Data(text(\"abc\")) make q=p match p{_=>{}}",
+            "E4102",
+        ),
+    ] {
+        failure(
+            &Case::new(&format!("{prefix}{s}")).invoke(TARA, &["check", "input.tara"]),
+            err,
+        );
+    }
+}
+
+#[test]
+fn tbc17_validates_layouts_and_traps_wrong_case_before_extraction() {
+    use format::{Code, Kind};
+    let c = Case::new(
+        "enum E{A(int),B(int)} make e=E.A(1) match e{E.A(n)=>{show(n)} E.B(x)=>{show(x)}}",
+    );
+    let data = fs::read(c.build()).unwrap();
+    let module = || format::decode(&data).unwrap();
+    assert_eq!(module().minor(), 7);
+    let mut m = module();
+    m.sums[0][0] = Kind::Sum(0);
+    assert!(verify(m).is_err());
+    let mut m = module();
+    m.sums[0][1] = Kind::Text;
+    assert!(verify(m).is_err());
+    let mut m = module();
+    m.sums[0][1] = Kind::Slice;
+    assert!(verify(m).is_err());
+    let mut m = module();
+    let change = |m: &mut format::Module, tag| {
+        m.functions[0]
+            .blocks
+            .iter_mut()
+            .flat_map(|b| &mut b.ops)
+            .find(|op| op.code == Code::Unpack)
+            .unwrap()
+            .c = tag;
+    };
+    change(&mut m, 3);
+    assert!(verify(m).is_err());
+    let mut m = module();
+    change(&mut m, 1);
+    let err = execute(&verify(m).unwrap(), Limits::default(), &mut std::io::sink()).unwrap_err();
+    assert!(err.contains("tag mismatch"));
+    check_mutations(&c);
+}

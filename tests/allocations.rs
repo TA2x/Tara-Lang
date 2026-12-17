@@ -62,6 +62,7 @@ fn measure(rounds: usize, tail: &[(Code, Id, Id)], trap: bool) -> Counts {
         emit(code, a, b);
     }
     let module = verify(Module {
+        sums: vec![],
         dispatch: vec![],
         hierarchy: vec![],
         shapes: vec![],
@@ -208,6 +209,7 @@ fn packed_storage_scales_with_width_and_only_cloning_duplicates_it() {
         emit(Borrow, 3, 1);
         emit(CopyBuffer, 1, 2);
         let program = verify(Module {
+            sums: vec![],
             dispatch: vec![],
             hierarchy: vec![],
             shapes: vec![],
@@ -254,6 +256,7 @@ fn shared_objects_release_one_buffer_on_last_drop_or_trap() {
             emit(Drop, 3, 0);
         }
         let module = verify(Module {
+            sums: vec![],
             dispatch: vec![],
             hierarchy: vec![],
             shapes: vec![vec![Kind::Array]],

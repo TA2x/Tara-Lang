@@ -179,6 +179,37 @@ fn function(plan: &Checked<'_>, module: &Module<'_>, f: &Function<'_>) -> Result
                 }
                 Instruction::Let(r, op) => {
                     let expected = match op {
+                        Op::Pack(tag, src) => {
+                            let ty = f.registers[*r];
+                            let Ty::Sum(id, _) = ty else {
+                                return Err("expected sum result".into());
+                            };
+                            let payload = *plan.sums[id as usize]
+                                .cases
+                                .get(*tag as usize)
+                                .ok_or("unknown case")?;
+                            if !plan.accepts(
+                                payload,
+                                src.as_ref().map(get).transpose()?.unwrap_or(Ty::Nil),
+                            ) {
+                                return Err("variant payload mismatch".into());
+                            }
+                            ty
+                        }
+                        Op::IsCase(src, tag) | Op::Unpack(src, tag) => {
+                            let Ty::Sum(id, _) = get(src)? else {
+                                return Err("expected sum source".into());
+                            };
+                            let payload = *plan.sums[id as usize]
+                                .cases
+                                .get(*tag as usize)
+                                .ok_or("unknown case")?;
+                            if matches!(op, Op::IsCase(..)) {
+                                Ty::Bool
+                            } else {
+                                payload
+                            }
+                        }
                         Op::Construct(id, args) => {
                             let def = plan.records.get(*id as usize).ok_or("unknown struct")?;
                             if def.fields.len() != args.len() {

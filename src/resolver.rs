@@ -272,7 +272,12 @@ impl Resolver<'_> {
             StmtKind::Match { value, arms } => {
                 self.expr(value, 0)?;
                 for arm in arms {
-                    self.block(&mut arm.body)?;
+                    self.scopes.push(HashMap::new());
+                    if let Some((name, _)) = arm.binding() {
+                        self.declare(name, arm.span, false, false)?;
+                    }
+                    self.statements(&mut arm.body)?;
+                    self.scopes.pop();
                 }
             }
             StmtKind::If {
@@ -429,7 +434,9 @@ impl Resolver<'_> {
                 }
             }
             ExprKind::Builtin { .. } => unreachable!("already resolved"),
-            ExprKind::Variant(..)
+            ExprKind::Case(_, _, Some(payload)) => self.expr(payload, depth + 1)?,
+            ExprKind::Case(_, _, None)
+            | ExprKind::Variant(..)
             | ExprKind::Wide(_)
             | ExprKind::Integer(_)
             | ExprKind::Float(_)

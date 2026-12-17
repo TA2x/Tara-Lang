@@ -123,6 +123,8 @@ impl<'a> Pool<'a> {
 
 fn kind(ty: Ty) -> Result<Kind, String> {
     Ok(match ty {
+        Ty::Sum(id, true) => Kind::OwnedSum(id),
+        Ty::Sum(id, false) => Kind::Sum(id),
         Ty::Enum(_) => Kind::Str,
         Ty::Object(id) => Kind::Object(id),
         Ty::Weak(id) => Kind::Weak(id),
@@ -242,9 +244,12 @@ impl Layout {
                     Instruction::Let(r, op) => {
                         touch(*r, pos);
                         match op {
-                            Op::Update(_, _, a, _) | Op::Cast(_, a) | Op::Unary(_, a) => {
-                                touch(*a, pos)
-                            }
+                            Op::Pack(_, Some(a))
+                            | Op::IsCase(a, _)
+                            | Op::Unpack(a, _)
+                            | Op::Update(_, _, a, _)
+                            | Op::Cast(_, a)
+                            | Op::Unary(_, a) => touch(*a, pos),
                             Op::Binary(_, a, b) => {
                                 touch(*a, pos);
                                 touch(*b, pos);
@@ -382,7 +387,7 @@ impl Layout {
             layout.regs[r] = slot;
             // Only the temporaries allocated here own a separate handle.
             // Local aliases are released at scope exit, never at last read.
-            if matches!(k, Kind::Object(_) | Kind::Weak(_)) {
+            if matches!(k, Kind::Object(_) | Kind::Weak(_) | Kind::Sum(_)) {
                 layout.drops.entry(end).or_default().push(slot);
             }
         }
@@ -579,6 +584,9 @@ fn function<'a>(
                 Instruction::Let(r, op) => {
                     let a = layout.regs[*r];
                     let (code, b, c) = match op {
+                        Op::Pack(tag, value) => (Code::Pack, layout.optional(*value), *tag),
+                        Op::IsCase(src, tag) => (Code::IsCase, layout.regs[*src], *tag),
+                        Op::Unpack(src, tag) => (Code::Unpack, layout.regs[*src], *tag),
                         Op::Construct(_, args) => {
                             (Code::Construct, list(&layout, &mut lists, args)?, 0)
                         }
@@ -722,7 +730,22 @@ pub(super) fn translate<'a>(
         .collect::<Result<_, _>>()?;
     tara::verify_with_context(
         bc::Module {
-            hierarchy: if !pool.dispatch.is_empty()
+            sums: if plan.sums.iter().any(|s| !s.cases.is_empty()) {
+                plan.sums
+                    .iter()
+                    .map(|sum| {
+                        if sum.cases.is_empty() {
+                            Ok(vec![Kind::Nil])
+                        } else {
+                            sum.cases.iter().copied().map(kind).collect()
+                        }
+                    })
+                    .collect::<Result<_, String>>()?
+            } else {
+                vec![]
+            },
+            hierarchy: if plan.sums.iter().any(|s| !s.cases.is_empty())
+                || !pool.dispatch.is_empty()
                 || plan
                     .records
                     .iter()

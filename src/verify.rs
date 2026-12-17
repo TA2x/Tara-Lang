@@ -27,7 +27,8 @@ pub fn verify_with_context(
                 | Value::Weak(..)
                 | Value::Owned(_)
                 | Value::Slice(_)
-        ) || matches!(v, Value::Fixed(n) if !n.kind().extended())
+        ) || v.kind().sum().is_some()
+            || matches!(v, Value::Fixed(n) if !n.kind().extended())
     }) {
         return Err("non-scalar constant".into());
     }
@@ -41,14 +42,39 @@ pub fn verify_with_context(
     for fields in &module.shapes {
         if fields.iter().any(|k| match k {
             Kind::Weak(id) => *id as usize >= module.shapes.len(),
-            _ => k.shape().is_some() || k.view() || *k == Kind::Nil,
+            _ => k.shape().is_some() || k.sum().is_some() || k.view() || *k == Kind::Nil,
         }) {
             return Err("invalid struct field".into());
         }
         resources.push(fields.iter().any(|k| k.owned()));
     }
+    let mut sum_owners = Vec::with_capacity(module.sums.len());
+    for variants in &module.sums {
+        if variants.is_empty()
+            || variants.len() > 1024
+            || variants.iter().any(|k| {
+                k.view()
+                    || k.sum().is_some()
+                    || k.shape().is_some_and(|id| {
+                        id as usize >= resources.len()
+                            || (matches!(k, Kind::Record(_) | Kind::Resource(_))
+                                && k.owned() != resources[id as usize])
+                    })
+            })
+        {
+            return Err("invalid sum layout".into());
+        }
+        sum_owners.push(variants.iter().any(|k| k.owned()));
+    }
+    let invalid_sum = |k: &Kind| {
+        k.sum()
+            .is_some_and(|id| sum_owners.get(id as usize) != Some(&k.owned()))
+    };
     for f in &module.functions {
         for k in f.slots.iter().chain([&f.result]) {
+            if invalid_sum(k) {
+                return Err("invalid sum ownership or layout".into());
+            }
             if let Some(id) = k.shape() {
                 if id as usize >= resources.len()
                     || (!matches!(k, Kind::Object(_) | Kind::Weak(_))
@@ -112,6 +138,7 @@ pub fn verify_with_context(
         if base as usize >= module.hierarchy.len()
             || table.params.iter().chain([&table.result]).any(|k| {
                 k.view()
+                    || invalid_sum(k)
                     || k.shape()
                         .is_some_and(|id| id as usize >= module.shapes.len())
             })
@@ -291,6 +318,37 @@ fn instruction(
             .ok_or("expected struct")
     };
     let result = match code {
+        Pack | IsCase | Unpack => {
+            let sum = if code == Pack { kind(f, a)? } else { get(b)? };
+            let id = sum.sum().ok_or("expected tagged value")?;
+            let &payload = m.sums[id as usize]
+                .get(c as usize)
+                .ok_or("invalid case index")?;
+            if code == IsCase {
+                Bool
+            } else if code == Pack {
+                if payload == Nil {
+                    if b != NONE {
+                        return Err("unexpected variant payload".into());
+                    }
+                } else {
+                    assign(m, get(b)?, payload)?;
+                    if payload.owned() {
+                        loans.access(bits, b, true, budget)?;
+                        clear(bits, b);
+                    }
+                }
+                sum
+            } else {
+                if payload == Nil {
+                    return Err("case has no payload".into());
+                }
+                if sum.owned() {
+                    clear(bits, b);
+                }
+                payload
+            }
+        }
         Downgrade | Alive | Upgrade => {
             let &[r] = list(b)?.as_slice() else {
                 return Err("expected one reference".into());
@@ -352,7 +410,7 @@ fn instruction(
         Drop => {
             if b != 0
                 || c != 0
-                || (!kind(f, a)?.owned() && !matches!(kind(f, a)?, Object(_) | Weak(_)))
+                || (!kind(f, a)?.owned() && !matches!(kind(f, a)?, Object(_) | Weak(_) | Sum(_)))
             {
                 return Err("invalid drop".into());
             }
@@ -424,7 +482,9 @@ fn instruction(
                     .element()
                     .and_then(Kind::array)
                     .ok_or("invalid clone source")?,
-                (Len, 1) if !ty(0).scalar() && ty(0).shape().is_none() => Int,
+                (Len, 1) if !ty(0).scalar() && ty(0).shape().is_none() && ty(0).sum().is_none() => {
+                    Int
+                }
                 (Get, 2) if ty(1) == Int => ty(0).element().ok_or("invalid get source")?,
                 (Set, 3)
                     if ty(0).writable_array() && ty(1) == Int && ty(0).element() == Some(ty(2)) =>
@@ -452,7 +512,7 @@ fn instruction(
             let args = list(a)?;
             charge(budget, args.len())?;
             for &r in args {
-                if kind(f, r)?.shape().is_some() {
+                if kind(f, r)?.shape().is_some() || kind(f, r)?.sum().is_some() {
                     return Err("show individual fields".into());
                 }
                 if kind(f, r)?.owned() {
@@ -557,7 +617,12 @@ fn instruction(
             let (x, y) = (get(b)?, get(c)?);
             let identity = matches!((x,y),(Object(a),Object(b)) if m.subtype(a,b)||m.subtype(b,a));
             if !identity
-                && (!x.scalar() || !y.scalar() || x.shape().is_some() || y.shape().is_some())
+                && (!x.scalar()
+                    || !y.scalar()
+                    || x.shape().is_some()
+                    || y.shape().is_some()
+                    || x.sum().is_some()
+                    || y.sum().is_some())
             {
                 return Err("cannot compare collections".into());
             }
@@ -701,6 +766,7 @@ mod tests {
     }
     fn fixture() -> Module {
         Module {
+            sums: vec![],
             dispatch: vec![],
             hierarchy: vec![],
             shapes: vec![],

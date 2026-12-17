@@ -39,6 +39,9 @@ enum Instruction<'a> {
 }
 
 enum Op<'a> {
+    Pack(u16, Option<Reg>),
+    IsCase(Reg, u16),
+    Unpack(Reg, u16),
     Virtual(u16, &'a str, Vec<Reg>),
     Construct(u16, Vec<Reg>),
     Field(Place, usize, Span),
@@ -334,10 +337,13 @@ impl<'p, 'a> Builder<'p, 'a> {
                     let mut exits = Vec::new();
                     for (i, arm) in arms.iter().enumerate() {
                         let next = if i + 1 < arms.len() {
-                            let pattern =
-                                self.expr(scope, arm.pattern.as_ref().ok_or("early wildcard")?)?;
-                            let test =
-                                self.emit(Op::Binary(&BinOp::Eq, subject, pattern), Ty::Bool);
+                            let p = arm.pattern.as_ref().ok_or("early wildcard")?;
+                            let test = if let ExprKind::Case(_, tag, _) = p.kind {
+                                self.emit(Op::IsCase(subject, tag), Ty::Bool)
+                            } else {
+                                let pattern = self.expr(scope, p)?;
+                                self.emit(Op::Binary(&BinOp::Eq, subject, pattern), Ty::Bool)
+                            };
                             let body = self.new_block();
                             let next = self.new_block();
                             self.finish(End::Branch(test, Edge::to(body), Edge::to(next)));
@@ -347,7 +353,21 @@ impl<'p, 'a> Builder<'p, 'a> {
                             None
                         };
                         let inner = self.plan.children[&(scope, arm.span.start, false)];
-                        self.statements(inner, &arm.body, 0)?;
+                        let binding = arm.binding();
+                        if let Some((_, tag)) = binding {
+                            let ty = self.plan.scopes[inner].slots[0];
+                            let r = self.emit(Op::Unpack(subject, tag), ty);
+                            self.instruction(Instruction::Store(
+                                Place {
+                                    scope: inner,
+                                    slot: 0,
+                                },
+                                r,
+                            ));
+                        } else {
+                            self.discard(subject);
+                        }
+                        self.statements(inner, &arm.body, usize::from(binding.is_some()))?;
                         if self.open() {
                             exits.push(self.at);
                         }
@@ -511,6 +531,11 @@ impl<'p, 'a> Builder<'p, 'a> {
             return Ok(self.emit(Op::Fixed(n), Ty::Fixed(n.kind())));
         }
         Ok(match &expr.kind {
+            ExprKind::Case(_, tag, payload) => {
+                let value = payload.as_ref().map(|v| self.expr(scope, v)).transpose()?;
+                let ty = self.plan.packed[&(self.instance, expr.span.start)];
+                self.emit(Op::Pack(*tag, value), ty)
+            }
             ExprKind::Variant(id, _) => self.emit(Op::Constant(&expr.kind), Ty::Enum(*id)),
             ExprKind::Wide(_) => return Err("missing literal width".into()),
             ExprKind::Cast { target, operand } => {

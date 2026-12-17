@@ -25,6 +25,7 @@ pub enum TypeAnnotation {
     Param(u8),
     ArrayParam(u8),
     Enum(u16),
+    Sum(u16, bool),
     Record(u16, bool),
     Object(u16),
     Weak(u16),
@@ -85,6 +86,7 @@ impl From<Rc<str>> for Reference {
 #[derive(Debug, Clone, PartialEq)]
 pub enum ExprKind {
     Variant(u16, Rc<str>),
+    Case(Family, u16, Option<Box<Expr>>),
     Construct(u16, Vec<Expr>),
     Integer(i64),
     Wide(u128),
@@ -314,10 +316,46 @@ pub enum StmtKind {
     Expression(Expr),
 }
 
+impl MatchArm {
+    pub fn binding(&self) -> Option<(&Rc<str>, u16)> {
+        let ExprKind::Case(_, tag, Some(payload)) = &self.pattern.as_ref()?.kind else {
+            return None;
+        };
+        let name = &payload.variable()?.text;
+        (&**name != "_").then_some((name, *tag))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Family {
+    Named(u16),
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct EnumDef {
+    pub payloads: Vec<TypeAnnotation>,
     pub name: Rc<str>,
     pub variants: Vec<Rc<str>>,
+}
+
+impl EnumDef {
+    pub fn annotation(&self, id: u16) -> TypeAnnotation {
+        if self.payloads.is_empty() {
+            TypeAnnotation::Enum(id)
+        } else {
+            TypeAnnotation::Sum(
+                id,
+                self.payloads.iter().any(|t| {
+                    matches!(
+                        t,
+                        TypeAnnotation::Array(_)
+                            | TypeAnnotation::Text
+                            | TypeAnnotation::Record(_, true)
+                    )
+                }),
+            )
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]

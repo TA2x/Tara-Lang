@@ -1,6 +1,7 @@
 //! Iterative execution with a single slot stack. No instruction holds a
 //! reference into the stack across a resize, and calls never recurse in Rust.
 mod buffer;
+mod sum;
 use crate::{format::*, number::Number, Verified};
 use std::{fmt::Write as _, io::Write};
 
@@ -172,6 +173,24 @@ fn dispatch(
             let left = || &frame[b as usize];
             let right = || &frame[c as usize];
             let value = match code {
+                Pack => {
+                    let value = if b == NONE {
+                        Nil
+                    } else {
+                        buffer::transfer(&mut frame[b as usize])
+                    };
+                    sum::pack(f.slots[a as usize], c, value, limits)?
+                }
+                IsCase => Bool(sum::tag(left()) == c),
+                Unpack => {
+                    if sum::tag(left()) != c {
+                        return Err("variant payload tag mismatch".into());
+                    }
+                    sum::unpack(
+                        buffer::transfer(&mut frame[b as usize]),
+                        f.slots[a as usize],
+                    )
+                }
                 Const => m.constants[b as usize].clone(),
                 Move => left().clone(),
                 Take => buffer::transfer(&mut frame[b as usize]),

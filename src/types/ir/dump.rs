@@ -4,6 +4,7 @@ use std::io::{self, Write};
 
 fn suffix(ty: Ty) -> &'static str {
     match ty {
+        Ty::Sum(..) => "sum",
         Ty::Enum(_) => "enum",
         Ty::Record(..) => "struct",
         Ty::Object(_) => "class",
@@ -46,6 +47,10 @@ fn edge(out: &mut impl Write, e: &Edge) -> io::Result<()> {
 
 fn operation(out: &mut impl Write, op: &Op<'_>, ty: Ty) -> io::Result<()> {
     match op {
+        Op::Pack(tag, Some(r)) => write!(out, "pack {tag} r{r}"),
+        Op::Pack(tag, None) => write!(out, "pack {tag}"),
+        Op::Unpack(r, tag) => write!(out, "unpack r{r} {tag}"),
+        Op::IsCase(r, tag) => write!(out, "is_case r{r} {tag}"),
         Op::Construct(id, args) => {
             write!(out, "construct @{id}")?;
             registers(out, args)

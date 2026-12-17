@@ -46,7 +46,7 @@ impl Value<'_> {
             (Some(TypeAnnotation::Float), _) => "float",
             (Some(TypeAnnotation::Bool), _) => "bool",
             (Some(TypeAnnotation::Char), _) => "char",
-            (Some(TypeAnnotation::Enum(_)), _) => "enum",
+            (Some(TypeAnnotation::Enum(_) | TypeAnnotation::Sum(..)), _) => "enum",
             (Some(TypeAnnotation::Record(..)), _) => "struct",
             (Some(TypeAnnotation::Array(_)), _) => "Array",
             (Some(TypeAnnotation::Text), _) => "Text",
@@ -352,7 +352,7 @@ impl<'a> Interpreter<'a> {
             return Ok(Value::Fixed(n));
         }
         match &expr.kind {
-            ExprKind::Variant(..) => Err("enums require TVM".into()),
+            ExprKind::Case(..) | ExprKind::Variant(..) => Err("enums require TVM".into()),
             ExprKind::Wide(_) => Err("missing literal width".into()),
             ExprKind::Cast { target, operand } => {
                 let n = match self.eval(operand)? {

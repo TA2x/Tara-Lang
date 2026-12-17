@@ -1,4 +1,4 @@
-//! TBC 1.0 through 1.6. Every wire tag and width is explicit. Never transmute Rust layouts.
+//! TBC 1.0 through 1.7. Every wire tag and width is explicit. Never transmute Rust layouts.
 use crate::number::Number;
 use std::{io::Read, path::Path, rc::Rc};
 
@@ -37,7 +37,7 @@ macro_rules! array_kinds {
         tags!(Kind {
             Nil=0, Int=1, Float=2, Bool=3, Str=4, Text=6, TextSlice=8,
             I8=10,I16=11,I32=12,I128=13,U8=14,U16=15,U32=16,U64=17,U128=18,F32=19,Char=20,
-            $($owner=$a, $shared=$s, $unique=$m,)+ ; Record(Id)=60, Resource(Id)=61, Object(Id)=62, Weak(Id)=63
+            $($owner=$a, $shared=$s, $unique=$m,)+ ; Record(Id)=60, Resource(Id)=61, Object(Id)=62, Weak(Id)=63, Sum(Id)=64, OwnedSum(Id)=65
         });
         impl Kind {
             pub fn array(self) -> Option<Self> {
@@ -57,7 +57,7 @@ macro_rules! array_kinds {
                 }
             }
             pub fn owned(self) -> bool {
-                matches!(self, Self::Text | Self::Resource(_) $(| Self::$owner)+)
+                matches!(self, Self::Text | Self::OwnedSum(_) | Self::Resource(_) $(| Self::$owner)+)
             }
             pub fn view(self) -> bool {
                 matches!(self, Self::TextSlice $(| Self::$shared | Self::$unique)+)
@@ -86,6 +86,12 @@ array_kinds! {
     Char => ArrayChar=57, SliceChar=58, MutSliceChar=59;
 }
 impl Kind {
+    pub fn sum(self) -> Option<Id> {
+        match self {
+            Self::Sum(id) | Self::OwnedSum(id) => Some(id),
+            _ => None,
+        }
+    }
     pub fn shape(self) -> Option<Id> {
         match self {
             Self::Record(id) | Self::Resource(id) | Self::Object(id) | Self::Weak(id) => Some(id),
@@ -113,7 +119,7 @@ tags!(Code {
     Get=48, Set=49, Push=50, Borrow=51, BorrowMut=52,
     Cast=53, NegN=54, AddN=55, SubN=56, MulN=57, DivN=58, RemN=59,
     LtN=60, LeN=61, GtN=62, GeN=63,
-    Construct=64, Field=65, Update=66, Invoke=67, Downgrade=68, Alive=69, Upgrade=70, Dispatch=71,
+    Construct=64, Field=65, Update=66, Invoke=67, Downgrade=68, Alive=69, Upgrade=70, Dispatch=71, Pack=72, IsCase=73, Unpack=74,
 });
 
 #[derive(Debug, Clone, PartialEq)]
@@ -162,8 +168,24 @@ impl PartialEq for WeakObject {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CaseKey {
+    pub(crate) kind: Kind,
+    pub(crate) index: Id,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Value {
+    // The discriminants fit beside the payload in the existing slot.
+    Case(CaseKey),
+    CaseInt(CaseKey, i64),
+    CaseFloat(CaseKey, f64),
+    CaseFixed(CaseKey, [u8; 16]),
+    CaseBool(CaseKey, bool),
+    CaseChar(CaseKey, char),
+    CaseStr(CaseKey, Rc<str>),
+    CaseBuffer(CaseKey, Box<Buffer>),
+    CaseRef(CaseKey, Rc<Value>),
     Nil,
     Int(i64),
     Fixed(Number),
@@ -180,6 +202,15 @@ pub enum Value {
 impl Value {
     pub fn kind(&self) -> Kind {
         match self {
+            Self::Case(k)
+            | Self::CaseInt(k, ..)
+            | Self::CaseFloat(k, ..)
+            | Self::CaseBool(k, ..)
+            | Self::CaseFixed(k, ..)
+            | Self::CaseChar(k, ..)
+            | Self::CaseStr(k, ..)
+            | Self::CaseBuffer(k, ..)
+            | Self::CaseRef(k, ..) => k.kind,
             Self::Record(k, _) => *k,
             Self::Object(id, _) => Kind::Object(*id),
             Self::Weak(id, _) => Kind::Weak(*id),
@@ -256,6 +287,7 @@ pub struct DispatchTable {
 
 #[derive(Debug, PartialEq, Default)]
 pub struct Module {
+    pub sums: Vec<Vec<Kind>>,
     pub dispatch: Vec<DispatchTable>,
     pub hierarchy: Vec<Hierarchy>,
     pub shapes: Vec<Vec<Kind>>,
@@ -272,6 +304,17 @@ impl Module {
                 .is_some_and(|h| h.supers.binary_search(&parent).is_ok())
     }
     pub fn minor(&self) -> u16 {
+        if !self.sums.is_empty()
+            || self.functions.iter().any(|f| {
+                f.slots.iter().chain([&f.result]).any(|k| k.sum().is_some())
+                    || f.blocks
+                        .iter()
+                        .flat_map(|b| &b.ops)
+                        .any(|op| op.code.tag() >= Code::Pack.tag())
+            })
+        {
+            return 7;
+        }
         if !self.hierarchy.is_empty()
             || !self.dispatch.is_empty()
             || self
@@ -358,7 +401,7 @@ impl Writer {
     }
     fn kind(&mut self, k: Kind) {
         self.byte(k.tag());
-        if let Some(id) = k.shape() {
+        if let Some(id) = k.shape().or_else(|| k.sum()) {
             self.id(id);
         }
     }
@@ -442,6 +485,15 @@ pub fn encode(module: &Module) -> Result<Vec<u8>, String> {
             for &(class, function) in &table.targets {
                 w.id(class);
                 w.id(function);
+            }
+        }
+    }
+    if module.minor() >= 7 {
+        w.count(module.sums.len())?;
+        for variants in &module.sums {
+            w.count(variants.len())?;
+            for &k in variants {
+                w.kind(k);
             }
         }
     }
@@ -578,6 +630,8 @@ impl<'a> Reader<'a> {
             61 => Ok(Kind::Resource(self.id()?)),
             62 => Ok(Kind::Object(self.id()?)),
             63 => Ok(Kind::Weak(self.id()?)),
+            64 => Ok(Kind::Sum(self.id()?)),
+            65 => Ok(Kind::OwnedSum(self.id()?)),
             tag => Kind::try_from(tag),
         }
     }
@@ -661,7 +715,7 @@ pub fn decode(bytes: &[u8]) -> Result<Module, String> {
     }
     let major = r.id()?;
     let minor = r.id()?;
-    if major != VERSION || minor > 6 {
+    if major != VERSION || minor > 7 {
         return Err("unsupported TBC version".into());
     }
     if r.id()? != 0 || r.id()? != 0 {
@@ -712,6 +766,11 @@ pub fn decode(bytes: &[u8]) -> Result<Module, String> {
             });
         }
     }
+    if minor >= 7 {
+        for _ in 0..code.id()? {
+            module.sums.push(code.kinds()?);
+        }
+    }
     let n = code.id()? as usize;
     if !(1..=MAX_FUNCTIONS).contains(&n) {
         return Err("invalid function count".into());
@@ -742,6 +801,7 @@ mod tests {
 
     fn sample() -> Module {
         Module {
+            sums: vec![],
             dispatch: vec![],
             hierarchy: vec![],
             shapes: vec![],

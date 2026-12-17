@@ -30,6 +30,9 @@ pub fn disassemble(program: &Verified, out: &mut impl Write) -> io::Result<()> {
         let label = if minor >= 5 { "layout" } else { "struct" };
         writeln!(out, "{label} @{i} {fields:?}")?;
     }
+    for (i, variants) in m.sums.iter().enumerate() {
+        writeln!(out, "sum @{i} {variants:?}")?;
+    }
     for (i, table) in m.dispatch.iter().enumerate() {
         writeln!(
             out,
@@ -58,6 +61,8 @@ pub fn disassemble(program: &Verified, out: &mut impl Write) -> io::Result<()> {
                 match code {
                     Const => write!(out, "r{a}, #{b}")?,
                     Drop => write!(out, "r{a}")?,
+                    Pack if b == NONE => write!(out, "r{a}, unit, case {c}")?,
+                    Pack | IsCase | Unpack => write!(out, "r{a}, r{b}, case {c}")?,
                     Field => write!(out, "r{a}, r{b}.{c}")?,
                     Update => write!(out, "r{a}.{b}, r{c}")?,
                     Downgrade | Alive | Upgrade | Construct | NewArray | NewText | CopyBuffer

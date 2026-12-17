@@ -6,8 +6,8 @@ use std::fmt;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Number {
-    bytes: [u8; 16],
-    kind: Kind,
+    pub(crate) bytes: [u8; 16],
+    pub(crate) kind: Kind,
 }
 
 impl Kind {

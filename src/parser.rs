@@ -1,5 +1,5 @@
 use crate::ast::{BinOp, Expr, ExprKind, Parameter, Program, Stmt, StmtKind, TypeAnnotation, UnOp};
-use crate::ast::{Constraint, RecordDef, Reference, TypeParameter, MAX_TYPE_PARAMS};
+use crate::ast::{Constraint, Family, RecordDef, Reference, TypeParameter, MAX_TYPE_PARAMS};
 use crate::diagnostic::Diagnostic;
 use crate::lexer::Lexer;
 use crate::token::{Token, TokenKind};
@@ -78,6 +78,7 @@ impl<'src> Parser<'src> {
         }
         self.expect(TokenKind::LeftBrace)?;
         let mut variants = Vec::new();
+        let mut payloads = Vec::new();
         while !self.check(&TokenKind::RightBrace) {
             let span = self.current.span;
             let variant = self.expect_ident()?;
@@ -88,6 +89,18 @@ impl<'src> Parser<'src> {
                     format!("duplicate or excess variant '{variant}'"),
                 ));
             }
+            let payload = if self.check(&TokenKind::LeftParen) {
+                self.advance();
+                let ty = self.parse_type_annotation()?;
+                if matches!(ty, TypeAnnotation::Void | TypeAnnotation::Sum(..)) {
+                    return Err(self.error("expected one non-nested payload type"));
+                }
+                self.expect(TokenKind::RightParen)?;
+                ty
+            } else {
+                TypeAnnotation::Void
+            };
+            payloads.push(payload);
             variants.push(variant);
             if matches!(self.peek_kind(), TokenKind::Comma | TokenKind::Semicolon) {
                 self.advance();
@@ -97,7 +110,14 @@ impl<'src> Parser<'src> {
             return Err(self.error("an enum needs at least one variant"));
         }
         self.advance();
-        self.enums.push(crate::ast::EnumDef { name, variants });
+        if payloads.iter().all(|t| *t == TypeAnnotation::Void) {
+            payloads = vec![];
+        }
+        self.enums.push(crate::ast::EnumDef {
+            name,
+            variants,
+            payloads,
+        });
         Ok(())
     }
 
@@ -216,7 +236,10 @@ impl<'src> Parser<'src> {
             self.expect(TokenKind::Colon)?;
             let ty = self.parse_type_annotation()?;
             match ty {
-                TypeAnnotation::Object(_) | TypeAnnotation::Record(..) | TypeAnnotation::Void => {
+                TypeAnnotation::Sum(..)
+                | TypeAnnotation::Object(_)
+                | TypeAnnotation::Record(..)
+                | TypeAnnotation::Void => {
                     return Err(Diagnostic::new(
                         "E4200",
                         span,
@@ -554,7 +577,9 @@ impl<'src> Parser<'src> {
             } else {
                 let p = self.parse_unary()?;
                 let valid = match &p.kind {
-                    ExprKind::Variant(..)
+                    ExprKind::Case(_, _, Some(binding)) => binding.variable().is_some(),
+                    ExprKind::Case(_, _, None)
+                    | ExprKind::Variant(..)
                     | ExprKind::Boolean(_)
                     | ExprKind::Integer(_)
                     | ExprKind::Wide(_)
@@ -1072,7 +1097,8 @@ impl<'src> Parser<'src> {
                 TypeAnnotation::Param(self.type_variable(name).unwrap())
             }
             TokenKind::Identifier(name) if self.enumeration(name).is_some() => {
-                TypeAnnotation::Enum(self.enumeration(name).unwrap())
+                let id = self.enumeration(name).unwrap();
+                self.enums[id as usize].annotation(id)
             }
             TokenKind::Identifier(name) if self.record(name).is_some() => {
                 let id = self.record(name).unwrap();
@@ -1313,6 +1339,29 @@ impl<'src> Parser<'src> {
         Ok(Box::default())
     }
 
+    fn case(&mut self, family: Family, tag: u16, required: bool) -> Result<ExprKind, Diagnostic> {
+        if required != self.check(&TokenKind::LeftParen) {
+            return Err(Diagnostic::new(
+                "E4600",
+                self.current.span,
+                if required {
+                    "variant requires one payload in parentheses"
+                } else {
+                    "this variant takes no payload"
+                },
+            ));
+        }
+        let payload = if required {
+            self.advance();
+            let value = self.parse_expr()?;
+            self.expect(TokenKind::RightParen)?;
+            Some(Box::new(value))
+        } else {
+            None
+        };
+        Ok(ExprKind::Case(family, tag, payload))
+    }
+
     fn parse_primary(&mut self) -> Result<ExprKind, Diagnostic> {
         match self.peek_kind() {
             TokenKind::Fixed(_) | TokenKind::TypeInt | TokenKind::TypeFloat => {
@@ -1378,6 +1427,12 @@ impl<'src> Parser<'src> {
                             span,
                             format!("unknown variant '{name}.{variant}'"),
                         ));
+                    }
+                    let def = &self.enums[id as usize];
+                    if !def.payloads.is_empty() {
+                        let tag = def.variants.iter().position(|v| v == &variant).unwrap();
+                        let required = def.payloads[tag] != TypeAnnotation::Void;
+                        return self.case(Family::Named(id), tag as u16, required);
                     }
                     return Ok(ExprKind::Variant(id, variant));
                 }

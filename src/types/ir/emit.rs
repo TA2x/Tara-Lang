@@ -213,6 +213,7 @@ impl Layout {
                 init_slots += 1;
             }
         }
+        let mut discarded = vec![false; f.registers.len()];
         let mut ranges = vec![(usize::MAX, 0, 0); f.registers.len()];
         let mut pos = 0usize;
         let mut starts = Vec::with_capacity(f.blocks.len());
@@ -235,7 +236,11 @@ impl Layout {
                 pos += 1;
                 match inst {
                     Instruction::Release(_) => {}
-                    Instruction::Store(_, r) | Instruction::Discard(r) => touch(*r, pos),
+                    Instruction::Store(_, r) => touch(*r, pos),
+                    Instruction::Discard(r) => {
+                        discarded[*r] = true;
+                        touch(*r, pos);
+                    }
                     Instruction::Show(args, _) => {
                         for &r in args {
                             touch(r, pos);
@@ -387,7 +392,7 @@ impl Layout {
             layout.regs[r] = slot;
             // Only the temporaries allocated here own a separate handle.
             // Local aliases are released at scope exit, never at last read.
-            if matches!(k, Kind::Object(_) | Kind::Weak(_) | Kind::Sum(_)) {
+            if !discarded[r] && matches!(k, Kind::Object(_) | Kind::Weak(_) | Kind::Sum(_)) {
                 layout.drops.entry(end).or_default().push(slot);
             }
         }

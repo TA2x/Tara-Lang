@@ -1869,3 +1869,23 @@ fn propagation_rejects_incompatible_boundaries() {
         );
     }
 }
+
+#[test]
+fn match_releases_temporary_references_on_every_arm() {
+    let out = Case::new(
+        r#"
+        class Player { public health:int init(){health=10} }
+        make p=Player()
+        make w=weak(p)
+        match Ok(p) { Ok(v)=>{show(v.health)} Err(e)=>{show(e)} }
+        p=Player()
+        show(alive(w))
+        make saved=Some(p)
+        match saved { Some(_)=>{} None=>{} }
+        match saved { Some(v)=>{show(v.health)} None=>{} }
+    "#,
+    )
+    .compare();
+    success(&out);
+    assert_eq!(out.stdout, b"10\nfalse\n10\n");
+}

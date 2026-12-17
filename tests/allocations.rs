@@ -373,3 +373,65 @@ fn generic_calls_match_concrete_bytecode_and_peak_heap() {
     );
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn result_propagation_has_constant_heap_and_moves_owned_payloads() {
+    use std::{fs, process::Command};
+    #[cfg(target_pointer_width = "64")]
+    assert_eq!(std::mem::size_of::<Value>(), 24);
+    let dir = std::env::temp_dir().join(format!("tara-results-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let measure = |source: &str, trap| {
+        fs::write(dir.join("step.tara"), source).unwrap();
+        assert!(Command::new(env!("CARGO_BIN_EXE_Tara"))
+            .current_dir(&dir)
+            .args(["build", "step.tara"])
+            .status()
+            .unwrap()
+            .success());
+        let m = verify(read(&dir.join("step.tbc")).unwrap()).unwrap();
+        HEAP.with(|meter| meter.set(Some((0, 0))));
+        let counts = count(&m, trap);
+        let (remaining, peak) = HEAP.with(|meter| meter.take().unwrap());
+        assert_eq!(remaining, 0);
+        (counts, peak)
+    };
+    for step in ["Ok(n+1)", "Err(\"bad\")"] {
+        let run = |rounds| {
+            measure(
+                &format!(
+                    r#"
+            func step(n:int):Result<int>{{return {step}}}
+            func inc(n:int):Result<int>{{return Ok(step(n)?)}}
+            make i=0
+            while(i<{rounds}){{match inc(i){{Ok(next)=>{{i=next}} Err(_)=>{{i+=1}}}}}}
+        "#
+                ),
+                false,
+            )
+        };
+        let once = run(1);
+        assert_eq!(once, run(100_000));
+        println!(
+            "{step}: {} allocations, {} peak live bytes",
+            once.0.allocations, once.1
+        );
+    }
+    let values = vec!["1"; ELEMENTS].join(",");
+    for (result, tail, trap) in [
+        ("Ok(a)", "show(get(v,0))", false),
+        ("Err(\"bad\")", "show(get(v,0))", false),
+        ("Ok(a)", "show(get(v,1024))", true),
+    ] {
+        let source = format!(
+            r#"
+            func getData():Result<Array<int>>{{make a=array({values}) return {result}}}
+            func pass():Result<void>{{make v=getData()? {tail} return Ok()}}
+            match pass(){{Ok()=>{{}} Err(_)=>{{}}}}
+        "#
+        );
+        let (counts, _) = measure(&source, trap);
+        assert_eq!(counts.buffers, 1);
+    }
+    fs::remove_dir_all(dir).unwrap();
+}

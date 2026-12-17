@@ -163,7 +163,7 @@ fn function(plan: &Checked<'_>, module: &Module<'_>, f: &Function<'_>) -> Result
                     }
                 }
                 Instruction::Discard(r) => {
-                    if !get(r)?.owned() {
+                    if !get(r)?.needs_drop() {
                         return Err("invalid discard".into());
                     }
                 }

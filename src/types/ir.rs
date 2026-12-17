@@ -367,6 +367,12 @@ impl<'p, 'a> Builder<'p, 'a> {
                         } else {
                             self.discard(subject);
                         }
+                        // A multi-arm subject spans blocks and has its own slot.
+                        // Every selected arm must release that snapshot, even
+                        // when a later arm also has an Unpack instruction.
+                        if arms.len() > 1 && matches!(self.ty(subject), Ty::Sum(_, false)) {
+                            self.instruction(Instruction::Discard(subject));
+                        }
                         self.statements(inner, &arm.body, usize::from(binding.is_some()))?;
                         if self.open() {
                             exits.push(self.at);

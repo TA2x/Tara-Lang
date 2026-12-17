@@ -2,6 +2,7 @@
 
 python ci/dispatch.py [--baseline /path/to/0.9/release]
 python ci/dispatch.py --generics
+python ci/dispatch.py --results
 Times include startup, loading, verification and execution, excluding compilation.
 """
 import argparse
@@ -89,11 +90,33 @@ def generic_runs(temp, release):
     return {"concrete": [runner, direct], "generic": [runner, inferred]}
 
 
+def result_runs(temp, release):
+    runs = {}
+    for name, body in {
+        "match": "match step(n){Ok(x)=>{return Ok(x)} Err(e)=>{return Err(e)}}",
+        "propagate": "return Ok(step(n)?)",
+    }.items():
+        path = temp / (name + ".tara")
+        path.write_text(f"""
+func step(n:int):Result<int>{{if(n<0){{return Err("negative")}} return Ok(n+1)}}
+func inc(n:int):Result<int>{{{body}}}
+make i=0
+while(i<{LOOPS}){{match inc(i){{Ok(next)=>{{i=next}} Err(_)=>{{i={LOOPS+1}}}}}}}
+show(i)
+""", encoding="utf-8")
+        subprocess.run([binary(release, "Tara"), "build", path], check=True)
+        artifact = path.with_suffix(".tbc")
+        print(f"{name}: {artifact.stat().st_size} bytes")
+        runs[name] = [binary(release, "tvm"), artifact]
+    return runs
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--baseline", type=Path)
     modes.add_argument("--generics", action="store_true")
+    modes.add_argument("--results", action="store_true")
     parser.add_argument("--rounds", type=int, default=9)
     args = parser.parse_args()
     if args.rounds < 1:
@@ -101,7 +124,9 @@ def main():
     with tempfile.TemporaryDirectory() as temp:
         runs = {}
         release = Path("target/release")
-        if args.generics:
+        if args.results:
+            runs = result_runs(Path(temp), release)
+        elif args.generics:
             runs = generic_runs(Path(temp), release)
         else:
             for mode in ["direct", "virtual", "trait"] + (["baseline"] if args.baseline else []):

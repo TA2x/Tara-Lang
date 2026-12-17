@@ -73,7 +73,7 @@ impl Checked<'_> {
         let mut scratch = [Ty::Unknown; crate::ast::MAX_TYPE_PARAMS];
         let bindings = &mut scratch[..def.generics.len()];
         for (i, &annotation) in type_args.iter().enumerate() {
-            let ty = resolve(annotation, &self.active_types, span)?;
+            let ty = self.annotation(annotation, None, span)?;
             self.check_bounds(&def.generics[i], ty, span)?;
             bindings[i] = ty;
         }
@@ -92,14 +92,73 @@ impl Checked<'_> {
                 let param = &def.params[i + offset];
                 let hint = param
                     .annotation
-                    .map(|t| resolve(t, bindings, arg.span))
+                    .map(|t| self.annotation(t, Some(bindings), arg.span))
                     .transpose()?;
                 let actual = self.contextual(ctx, arg, hint)?;
                 if actual.view() {
                     return Err(Diagnostic::new("E4101",arg.span,"cannot pass a view across a function boundary. Use clone for an owned copy"));
                 }
                 let mut ty = actual;
-                if let Some(index) = param.annotation.and_then(TypeAnnotation::parameter) {
+                if let Some(TypeAnnotation::Template(template)) = param.annotation {
+                    if actual != Ty::Unknown {
+                        let defn = &self.enums[template as usize];
+                        let Ty::Sum(id, _) = actual else {
+                            return Err(Diagnostic::new(
+                                "E4501",
+                                arg.span,
+                                "expected Option or Result",
+                            ));
+                        };
+                        let sum = &self.sums[id as usize];
+                        if sum.family != defn.family {
+                            return Err(Diagnostic::new(
+                                "E4501",
+                                arg.span,
+                                "different enum family",
+                            ));
+                        }
+                        for (&part, &actual) in defn.payloads.iter().zip(&sum.cases) {
+                            if let Some(index) = part.parameter() {
+                                let t = &def.generics[index];
+                                let inferred = if matches!(part, TypeAnnotation::ArrayParam(_)) {
+                                    let Ty::Array(k) = actual else {
+                                        return Err(Diagnostic::new(
+                                            "E4501",
+                                            arg.span,
+                                            "expected array payload",
+                                        ));
+                                    };
+                                    Ty::element(k)
+                                } else {
+                                    actual
+                                };
+                                if inferred == Ty::Nil {
+                                    return Err(Diagnostic::new(
+                                        "E4501",
+                                        arg.span,
+                                        "cannot infer a type from void",
+                                    ));
+                                }
+                                if bindings[index] == Ty::Unknown {
+                                    self.check_bounds(t, inferred, arg.span)?;
+                                    bindings[index] = inferred;
+                                }
+                            }
+                            self.require(
+                                resolve(part, bindings, arg.span)?,
+                                actual,
+                                arg.span,
+                                "payload",
+                            )?;
+                        }
+                        let expected = self.annotation(
+                            TypeAnnotation::Template(template),
+                            Some(bindings),
+                            arg.span,
+                        )?;
+                        self.require(expected, actual, arg.span, &param.name)?;
+                    }
+                } else if let Some(index) = param.annotation.and_then(TypeAnnotation::parameter) {
                     let t = &def.generics[index];
                     let inferred = match (param.annotation, actual) {
                         (_, Ty::Unknown) => Ty::Unknown,
@@ -146,7 +205,7 @@ impl Checked<'_> {
         if types.contains(&Ty::Unknown) {
             return def
                 .result
-                .map(|t| resolve(t, bindings, span))
+                .map(|t| self.annotation(t, Some(bindings), span))
                 .unwrap_or(Ok(Ty::Unknown));
         }
         self.instantiate(id, types, bindings, span, Some(ctx.function))

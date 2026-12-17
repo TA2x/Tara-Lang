@@ -65,7 +65,8 @@ impl Resolver<'_> {
         loop_header: bool,
         constant: bool,
     ) -> Result<(), Diagnostic> {
-        if self.records.iter().any(|r| r.name == *name)
+        if matches!(&**name, "Some" | "None" | "Ok" | "Err")
+            || self.records.iter().any(|r| r.name == *name)
             || self.enums.iter().any(|e| e.name == *name)
         {
             return Err(Diagnostic::new(

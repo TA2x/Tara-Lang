@@ -1701,3 +1701,84 @@ fn tbc17_validates_layouts_and_traps_wrong_case_before_extraction() {
     assert!(err.contains("tag mismatch"));
     check_mutations(&c);
 }
+
+#[test]
+fn option_result_infer_payloads_and_specialize_generic_signatures() {
+    let case = Case::new(
+        r#"
+        func first<T>(items:Array<T>):Option<T> {
+            if(len(items)==0){return None}
+            return Some(get(items,0))
+        }
+        func fallback<T>(item:Option<T>,other:T):T {
+            match item {Some(value)=>{return value} None=>{return other}}
+        }
+        func recover<T,E>(r:Result<T,E>,other:T):T {
+            match r{Ok(v)=>{return v} Err(_)=>{return other}}
+        }
+        make bytes:Array<byte>=array(255)
+        make empty:Array<int32>=array()
+        show(fallback(first(bytes),0)," ",fallback(first(empty),33))
+        show(fallback(Some("Tara"),"empty"))
+        make problem:Result<int32,byte>=Err(9)
+        make full:Result<uint128>=Ok(340282366920938463463374607431768211455)
+        show(recover(problem,7)," ",recover(full,0))
+        make r:Result<void>=Ok()
+        match r{Ok()=>{show("done")} Err(message)=>{show(message)}}
+    "#,
+    );
+    let output = case.compare();
+    success(&output);
+    assert_eq!(
+        output.stdout,
+        b"255 33\nTara\n7 340282366920938463463374607431768211455\ndone\n"
+    );
+}
+
+#[test]
+fn optional_objects_keep_identity_and_results_move_owners() {
+    let case = Case::new(
+        r#"
+        class Meter { public n:int init(){n=1} }
+        func bytes():Result<Array<byte>> {return Ok(array(0,255))}
+        make m=Meter()
+        make saved=Some(m)
+        match saved {Some(other)=>{other.n+=1 show(other==m)} None=>{}}
+        show(m.n)
+        match bytes(){Ok(b)=>{show(b)} Err(_)=>{}}
+        make textResult:Result<Text>=Ok(text("tara"))
+        match textResult{Ok(t)=>{push(t,"!") show(t)} Err(_)=>{}}
+    "#,
+    );
+    let output = case.compare();
+    success(&output);
+    assert_eq!(output.stdout, b"true\n2\n[0, 255]\ntara!\n");
+}
+
+#[test]
+fn required_annotations_and_payload_contracts_are_checked() {
+    for (source, err) in [
+        ("make x=None", "E4601"),
+        ("make x=Err(1)", "E4601"),
+        ("make x:Option<byte>=Some(256)", "E4006"),
+        ("make x:Option<int>=Some(true)", "E4001"),
+        ("make x:Result<int>=Err(1)", "E4001"),
+        ("make x:Result<int>=Ok()", "E4600"),
+        ("make x:Result<void>=Ok(1)", "E4600"),
+        (
+            "make x:Result<void>=Ok() match x{Ok(a)=>{} Err(_)=>{}}",
+            "E4600",
+        ),
+        ("make x=Some(1) match x{Ok(a)=>{} _=>{}}", "E4204"),
+        ("make x=Some(1) match x{Some(a)=>{}}", "E4204"),
+        ("make a=array(1) make b=Some(view(a))", "E4600"),
+        ("make x=Some(Some(1))", "E4600"),
+        ("make x:Option<Option<int>>=None", "E1001"),
+        ("make x:Option<int>=None show(x)", "E4201"),
+    ] {
+        failure(
+            &Case::new(source).invoke(TARA, &["check", "input.tara"]),
+            err,
+        );
+    }
+}

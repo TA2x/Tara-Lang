@@ -2,6 +2,7 @@
 //! checked at declaration and again for each distinct generic argument list.
 mod generics;
 pub mod ir;
+mod sums;
 
 use std::{collections::HashMap, fmt};
 use tara::{format::Kind, number::Number};
@@ -41,7 +42,9 @@ pub enum Ty {
 impl From<TypeAnnotation> for Ty {
     fn from(annotation: TypeAnnotation) -> Self {
         match annotation {
-            TypeAnnotation::Param(_) | TypeAnnotation::ArrayParam(_) => Ty::Unknown,
+            TypeAnnotation::Template(_)
+            | TypeAnnotation::Param(_)
+            | TypeAnnotation::ArrayParam(_) => Ty::Unknown,
             TypeAnnotation::Sum(id, owned) => Ty::Sum(id, owned),
             TypeAnnotation::Enum(id) => Ty::Enum(id),
             TypeAnnotation::Weak(id) => Ty::Weak(id),
@@ -394,10 +397,13 @@ fn check_with_budget(
         sums: program
             .enums()
             .iter()
-            .enumerate()
-            .map(|(i, def)| Sum {
-                family: crate::ast::Family::Named(i as u16),
-                cases: def.payloads.iter().copied().map(Ty::from).collect(),
+            .map(|def| Sum {
+                family: def.family,
+                cases: if def.payloads.iter().any(|t| t.parameter().is_some()) {
+                    vec![]
+                } else {
+                    def.payloads.iter().copied().map(Ty::from).collect()
+                },
             })
             .collect(),
         enums: program.enums(),
@@ -597,11 +603,11 @@ impl<'a> Checked<'a> {
         });
         self.roots.push(ctx.scope);
         let outer_types = std::mem::replace(&mut self.active_types, bindings.to_vec());
-        self.results.push(
-            def.result
-                .map(|t| generics::resolve(t, &self.active_types, def.span))
-                .transpose()?,
-        );
+        let result = def
+            .result
+            .map(|t| self.annotation(t, None, def.span))
+            .transpose()?;
+        self.results.push(result);
         self.instances.insert(key, ctx.function);
         let falls_through = self.statements(ctx, def.body)?;
         self.active_types = outer_types;
@@ -688,10 +694,19 @@ impl<'a> Checked<'a> {
                     require(ty, actual, p.span, "match pattern")?;
                 }
                 let key = match &p.kind {
-                    ExprKind::Case(family, tag, _) => {
+                    ExprKind::Case(family, tag, binding) => {
                         match ty {
                             Ty::Unknown => {}
-                            Ty::Sum(id, _) if self.sums[id as usize].family == *family => {}
+                            Ty::Sum(id, _) if self.sums[id as usize].family == *family => {
+                                let unit = self.sums[id as usize].cases[*tag as usize] == Ty::Nil;
+                                if unit == binding.is_some() {
+                                    return Err(Diagnostic::new(
+                                        "E4600",
+                                        p.span,
+                                        "pattern payload does not match the variant",
+                                    ));
+                                }
+                            }
                             _ => {
                                 return Err(Diagnostic::new(
                                     "E4204",
@@ -787,7 +802,7 @@ impl<'a> Checked<'a> {
                 constant,
             } => {
                 let hint = annotation
-                    .map(|t| generics::resolve(t, &self.active_types, stmt.span))
+                    .map(|t| self.annotation(t, None, stmt.span))
                     .transpose()?;
                 let actual = self.contextual(ctx, init, hint)?;
                 let ty = hint.unwrap_or(actual);
@@ -967,14 +982,7 @@ impl<'a> Checked<'a> {
             ExprKind::Integer(_) => Ok(Ty::Int),
             ExprKind::Case(family, tag, value) => {
                 self.collections = true;
-                let crate::ast::Family::Named(id) = *family;
-                let sum = &self.sums[id as usize];
-                let ty = sum.ty(id);
-                let payload = sum.cases[*tag as usize];
-                if let Some(v) = value {
-                    let actual = self.contextual(ctx, v, Some(payload))?;
-                    self.require(payload, actual, v.span, "variant payload")?;
-                }
+                let ty = self.case_type(ctx, *family, *tag, value.as_deref(), hint, expr.span)?;
                 self.packed.insert((ctx.function, expr.span.start), ty);
                 Ok(ty)
             }

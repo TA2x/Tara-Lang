@@ -26,6 +26,7 @@ pub enum TypeAnnotation {
     ArrayParam(u8),
     Enum(u16),
     Sum(u16, bool),
+    Template(u16),
     Record(u16, bool),
     Object(u16),
     Weak(u16),
@@ -329,10 +330,13 @@ impl MatchArm {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Family {
     Named(u16),
+    Option,
+    Result,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct EnumDef {
+    pub family: Family,
     pub payloads: Vec<TypeAnnotation>,
     pub name: Rc<str>,
     pub variants: Vec<Rc<str>>,
@@ -340,7 +344,9 @@ pub struct EnumDef {
 
 impl EnumDef {
     pub fn annotation(&self, id: u16) -> TypeAnnotation {
-        if self.payloads.is_empty() {
+        if self.payloads.iter().any(|p| p.parameter().is_some()) {
+            TypeAnnotation::Template(id)
+        } else if self.payloads.is_empty() {
             TypeAnnotation::Enum(id)
         } else {
             TypeAnnotation::Sum(

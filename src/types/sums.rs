@@ -1,0 +1,134 @@
+//! Intern concrete Option and Result layouts alongside named payload enums.
+//! Variant zero is the success path for both built-in families.
+use super::*;
+use crate::ast::Family;
+
+impl Checked<'_> {
+    fn intern_sum(&mut self, family: Family, cases: [Ty; 2], span: Span) -> Result<Ty, Diagnostic> {
+        if cases.contains(&Ty::Unknown) {
+            return Ok(Ty::Unknown);
+        }
+        if cases
+            .iter()
+            .any(|t| t.view() || matches!(t, Ty::Function(_) | Ty::Sum(..)))
+        {
+            return Err(Diagnostic::new(
+                "E4600",
+                span,
+                "expected a non-nested payload, not a view or function",
+            ));
+        }
+        if let Some((id, sum)) = self
+            .sums
+            .iter()
+            .enumerate()
+            .find(|(_, s)| s.family == family && s.cases == cases)
+        {
+            return Ok(sum.ty(id as u16));
+        }
+        if self.sums.len() >= 4096 {
+            return Err(Diagnostic::new(
+                "E4005",
+                span,
+                "enum specialization limit exceeded",
+            ));
+        }
+        let id = self.sums.len() as u16;
+        let sum = Sum {
+            family,
+            cases: cases.to_vec(),
+        };
+        let ty = sum.ty(id);
+        self.sums.push(sum);
+        Ok(ty)
+    }
+
+    pub(super) fn annotation(
+        &mut self,
+        ty: TypeAnnotation,
+        bindings: Option<&[Ty]>,
+        span: Span,
+    ) -> Result<Ty, Diagnostic> {
+        let bindings = bindings.unwrap_or(&self.active_types);
+        let TypeAnnotation::Template(id) = ty else {
+            return generics::resolve(ty, bindings, span);
+        };
+        let def = &self.enums[id as usize];
+        let success = generics::resolve(def.payloads[0], bindings, span)?;
+        let error = generics::resolve(def.payloads[1], bindings, span)?;
+        if success == Ty::Nil || (def.family == Family::Result && error == Ty::Nil) {
+            return Err(Diagnostic::new(
+                "E4600",
+                span,
+                "a type parameter cannot supply an empty payload",
+            ));
+        }
+        self.intern_sum(def.family, [success, error], span)
+    }
+
+    pub(super) fn case_type(
+        &mut self,
+        ctx: Context,
+        family: Family,
+        tag: u16,
+        value: Option<&Expr>,
+        hint: Option<Ty>,
+        span: Span,
+    ) -> Result<Ty, Diagnostic> {
+        let id = match (family, hint) {
+            (Family::Named(id), _) => id,
+            (_, Some(Ty::Sum(id, _))) if self.sums[id as usize].family == family => id,
+            (_, Some(Ty::Unknown))
+                if !self.active_types.is_empty() && self.active_types.contains(&Ty::Unknown) =>
+            {
+                if let Some(v) = value {
+                    self.expr(ctx, v)?;
+                }
+                return Ok(Ty::Unknown);
+            }
+            (_, _) if tag == 0 => {
+                let success = if let Some(v) = value {
+                    let ty = self.expr(ctx, v)?;
+                    if ty == Ty::Nil {
+                        return Err(Diagnostic::new(
+                            "E4600",
+                            span,
+                            "use None or Ok() for an empty case",
+                        ));
+                    }
+                    ty
+                } else {
+                    Ty::Nil
+                };
+                let error = if family == Family::Result {
+                    Ty::Str
+                } else {
+                    Ty::Nil
+                };
+                return self.intern_sum(family, [success, error], span);
+            }
+            _ => {
+                return Err(Diagnostic::new(
+                    "E4601",
+                    span,
+                    "add an Option<T> or Result<T, E> annotation to specify the success type",
+                ))
+            }
+        };
+        let sum = &self.sums[id as usize];
+        let ty = sum.ty(id);
+        let expected = sum.cases[tag as usize];
+        if (expected == Ty::Nil) == value.is_some() {
+            return Err(Diagnostic::new(
+                "E4600",
+                span,
+                "payload does not match this variant",
+            ));
+        }
+        if let Some(v) = value {
+            let actual = self.contextual(ctx, v, Some(expected))?;
+            self.require(expected, actual, v.span, "variant payload")?;
+        }
+        Ok(ty)
+    }
+}

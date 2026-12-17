@@ -69,8 +69,10 @@ impl<'src> Parser<'src> {
     fn parse_enum(&mut self) -> Result<(), Diagnostic> {
         self.advance();
         let name = self.expect_ident()?;
-        if matches!(&*name, "Array" | "Weak")
-            || self.record(&name).is_some()
+        if matches!(
+            &*name,
+            "Array" | "Weak" | "Option" | "Result" | "Some" | "None" | "Ok" | "Err"
+        ) || self.record(&name).is_some()
             || self.enumeration(&name).is_some()
             || self.enums.len() >= 4096
         {
@@ -114,6 +116,7 @@ impl<'src> Parser<'src> {
             payloads = vec![];
         }
         self.enums.push(crate::ast::EnumDef {
+            family: Family::Named(self.enums.len() as u16),
             name,
             variants,
             payloads,
@@ -142,8 +145,10 @@ impl<'src> Parser<'src> {
         let mut private = std::collections::HashSet::new();
         self.advance();
         let name = self.expect_ident()?;
-        if matches!(&*name, "Array" | "Weak")
-            || self.record(&name).is_some()
+        if matches!(
+            &*name,
+            "Array" | "Weak" | "Option" | "Result" | "Some" | "None" | "Ok" | "Err"
+        ) || self.record(&name).is_some()
             || self.enumeration(&name).is_some()
             || self.records.len() >= 4096
         {
@@ -858,10 +863,13 @@ impl<'src> Parser<'src> {
         }
         let (params, return_type) = self.signature(legacy_type)?;
         for (i, t) in self.generics.iter().enumerate() {
-            if !params
-                .iter()
-                .any(|p| p.annotation.and_then(TypeAnnotation::parameter) == Some(i))
-            {
+            if !params.iter().any(|p| match p.annotation {
+                Some(TypeAnnotation::Template(id)) => self.enums[id as usize]
+                    .payloads
+                    .iter()
+                    .any(|t| t.parameter() == Some(i)),
+                other => other.and_then(TypeAnnotation::parameter) == Some(i),
+            }) {
                 return Err(Diagnostic::new(
                     "E4500",
                     t.span,
@@ -891,8 +899,10 @@ impl<'src> Parser<'src> {
         loop {
             let span = self.current.span;
             let name = self.expect_ident()?;
-            if matches!(&*name, "Array" | "Weak")
-                || self.record(&name).is_some()
+            if matches!(
+                &*name,
+                "Array" | "Weak" | "Option" | "Result" | "Some" | "None" | "Ok" | "Err"
+            ) || self.record(&name).is_some()
                 || self.enumeration(&name).is_some()
                 || self.type_variable(&name).is_some()
             {
@@ -1046,7 +1056,73 @@ impl<'src> Parser<'src> {
         })
     }
 
+    fn close_type(&mut self) -> Result<(), Diagnostic> {
+        // In `Array<byte>=array()` the lexer combines the bracket and assignment.
+        if self.check(&TokenKind::GreaterEqual) {
+            self.current.kind = TokenKind::Equal;
+            self.current.span.start += 1;
+        } else {
+            self.expect(TokenKind::Greater)?;
+        }
+        Ok(())
+    }
+
+    fn payload_type(&mut self, allow_void: bool) -> Result<TypeAnnotation, Diagnostic> {
+        if matches!(self.peek_kind(),TokenKind::Identifier(name) if matches!(&**name,"Option"|"Result"))
+        {
+            return Err(self.error("nested payload enums are not supported"));
+        }
+        let ty = self.parse_type_annotation()?;
+        if matches!(ty, TypeAnnotation::Sum(..)) || (!allow_void && ty == TypeAnnotation::Void) {
+            return Err(self.error("expected a non-nested payload type"));
+        }
+        Ok(ty)
+    }
+
     fn parse_type_annotation(&mut self) -> Result<TypeAnnotation, Diagnostic> {
+        if matches!(self.peek_kind(),TokenKind::Identifier(name) if matches!(&**name,"Option"|"Result"))
+        {
+            let result = matches!(self.peek_kind(),TokenKind::Identifier(n) if &**n=="Result");
+            self.advance();
+            self.expect(TokenKind::Less)?;
+            let success = self.payload_type(result)?;
+            let error = if !result {
+                TypeAnnotation::Void
+            } else if self.check(&TokenKind::Comma) {
+                self.advance();
+                self.payload_type(false)?
+            } else {
+                TypeAnnotation::Str
+            };
+            self.close_type()?;
+            let family = if result {
+                Family::Result
+            } else {
+                Family::Option
+            };
+            let payloads = [success, error];
+            if let Some((i, def)) = self
+                .enums
+                .iter()
+                .enumerate()
+                .find(|(_, d)| d.family == family && d.payloads == payloads)
+            {
+                return Ok(def.annotation(i as u16));
+            }
+            if self.enums.len() >= 4096 {
+                return Err(self.error("enum type limit exceeded"));
+            }
+            let id = self.enums.len() as u16;
+            let def = crate::ast::EnumDef {
+                name: if result { "#Result" } else { "#Option" }.into(),
+                family,
+                variants: vec![],
+                payloads: payloads.to_vec(),
+            };
+            let ty = def.annotation(id);
+            self.enums.push(def);
+            return Ok(ty);
+        }
         if matches!(self.peek_kind(), TokenKind::Identifier(name) if matches!(&**name,"Array"|"Weak"))
         {
             let weak = matches!(self.peek_kind(), TokenKind::Identifier(name) if &**name=="Weak");
@@ -1082,14 +1158,7 @@ impl<'src> Parser<'src> {
                 self.advance();
                 TypeAnnotation::Array(element)
             };
-            // In `Array<byte>=array()` the lexer combines the closing
-            // bracket and the assignment. Leave the assignment for parse_make.
-            if self.check(&TokenKind::GreaterEqual) {
-                self.current.kind = TokenKind::Equal;
-                self.current.span.start += 1;
-            } else {
-                self.expect(TokenKind::Greater)?;
-            }
+            self.close_type()?;
             return Ok(annotation);
         }
         let annotation = match self.peek_kind() {
@@ -1298,10 +1367,11 @@ impl<'src> Parser<'src> {
             return Ok(Box::default());
         }
         let start = self.advance();
+        let original_enums = self.enums.len();
         let mut types = vec![];
         while self.peek_is_type()
             || matches!(self.peek_kind(),TokenKind::Identifier(name)
-            if matches!(&**name, "Array" | "Weak") || self.type_variable(name).is_some()
+            if matches!(&**name, "Array" | "Weak" | "Option" | "Result") || self.type_variable(name).is_some()
             || self.record(name).is_some() || self.enumeration(name).is_some())
         {
             let Ok(ty) = self.parse_type_annotation() else {
@@ -1334,6 +1404,7 @@ impl<'src> Parser<'src> {
             }
             self.advance();
         }
+        self.enums.truncate(original_enums);
         self.lexer.rewind_after(&start);
         self.current = start;
         Ok(Box::default())
@@ -1353,6 +1424,10 @@ impl<'src> Parser<'src> {
         }
         let payload = if required {
             self.advance();
+            if family == Family::Result && tag == 0 && self.check(&TokenKind::RightParen) {
+                self.advance();
+                return Ok(ExprKind::Case(family, tag, None));
+            }
             let value = self.parse_expr()?;
             self.expect(TokenKind::RightParen)?;
             Some(Box::new(value))
@@ -1417,6 +1492,13 @@ impl<'src> Parser<'src> {
                     TokenKind::Identifier(n) => n,
                     _ => unreachable!(),
                 };
+                match &*name {
+                    "Some" => return self.case(Family::Option, 0, true),
+                    "None" => return self.case(Family::Option, 1, false),
+                    "Ok" => return self.case(Family::Result, 0, true),
+                    "Err" => return self.case(Family::Result, 1, true),
+                    _ => {}
+                }
                 if let Some(id) = self.enumeration(&name) {
                     self.expect(TokenKind::Dot)?;
                     let span = self.current.span;

@@ -46,7 +46,12 @@ impl Value<'_> {
             (Some(TypeAnnotation::Float), _) => "float",
             (Some(TypeAnnotation::Bool), _) => "bool",
             (Some(TypeAnnotation::Char), _) => "char",
-            (Some(TypeAnnotation::Enum(_) | TypeAnnotation::Sum(..)), _) => "enum",
+            (
+                Some(
+                    TypeAnnotation::Enum(_) | TypeAnnotation::Sum(..) | TypeAnnotation::Template(_),
+                ),
+                _,
+            ) => "enum",
             (Some(TypeAnnotation::Record(..)), _) => "struct",
             (Some(TypeAnnotation::Array(_)), _) => "Array",
             (Some(TypeAnnotation::Text), _) => "Text",

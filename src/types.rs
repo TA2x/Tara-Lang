@@ -980,6 +980,11 @@ impl<'a> Checked<'a> {
         }
         match &expr.kind {
             ExprKind::Integer(_) => Ok(Ty::Int),
+            ExprKind::Propagate(value) => {
+                self.collections = true;
+                let ty = self.expr(ctx, value)?;
+                self.propagation(ty, self.results[ctx.function], expr.span)
+            }
             ExprKind::Case(family, tag, value) => {
                 self.collections = true;
                 let ty = self.case_type(ctx, *family, *tag, value.as_deref(), hint, expr.span)?;

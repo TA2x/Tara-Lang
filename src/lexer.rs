@@ -108,6 +108,10 @@ impl<'src> Lexer<'src> {
                     self.advance();
                     TokenKind::Colon
                 }
+                Some('?') => {
+                    self.advance();
+                    TokenKind::Question
+                }
                 Some('.') => {
                     self.advance();
                     TokenKind::Dot

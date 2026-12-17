@@ -4,6 +4,48 @@ use super::*;
 use crate::ast::Family;
 
 impl Checked<'_> {
+    pub(super) fn propagation(
+        &self,
+        source: Ty,
+        result: Option<Ty>,
+        span: Span,
+    ) -> Result<Ty, Diagnostic> {
+        let input = match source {
+            Ty::Sum(id, _) if !matches!(self.sums[id as usize].family, Family::Named(_)) => {
+                &self.sums[id as usize]
+            }
+            Ty::Unknown => return Ok(Ty::Unknown),
+            _ => {
+                return Err(Diagnostic::new(
+                    "E4602",
+                    span,
+                    "? needs an Option or Result value",
+                ))
+            }
+        };
+        match result {
+            Some(Ty::Unknown) => {}
+            Some(Ty::Sum(id, _)) => {
+                let target = &self.sums[id as usize];
+                if input.family != target.family || input.cases[1] != target.cases[1] {
+                    return Err(Diagnostic::new(
+                        "E4602",
+                        span,
+                        "? requires the same Option or Result family and the same error type",
+                    ));
+                }
+            }
+            _ => {
+                return Err(Diagnostic::new(
+                    "E4602",
+                    span,
+                    "declare an Option or Result return type to use ?",
+                ))
+            }
+        }
+        Ok(input.cases[0])
+    }
+
     fn intern_sum(&mut self, family: Family, cases: [Ty; 2], span: Span) -> Result<Ty, Diagnostic> {
         if cases.contains(&Ty::Unknown) {
             return Ok(Ty::Unknown);
@@ -56,7 +98,9 @@ impl Checked<'_> {
         let def = &self.enums[id as usize];
         let success = generics::resolve(def.payloads[0], bindings, span)?;
         let error = generics::resolve(def.payloads[1], bindings, span)?;
-        if success == Ty::Nil || (def.family == Family::Result && error == Ty::Nil) {
+        if (success == Ty::Nil && def.payloads[0] != TypeAnnotation::Void)
+            || (def.family == Family::Result && error == Ty::Nil)
+        {
             return Err(Diagnostic::new(
                 "E4600",
                 span,

@@ -399,6 +399,7 @@ impl Resolver<'_> {
             }
             ExprKind::Cast { operand, .. }
             | ExprKind::UnaryOp { operand, .. }
+            | ExprKind::Propagate(operand)
             | ExprKind::Grouped(operand) => self.expr(operand, depth + 1)?,
             ExprKind::Call {
                 callee,

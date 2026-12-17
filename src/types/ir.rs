@@ -531,6 +531,38 @@ impl<'p, 'a> Builder<'p, 'a> {
             return Ok(self.emit(Op::Fixed(n), Ty::Fixed(n.kind())));
         }
         Ok(match &expr.kind {
+            ExprKind::Propagate(value) => {
+                // The failure edge exits this frame. Even when the success
+                // type changes, only the active error payload is transferred.
+                let source = self.expr(scope, value)?;
+                let Ty::Sum(id, _) = self.ty(source) else {
+                    return Err("expected Option or Result".into());
+                };
+                let cases = &self.plan.sums[id as usize].cases;
+                let test = self.emit(Op::IsCase(source, 0), Ty::Bool);
+                let failure = self.new_block();
+                let success = self.new_block();
+                self.finish(End::Branch(test, Edge::to(success), Edge::to(failure)));
+                self.at = failure;
+                let error = if self.ty(source) == self.function.result {
+                    source
+                } else {
+                    let payload = if cases[1] == Ty::Nil {
+                        None
+                    } else {
+                        Some(self.emit(Op::Unpack(source, 1), cases[1]))
+                    };
+                    self.emit(Op::Pack(1, payload), self.function.result)
+                };
+                self.finish(End::Return(Some(error)));
+                self.at = success;
+                if cases[0] == Ty::Nil {
+                    self.discard(source);
+                    self.emit(Op::Constant(&ExprKind::Nil), Ty::Nil)
+                } else {
+                    self.emit(Op::Unpack(source, 0), cases[0])
+                }
+            }
             ExprKind::Case(_, tag, payload) => {
                 let value = payload.as_ref().map(|v| self.expr(scope, v)).transpose()?;
                 let ty = self.plan.packed[&(self.instance, expr.span.start)];

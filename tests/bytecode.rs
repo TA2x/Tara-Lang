@@ -1782,3 +1782,90 @@ fn required_annotations_and_payload_contracts_are_checked() {
         );
     }
 }
+
+#[test]
+fn propagation_runs_once_changes_success_type_and_skips_remaining_work() {
+    let case = Case::new(
+        r#"
+        enum Reason { Negative, Zero }
+        func check(n:int):Result<int,Reason>{
+            show("check ",n)
+            if(n<0){return Err(Reason.Negative)}
+            if(n==0){return Err(Reason.Zero)}
+            return Ok(n)
+        }
+        func permit(n:int):Result<void,Reason>{
+            make v=check(n)?
+            show("pass ",v)
+            return Ok()
+        }
+        func ready(n:int):Result<String,Reason>{
+            permit(n)?
+            return Ok("ready")
+        }
+        func report(n:int) {
+            match ready(n) { Ok(msg)=>{show(msg)} Err(e)=>{show(e)} }
+        }
+        func forward<E>(r:Result<void,E>):Result<void,E>{ r? return Ok() }
+        match forward(permit(0)){ Ok()=>{} Err(reason)=>{show(reason)} }
+        report(4)
+        report(0)
+        report(-2)
+        func twice<T:Number>(n:Option<T>):Option<T>{
+            make v=n?
+            return Some(v+v)
+        }
+        match twice(Some(3)){Some(x)=>{show(x)} None=>{}}
+        match twice<int>(None){Some(x)=>{show(x)} None=>{show("empty")}}
+    "#,
+    );
+    let out = case.compare();
+    success(&out);
+    assert_eq!(
+        out.stdout,
+        b"check 0\nZero\ncheck 4\npass 4\nready\ncheck 0\nZero\ncheck -2\nNegative\n6\nempty\n"
+    );
+}
+
+#[test]
+fn propagation_preserves_owners_and_short_circuit_order() {
+    let case = Case::new(
+        r#"
+        func data(ok:bool):Result<Array<byte>>{
+            if(ok){return Ok(array(41,42))}
+            return Err("missing")
+        }
+        func total(ok:bool):Result<byte>{
+            make a=data(ok)?
+            return Ok(get(a,0)+get(a,1))
+        }
+        func check(flag:bool):Result<bool> {
+            return Ok(flag and total(false)? > 0)
+        }
+        match total(true){ Ok(b)=>{show(b)} Err(msg)=>{show(msg)} }
+        match total(false){ Ok(b)=>{show(b)} Err(msg)=>{show(msg)} }
+        match check(false){ Ok(b)=>{show(b)} Err(msg)=>{show(msg)} }
+        match check(true){ Ok(b)=>{show(b)} Err(msg)=>{show(msg)} }
+    "#,
+    );
+    let out = case.compare();
+    success(&out);
+    assert_eq!(out.stdout, b"83\nmissing\nfalse\nmissing\n");
+}
+
+#[test]
+fn propagation_rejects_incompatible_boundaries() {
+    for s in [
+        "make x=Some(1)?",
+        "func f():int{return Some(1)?}",
+        "func f():Result<int>{return Ok(1?)}",
+        "func f():Option<int>{return Some(Ok(1)?)}",
+        "func f(v:Result<int,byte>):Result<int>{return Ok(v?)}",
+        "enum E{A(int),B} func f():Option<int>{return Some(E.A(2)?)}",
+    ] {
+        failure(
+            &Case::new(s).invoke(TARA, &["check", "input.tara"]),
+            "E4602",
+        );
+    }
+}

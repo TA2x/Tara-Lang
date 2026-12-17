@@ -1356,7 +1356,15 @@ impl<'src> Parser<'src> {
             ))
         } else {
             let span = self.current.span;
-            Ok(Expr::new(span, self.parse_primary()?))
+            let primary = Expr::new(span, self.parse_primary()?);
+            if self.check(&TokenKind::Question) {
+                Ok(Expr::new(
+                    self.advance().span,
+                    ExprKind::Propagate(Box::new(primary)),
+                ))
+            } else {
+                Ok(primary)
+            }
         }
     }
 

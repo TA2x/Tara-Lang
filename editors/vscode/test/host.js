@@ -90,7 +90,16 @@ async function run() {
   assert.ok(bounded.items.some(i => i.label === 'name' && i.kind === vscode.CompletionItemKind.Method));
   await replace('make x=Some(1)?');
   await waitFor(() => diagnostics().some(d => d.code === 'E4602'), 'invalid propagation');
-  const typed = 'func plus(n:Result<int>):Result<int>{return Ok(n?+1)}\nmatch plus(Ok(1)){Ok(v)=>{show(v)} Err(_)=>{}}\n' + shape + square + 'func twice<T:Number>(x:T):T{return x+x}\nshow(twice<int32>(9))\n' + 'make item:Shape=Square()\nshow(item.area())\n' + meter + 'make w: Weak<Meter> = weak(m)\nshow(alive(w), m.read())\n' + player + 'damage(25)\nenum Status { Active, Out }\n' +
+  const moduleFile = path.join(folder, 'players.tara');
+  await fs.writeFile(moduleFile, 'func hidden(){} public func bonus(n:int):int{return n+1}');
+  await replace('import players as team\nshow(team.');
+  const exports = await commands.executeCommand('vscode.executeCompletionItemProvider', doc.uri,
+    doc.positionAt(doc.getText().length));
+  assert.ok(exports.items.some(i => i.label === 'bonus'));
+  assert.ok(!exports.items.some(i => i.label === 'hidden'));
+  await replace('import players as team\nteam.hidden()');
+  await waitFor(() => diagnostics().some(d => d.code === 'E4703'), 'private module declaration');
+  const typed = 'from players import bonus\nshow(bonus(1))\n' + 'func plus(n:Result<int>):Result<int>{return Ok(n?+1)}\nmatch plus(Ok(1)){Ok(v)=>{show(v)} Err(_)=>{}}\n' + shape + square + 'func twice<T:Number>(x:T):T{return x+x}\nshow(twice<int32>(9))\n' + 'make item:Shape=Square()\nshow(item.area())\n' + meter + 'make w: Weak<Meter> = weak(m)\nshow(alive(w), m.read())\n' + player + 'damage(25)\nenum Status { Active, Out }\n' +
     'match Status.Active { Status.Active => { show(p.health) } Status.Out => {} }\n' +
     'public func showHealth(value: int32): void { show(value) }\n' +
     'make health: int32 = 100\nhealth -= 25\nshowHealth(health)\nmake bytes: Array<byte> = array(0, 255)\nshow(bytes)\n';

@@ -1,4 +1,12 @@
 {
+  "Import a module": {
+    "prefix": "import",
+    "body": "import ${1:utils.math} as ${2:math}$0"
+  },
+  "Import names from a module": {
+    "prefix": "from",
+    "body": "from ${1:player} import ${2:Player}$0"
+  },
   "Handle a Result": {
     "prefix": "matchresult",
     "body": ["match ${1:result} {", "\tOk(${2:value}) => { ${3:show($2)} }", "\tErr(${4:error}) => { ${5:show($4)} }", "}$0"]

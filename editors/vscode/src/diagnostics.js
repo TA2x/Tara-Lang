@@ -23,6 +23,11 @@ function diagnostic(doc, issue) {
       new vscode.Location(doc.uri, range(issue.previous)), 'Previous declaration',
     )];
   }
+  if (issue.dependency) {
+    item.relatedInformation = [new vscode.DiagnosticRelatedInformation(
+      new vscode.Location(vscode.Uri.file(issue.dependency.file), range(issue.dependency)), 'Error in imported module',
+    )];
+  }
   return item;
 }
 
@@ -64,7 +69,8 @@ function registerDiagnostics(context) {
       try {
         const compiler = await compilerFor(doc);
         if (!current()) return;
-        const issue = await check(compiler, doc.getText(), controller.signal);
+        const issue = await check(compiler, doc.getText(), controller.signal,
+          doc.uri.scheme === 'file' ? doc.uri.fsPath : undefined);
         if (!current()) return;
         latestWarning = undefined;
         collection.set(doc.uri, issue ? [diagnostic(doc, issue)] : []);
@@ -101,7 +107,15 @@ function registerDiagnostics(context) {
     workspace.onDidChangeTextDocument(e => {
       if (e.contentChanges.length) schedule(e.document, 'change');
     }),
-    workspace.onDidSaveTextDocument(doc => schedule(doc, 'save')),
+    workspace.onDidSaveTextDocument(doc => {
+      schedule(doc, 'save');
+      if (doc.languageId !== 'tara') return;
+      for (const other of workspace.textDocuments) {
+        if (other !== doc && other.languageId === 'tara' && /^\s*(?:import|from)\s/m.test(other.getText())) {
+          schedule(other, 'save');
+        }
+      }
+    }),
     workspace.onDidCloseTextDocument(forget),
     workspace.onDidGrantWorkspaceTrust(refresh),
     workspace.onDidChangeConfiguration(e => { if (e.affectsConfiguration('tara')) refresh(); }),

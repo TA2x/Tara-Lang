@@ -50,3 +50,21 @@ test('Tara compiler checks snapshots without executing user code', { skip: !fs.e
   await assert.rejects(run('show(1)'), { name:'AbortError' });
   assert.deepEqual(new Set(fs.readdirSync(os.tmpdir()).filter(n => n.startsWith('tara-vscode-'))), before);
 });
+
+test('unsaved projects use the real entry directory and link dependency errors', { skip: !fs.existsSync(binary) }, async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tara-project-'));
+  t.after(() => fs.rmSync(dir, {recursive:true, force:true}));
+  const entry = path.join(dir, 'unsaved.tara');
+  const lib = path.join(dir, 'values.tara');
+  const run = () => check(binary, '# example\nimport values\nshow(values.getValue())', new AbortController().signal, entry);
+  fs.writeFileSync(lib, 'public func getValue():int{return 3}');
+  assert.equal(await run(), undefined);
+  fs.writeFileSync(lib, 'public func getValue():int{\nreturn missing\n}');
+  const issue = await run();
+  assert.equal(issue.code, 'E2001');
+  assert.equal(issue.line, 1);
+  assert.equal(issue.dependency.line, 1);
+  assert.equal(issue.dependency.start, 7);
+  assert.equal(fs.realpathSync(issue.dependency.file), fs.realpathSync(lib));
+  assert.equal(fs.existsSync(entry), false);
+});

@@ -127,3 +127,14 @@ test('payloads are local to one arm and propagation stays attached', () => {
   assert.equal(format(source,'  '), output);
   assert.equal(format(output,'  '), output);
 });
+
+test('module aliases and public API completion stay separate from class members', () => {
+  const { imports, exported } = require('../src/modules');
+  const header = imports('# intro\nimport utils.ops as ops\nfrom model import Player as Hero, State\nmake x=1');
+  assert.equal(header.modules.get('ops'), 'utils.ops');
+  assert.deepEqual([...header.names.keys()], ['ops', 'Hero', 'State']);
+  const api = exported('public class Player { public func read(){} }\n# public func comment\nfunc hidden(){} public const max=3\npublic func twice<T>(x:T):T{return x}');
+  assert.deepEqual([...api], [['Player','Class'],['max','Constant'],['twice','Function']]);
+  assert.equal(format('from a.b import One as First,Two\nshow(ops.id<mod.One>(x))','  '),
+    'from a.b import One as First, Two\nshow(ops.id<mod.One>(x))');
+});

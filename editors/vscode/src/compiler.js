@@ -48,7 +48,22 @@ function parseError(stderr, source, file) {
   const lines = source.split(/\r?\n/);
   // Ownership errors can have a verifier context line before the diagnostic.
   for (let i = 0; i < output.length; i++) {
-    if (!output[i].startsWith(file + ':')) continue;
+    if (!output[i].startsWith(file + ':')) {
+      const other = output[i].match(/^(.+\.tara):(\d+):(\d+): (E\d+) \[[^\]]+\] (.*)$/);
+      if (!other || !path.isAbsolute(other[1])) continue;
+      const [, target, row, col, code, detail] = other;
+      const width = output[i + 2]?.match(/\^+$/)?.[0].length || 1;
+      const location = position([output[i + 1] || ''], 1, +col, width);
+      const relative = path.relative(path.dirname(file), target);
+      const module = relative.slice(0, -5).split(path.sep).join('.');
+      const line = lines.findIndex(s => {
+        const [verb, name] = s.trim().split(/[\s;]+/);
+        return ['import', 'from'].includes(verb) && module === name;
+      });
+      return { code, message: relative + ':' + row + ':' + col + ' ' + detail,
+        ...position(lines, line + 1, 1, lines[line]?.length),
+        dependency: { ...location, line: +row - 1, file: target } };
+    }
     const match = output[i].slice(file.length).match(/^:(\d+):(\d+): (E\d+) \[[^\]]+\] (.*)$/);
     if (!match) continue;
     const [, row, col, code, message] = match;
@@ -60,15 +75,29 @@ function parseError(stderr, source, file) {
   }
   const message = output[0].replaceAll(file + ': ', '').trim();
   if (!message || message.startsWith('Usage:')) {
-    throw new Error('This compiler does not support check. Use Tara 0.5 or later.');
+    throw new Error('This compiler does not support check. Use Tara 0.13 or later.');
   }
   return { message, ...position(lines, 1, 1) };
 }
 
-// Tara checks files. Give each revision a private snapshot so unsaved
-// text never replaces a source file, even when cancellation races a check.
-async function check(compiler, source, signal) {
+// Pass the real path for project resolution, but check the in-memory
+// revision. Untitled documents have no project, so use a private directory.
+async function check(compiler, source, signal, entry) {
   signal.throwIfAborted();
+  if (entry) {
+    try {
+      const job = execute(compiler, ['check', entry, '--stdin'], {
+        cwd: path.dirname(entry), signal, timeout: 10000, windowsHide: true, maxBuffer: 4 * 1024 * 1024,
+      });
+      // Cancellation can close the child pipe before the write finishes.
+      job.child.stdin?.on('error', () => {}).end(source);
+      await job;
+      return undefined;
+    } catch (error) {
+      if (error.code !== 1) throw error;
+      return parseError(error.stderr, source, entry);
+    }
+  }
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'tara-vscode-'));
   const file = path.join(dir, 'buffer.tara');
   try {

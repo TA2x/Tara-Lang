@@ -30,17 +30,10 @@ Tara build examples/modules/scoreboard.tara
 tvm examples/modules/scoreboard.tbc
 ```
 
-Both runs print the same report.
-
-```text
-Points per win = 3
-Lina scored 12
-Wins cannot be negative
-```
-
 ### Define a rule in `rules/points.tara`
 
 ```tara
+# Module rules/points.tara
 public const winPoints: int32 = 3
 
 func valid(wins: int32): bool {
@@ -60,6 +53,7 @@ use its value inside `total` without capturing a global variable.
 ### Use the rule in `players.tara`
 
 ```tara
+# Module players.tara
 from rules.points import total
 
 public struct Player {
@@ -92,6 +86,12 @@ func report(player: Competitor): void {
 show("Points per win = ", points.winPoints)
 report(Competitor("Lina", 4))
 report(Competitor("Omar", -1))
+```
+
+```text
+Points per win = 3
+Lina scored 12
+Wins cannot be negative
 ```
 
 `points` names a module and `Competitor` names a type. The same rules

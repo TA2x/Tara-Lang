@@ -431,7 +431,7 @@ fn ownership_errors_highlight_the_source_use() {
     );
 }
 
-// Treat each fenced Tara program in the guide as an independent example.
+// Module blocks supply dependencies for the next executable example.
 // Its next block gives exact stdout or a labeled compile-time/runtime error.
 #[test]
 fn language_guide_examples() {
@@ -442,12 +442,25 @@ fn language_guide_examples() {
             continue;
         }
         let guide = fs::read_to_string(&path).unwrap().replace("\r\n", "\n");
+        let mut dependencies = Vec::new();
         for example in guide.split("```tara\n").skip(1) {
             let (source, rest) = example
                 .split_once("\n```")
                 .expect("unterminated Tara example");
+            if let Some(module) = source.strip_prefix("# Module ") {
+                let (name, body) = module.split_once('\n').expect("missing module body");
+                assert!(std::path::Path::new(name)
+                    .components()
+                    .all(|c| matches!(c, std::path::Component::Normal(_))));
+                assert!(name.ends_with(".tara"));
+                dependencies.push((name, body));
+                continue;
+            }
             let rest = rest.trim_start();
             let case = Case::new(source);
+            for (name, body) in dependencies.drain(..) {
+                case.module(name, body);
+            }
             count += 1;
             eprintln!("{} example {count}\n{source}", path.display());
             let check = case.invoke(TARA, &["check", "input.tara"]);
@@ -476,6 +489,11 @@ fn language_guide_examples() {
                 assert_eq!(String::from_utf8(out.stdout).unwrap(), expected);
             }
         }
+        assert!(
+            dependencies.is_empty(),
+            "missing entry example in {}",
+            path.display()
+        );
     }
     assert!(count >= 50, "missing guide examples");
 }

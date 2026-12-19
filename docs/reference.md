@@ -1,6 +1,6 @@
 [Guide](README.md) / Language reference · [Commands and errors](tools.md)
 
-# Tara 0.12 language reference
+# Tara 0.13 language reference
 
 Use this page to look up syntax while writing a program. For complete
 examples, start with the [score report](README.md#build-a-score-report).
@@ -97,7 +97,11 @@ separates alternatives. The end of a grammar rule is marked with a
 semicolon. In Tara source, only the quoted semicolons represent tokens.
 
 ```text
-program     = { statement | record | class | trait | enumeration | ";" } ;
+program     = { import } { statement | ["public"] (record | class | trait | enumeration | constant) | ";" } ;
+import      = ("import" path [alias] | "from" path "import" name [alias] {"," name [alias]}) [";"] ;
+path        = name {"." name} ;
+alias       = "as" name ;
+constant    = "const" name [":" type] "=" expr ;
 record      = "struct" name "{" {name ":" type ["," | ";"]} {function} "}" ;
 class       = ["abstract"] "class" name [":" name {"," name}] "{" {field} [initializer] {method} "}" ;
 initializer = ["public"] "init" "(" [typed {"," typed}] ")" block ;
@@ -144,7 +148,11 @@ primary     = integer | float | string | character | numeric "(" expr ")" | "tru
             | name ["." name] [[typeArgs] "(" [arguments] ")"] | "(" expr ")" ;
 ```
 
-- `public` marks a file-level function, field or method. Ordinary class members default to private.
+- `public` exports a function, literal constant, struct, class, trait or enum.
+  Class members use their own visibility and default to private.
+  In expressions, patterns, bounds, base classes and type annotations, an
+  imported name can include a module prefix such as `players.Player`.
+  Imported files contain imports and declarations only. See [modules](modules.md).
   `init` and `super` are contextual. A class may name one base class first,
   then traits. See [inheritance](inheritance.md) for signature and constructor rules. See [classes](classes.md) for `self`, `weak`, `alive` and `upgrade`. The 0.5 prefix return annotation is
   accepted for compatibility. Numeric type names are single tokens.
@@ -177,7 +185,8 @@ cannot be treated as a guaranteed number of recursive calls.
 
 | Resource | Limit |
 | --- | --- |
-| Source span offsets | Unsigned 32-bit UTF-8 byte offsets |
+| Source span offsets | Unsigned 32-bit UTF-8 byte offsets, one extra byte per file for EOF |
+| Local modules | 1,024 files including the entry, 64 active files per import chain, 64 components per dotted path |
 | Enum declarations, templates and specializations | 4,096 entries, up to 1,024 variants per enum |
 | Parser nesting | 96 nested parsing operations |
 | Binary expression chain | 128 operators per chain, subject to the expression depth checks |
@@ -185,7 +194,7 @@ cannot be treated as a guaranteed number of recursive calls.
 | Interpreter execution depth | 128 nested evaluation steps |
 | Struct, class and trait declarations | 4,096 combined, 1,024 fields per layout including inherited fields |
 | Supertypes | 32 per class including inherited classes and traits |
-| Inherited initializer expansion | 4 MiB budget across the source file, charging inherited initializer spans and 16 bytes per field per layer |
+| Inherited initializer expansion | 4 MiB budget across the project, charging inherited initializer spans and 16 bytes per field per layer |
 | Generic signatures | 16 type parameters per function, 32 constraints per parameter |
 | Specialization work | 1,000,000 statement and expression visits across function bodies, including definition checks |
 | Function specializations | 4,096 per program including definition checks |
@@ -206,9 +215,9 @@ capacity, descriptors, stacks and other allocations. See
 
 ## Scope of this version
 
-A program consists of one `.tara` source file. Imports, packages,
+A program has one `.tara` entry file and optional local modules. Installed packages,
 multiple base classes, nested structs, nested payload enums, general-purpose file I/O, interactive input
-and native executable generation are outside 0.12. The compiler emits
+and native executable generation are outside 0.13. The compiler emits
 portable `.tbc` files. For the distribution format, see the
 [TBC 1.0 specification](bytecode.md#wire-format) and
 [TBC extensions](bytecode.md#tbc-11-extension).

@@ -4,7 +4,7 @@ See [Tara’s design principles and library plan](philosophy.md) for the decisio
 
 Tara supports procedural, object-oriented, functional, and generic programming
 as a design goal. The [language reference](reference.md) describes the syntax
-available in 0.12. Later entries here are plans, and their order may change.
+available in 0.13. Later entries here are plans, and their order may change.
 
 ## 0.6 · Scalar types and function signatures
 
@@ -14,8 +14,7 @@ interpreter and the TVM compiler use those decisions. TBC 1.2 adds portable
 constants and numeric instructions while keeping older bytecode readable.
 
 Use `func name(parameter: Type): Result` for both free functions and struct
-methods. `public` marks a file-level declaration. Visibility across files
-will take effect with the module system. The [function guide](functions.md#public-functions-and-captured-variables)
+methods. `public` marks a file-level declaration. The [module system](modules.md) uses it for visibility. The [function guide](functions.md#public-functions-and-captured-variables)
 shows how to write a working version of `damage` now.
 
 ## 0.7 · Packed collections
@@ -67,11 +66,17 @@ coverage, ownership and error types. [TBC 1.7](bytecode.md#tbc-17-extension)
 keeps scalar payloads in the existing slot. Try the
 [battery example](../examples/results.tara).
 
-## 0.13 onward · Libraries and production readiness
+## 0.13 · Local modules
+
+[Imports and aliases](modules.md) connect local files through explicit
+`public` declarations. The compiler resolves shared dependencies once
+and removes unused functions from the portable artifact. The
+[scoreboard](../examples/modules/scoreboard.tara) combines three files.
+
+## 0.14 onward · Libraries and production readiness
 
 | Milestone | Focus |
 | --- | --- |
-| 0.13 | Modules, Python-style imports, aliases, multi-file projects and visibility |
 | 0.14 | Versioned C ABI, Rust adapters and trusted native packages |
 | 0.15 | Core standard library, file and console I/O, collections and testing |
 | 0.16 | Integrated package manager, local and Git dependencies, lockfiles and a shared cache |

@@ -56,8 +56,8 @@ show(health)
 75
 ```
 
-`public` marks a file-level function in the IR. Programs are still single
-files, so it has no effect on visibility across files. Here `health` is a
+`public` lets another file [import a function](modules.md). Only the
+entry file can have a top-level `make`. Here `health` is a
 captured variable. For a portable equivalent, [pass health as a parameter
 and return the updated value](../examples/health.tara) or [make `damage` a method](records.md).
 
@@ -177,7 +177,7 @@ Here the base case stops recursion. This example assumes a nonnegative
 input. `21!` exceeds the integer range. For long sequences, a loop also
 avoids consuming a call frame per step. A call to a function defined later
 in the file fails name resolution, so mutually recursive forward calls
-are unavailable in 0.12.
+are unavailable in 0.13.
 
 ## Function names and aliases
 

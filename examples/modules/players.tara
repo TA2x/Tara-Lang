@@ -1,0 +1,10 @@
+from rules.points import total
+
+public struct Player {
+    name: String
+    wins: int32
+
+    func score(): Result<int32> {
+        return total(wins)
+    }
+}

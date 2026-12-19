@@ -6,7 +6,10 @@ use std::{fs, path::Path, process::Command};
 fn program_output_matches_snapshots() {
     let snapshots = Path::new("tests/expected");
     let mut seen = std::collections::HashSet::new();
-    for source in common::programs() {
+    for source in common::programs()
+        .into_iter()
+        .chain(["examples/modules/scoreboard.tara".into()])
+    {
         let snapshot = snapshots
             .join(source.file_stem().unwrap())
             .with_extension("stdout");

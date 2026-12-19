@@ -2103,3 +2103,22 @@ fn modules_prune_unused_code_but_keep_recursive_and_virtual_targets() {
     success(&out);
     assert_eq!(out.stdout, b"a\nb\n5\n");
 }
+
+#[test]
+fn modules_example_builds_from_an_unrelated_directory() {
+    let case = Case::new("");
+    let source = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/examples/modules/scoreboard.tara"
+    );
+    let expected = include_bytes!("expected/scoreboard.stdout");
+    for args in [&[source][..], &["run", source]] {
+        let out = case.invoke(TARA, args);
+        success(&out);
+        assert_eq!(out.stdout, expected);
+    }
+    success(&case.invoke(TARA, &["build", source, "-o", "board.tbc"]));
+    let out = case.invoke(TVM, &["board.tbc"]);
+    success(&out);
+    assert_eq!(out.stdout, expected);
+}

@@ -1,0 +1,10 @@
+public const winPoints: int32 = 3
+
+func valid(wins: int32): bool {
+    return wins >= 0
+}
+
+public func total(wins: int32): Result<int32> {
+    if (!valid(wins)) { return Err("Wins cannot be negative") }
+    return Ok(wins * winPoints)
+}

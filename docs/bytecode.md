@@ -2,12 +2,12 @@
 
 # Tara bytecode reference
 
-Tara compiles a source file into a portable binary file with the extension
+Tara compiles an entry file and its imports into a portable binary with the extension
 `.tbc`. The standalone virtual machine (`tvm`) checks the file before
 execution. The file contains no host pointers, native memory offsets or source
 paths. The bytecode version is independent of the language version.
 
-Tara 0.12 writes the lowest required version. The original scalar operations
+Tara 0.13 writes the lowest required version. The original scalar operations
 use TBC 1.0, text and `int64` arrays use [TBC 1.1](#tbc-11-extension), and fixed-width
 numbers, casts and characters use [TBC 1.2](#tbc-12-extension). Other array types
 require [TBC 1.3](#tbc-13-extension). Structs require [TBC 1.4](#tbc-14-extension). Classes and weak references use [TBC 1.5](#tbc-15-extension). Inheritance, abstract types and dispatch use [TBC 1.6](#tbc-16-extension).
@@ -20,6 +20,22 @@ to follow a program from source to instructions.
 specialization has concrete parameter, result and slot kinds. Calls use
 the selected function index. Type parameters and bounds require no runtime
 type arguments. The body can still use ordinary dispatch through a trait.
+
+## Linking local modules
+
+[Local imports](modules.md) require no new instructions or header fields.
+The compiler assigns each file a stable ID in dependency order. Qualified
+debug names such as `m0::step` contain no filesystem paths. Aliases resolve
+to the same declaration. The VM receives direct call indices or existing
+dispatch tables. Module constants use the regular constant pool.
+
+After verification, the multi-file linker walks calls from entry function
+zero, including struct method calls and every target of a reachable
+dispatch table. It removes unreachable functions, unused tables and
+their unused constants, preserves declaration order, rewrites indices
+and verifies the compacted module again. Shape, hierarchy and variant
+layouts keep their IDs, including unused layouts. The IR command shows
+the program before this step. Use `disassemble` to inspect the final file.
 
 ## Wire format
 

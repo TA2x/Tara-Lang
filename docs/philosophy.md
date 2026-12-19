@@ -37,7 +37,8 @@ developer predict the lifetime and cost of the second?
 
 ## Imports should look familiar
 
-Use the same forms for standard libraries, project files and installed
+[Local project files](modules.md) now support these four forms. Use the same
+forms in future for standard libraries and installed
 dependencies. No mandatory `std.` prefix. A dotted path follows a module
 hierarchy. For example, `utils.graphics` can refer to `utils/graphics.tara`.
 

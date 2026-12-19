@@ -1,0 +1,13 @@
+import rules.points as points
+from players import Player as Competitor
+
+func report(player: Competitor): void {
+    match player.score() {
+        Ok(n) => { show(player.name, " scored ", n) }
+        Err(message) => { show(message) }
+    }
+}
+
+show("Points per win = ", points.winPoints)
+report(Competitor("Lina", 4))
+report(Competitor("Omar", -1))

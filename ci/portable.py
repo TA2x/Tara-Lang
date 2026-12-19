@@ -19,6 +19,7 @@ def build(directory):
     compiler = Path("target/release/Tara").resolve()
     manifest = {}
     sources = sorted(Path("examples").glob("*.tara"))
+    sources.append(Path("examples/modules/scoreboard.tara"))
     sources.extend(sorted(Path("tests/fixtures").glob("*.tara")))
     for path in sources:
         artifact = directory / path.with_suffix(".tbc").name

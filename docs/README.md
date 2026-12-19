@@ -1,6 +1,6 @@
-# The Tara 0.12 language guide
+# The Tara 0.13 language guide
 
-Tara runs a single UTF-8 source file from top to bottom. You can start with
+Tara runs a UTF-8 entry file from top to bottom. You can start with
 one line, add types to functions where they help, and compile a program to
 portable bytecode when you want to share it.
 
@@ -14,6 +14,7 @@ portable bytecode when you want to share it.
 | Require matching types or a trait | [Generic functions and methods](generics.md) |
 | Share an object and control access | [Classes and weak references](classes.md) |
 | Share behavior across classes | [Inheritance and traits](inheritance.md) |
+| Split a project into files | [Modules, aliases and public declarations](modules.md) |
 | Handle a missing value or report an error | [Enum payloads, Option, Result and `?`](results.md) |
 | Model values and handle every case | [Structs, methods, enums and match](records.md) |
 | Store, edit and share data efficiently | [Arrays, text and ownership](collections.md) |
@@ -35,12 +36,12 @@ For a fresh checkout, run these commands in PowerShell or in a Linux or
 macOS shell.
 
 ```sh
-git clone https://github.com/TA2x/Tara-Lang.git
+git clone --branch integration/tara-0.13 https://github.com/TA2x/Tara-Lang.git
 cd Tara-Lang
 cargo build --locked --release
 ```
 
-If you already have a 0.12 checkout, run just the build command from the
+If you already have a 0.13 checkout, run just the build command from the
 repository root. Cargo creates two programs in `target/release`. **Tara**
 reads source files and compiles them. **tvm** runs compiled files.
 

@@ -715,7 +715,12 @@ pub fn bytecode(
     sources: &crate::project::Sources,
 ) -> Result<tara::Verified, String> {
     let module = compile(plan)?;
-    translate(plan, &module, sources)
+    let verified = translate(plan, &module, sources)?;
+    if sources.0.len() > 1 {
+        super::link::trim(verified)
+    } else {
+        Ok(verified)
+    }
 }
 
 pub(super) fn translate<'a>(

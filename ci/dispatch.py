@@ -3,6 +3,7 @@
 python ci/dispatch.py [--baseline /path/to/0.9/release]
 python ci/dispatch.py --generics
 python ci/dispatch.py --results
+python ci/dispatch.py --modules
 Times include startup, loading, verification and execution, excluding compilation.
 """
 import argparse
@@ -90,6 +91,23 @@ def generic_runs(temp, release):
     return {"concrete": [runner, direct], "generic": [runner, inferred]}
 
 
+def module_runs(temp, release):
+    runs = {}
+    definition = "public const one=1 public func step(n:int):int{return n+one}"
+    unused = "public func unused():String{return \"unused\"}"
+    (temp / "ops.tara").write_text(unused + " " + definition, encoding="utf-8")
+    for name, header in (("single", definition), ("imported", "from ops import step")):
+        path = temp / (name + ".tara")
+        path.write_text(f"{header}\nmake i=0 while(i<{LOOPS}){{i=step(i)}} show(i)", encoding="utf-8")
+        subprocess.run([binary(release, "Tara"), "build", path], check=True)
+        artifact = path.with_suffix(".tbc")
+        if b"unused" in artifact.read_bytes():
+            raise RuntimeError("unused module declaration was emitted")
+        print(f"{name}: {artifact.stat().st_size} bytes")
+        runs[name] = [binary(release, "tvm"), artifact]
+    return runs
+
+
 def result_runs(temp, release):
     runs = {}
     for name, body in {
@@ -117,6 +135,7 @@ def main():
     modes.add_argument("--baseline", type=Path)
     modes.add_argument("--generics", action="store_true")
     modes.add_argument("--results", action="store_true")
+    modes.add_argument("--modules", action="store_true")
     parser.add_argument("--rounds", type=int, default=9)
     args = parser.parse_args()
     if args.rounds < 1:
@@ -124,7 +143,9 @@ def main():
     with tempfile.TemporaryDirectory() as temp:
         runs = {}
         release = Path("target/release")
-        if args.results:
+        if args.modules:
+            runs = module_runs(Path(temp), release)
+        elif args.results:
             runs = result_runs(Path(temp), release)
         elif args.generics:
             runs = generic_runs(Path(temp), release)

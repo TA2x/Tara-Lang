@@ -435,3 +435,46 @@ fn result_propagation_has_constant_heap_and_moves_owned_payloads() {
     }
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn imported_calls_match_single_file_instructions_and_heap() {
+    use std::{fs, process::Command};
+    let dir = std::env::temp_dir().join(format!("tara-modules-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let def = "public const one=1 public func step(n:int):int{return n+one}";
+    fs::write(
+        dir.join("ops.tara"),
+        format!("public func unused():int{{return 99}} {def}"),
+    )
+    .unwrap();
+    let measure = |header: &str, rounds: usize| {
+        fs::write(
+            dir.join("main.tara"),
+            format!("{header}\nmake i=0 while(i<{rounds}){{i=step(i)}}"),
+        )
+        .unwrap();
+        assert!(Command::new(env!("CARGO_BIN_EXE_Tara"))
+            .current_dir(&dir)
+            .args(["build", "main.tara"])
+            .status()
+            .unwrap()
+            .success());
+        let m = verify(read(&dir.join("main.tbc")).unwrap()).unwrap();
+        HEAP.with(|meter| meter.set(Some((0, 0))));
+        let counts = count(&m, false);
+        let (remaining, peak) = HEAP.with(|meter| meter.take().unwrap());
+        assert_eq!(remaining, 0);
+        let mut module = m.into_module();
+        assert_eq!(module.functions.len(), 2);
+        // Only the debugging label has a file-specific prefix.
+        assert!(module.functions[1].name.ends_with("step"));
+        module.functions[1].name = "step".into();
+        (module, (counts, peak))
+    };
+    let imported = measure("from ops import step", 100_000);
+    assert_eq!(measure(def, 100_000), imported);
+    assert_eq!(measure("from ops import step", 1).1, imported.1);
+    let (_, (counts, peak)) = imported;
+    println!("{} allocations, {peak} peak live bytes", counts.allocations);
+    fs::remove_dir_all(dir).unwrap();
+}

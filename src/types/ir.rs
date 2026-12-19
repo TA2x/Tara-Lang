@@ -3,6 +3,7 @@
 //! reached from declarations or calls in emitted code are materialized.
 mod dump;
 mod emit;
+mod link;
 pub use emit::bytecode;
 mod validate;
 

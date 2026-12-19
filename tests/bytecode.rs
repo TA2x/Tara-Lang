@@ -2072,3 +2072,34 @@ fn modules_confine_symlinks_to_the_project_root() {
     symlink(other.0.join("input.tara"), case.0.join("sibling.tara")).unwrap();
     failure(&case.invoke(TARA, &["check", "input.tara"]), "E4701");
 }
+
+#[test]
+fn modules_prune_unused_code_but_keep_recursive_and_virtual_targets() {
+    let case = Case::new(
+        r#"
+        import players as p
+        func report(x:p.Named){show(x.name())}
+        report(p.A())
+        report(p.B())
+        show(p.count(5))
+    "#,
+    );
+    case.module(
+        "players.tara",
+        r#"
+        public func unused():String{return "large unused literal"}
+        public trait Named {func name():String}
+        public class A:Named { public func name():String{return "a"} }
+        public class B:Named { public func name():String{return "b"} }
+        public func count(n:int):int{if(n==0){return 0} return count(n-1)+1}
+    "#,
+    );
+    let bytes = fs::read(case.build()).unwrap();
+    let m = format::decode(&bytes).unwrap();
+    assert_eq!(m.dispatch.len(), 1);
+    assert!(!m.functions.iter().any(|f| f.name.ends_with("unused")));
+    assert!(!bytes.windows(6).any(|s| s == b"unused"));
+    let out = case.compare();
+    success(&out);
+    assert_eq!(out.stdout, b"a\nb\n5\n");
+}

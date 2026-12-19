@@ -4,6 +4,9 @@ use std::collections::VecDeque;
 
 pub struct Verified(Module);
 impl Verified {
+    pub fn into_module(self) -> Module {
+        self.0
+    }
     pub fn module(&self) -> &Module {
         &self.0
     }

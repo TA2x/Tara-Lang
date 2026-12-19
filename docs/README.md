@@ -35,7 +35,7 @@ For a fresh checkout, run these commands in PowerShell or in a Linux or
 macOS shell.
 
 ```sh
-git clone --branch integration/tara-0.12 https://github.com/TA2x/Tara-Lang.git
+git clone https://github.com/TA2x/Tara-Lang.git
 cd Tara-Lang
 cargo build --locked --release
 ```

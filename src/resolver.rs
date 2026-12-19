@@ -24,6 +24,7 @@ impl ResolvedProgram {
 
 pub fn resolve(mut program: Program) -> Result<ResolvedProgram, Diagnostic> {
     let mut resolver = Resolver {
+        modules: &program.modules,
         scopes: vec![HashMap::new()],
         function_root: 0,
         base_root: 0,
@@ -33,6 +34,7 @@ pub fn resolve(mut program: Program) -> Result<ResolvedProgram, Diagnostic> {
         records: &program.records,
     };
     resolver.statements(&mut program.stmts)?;
+    program.modules.clear();
     Ok(ResolvedProgram(program))
 }
 
@@ -48,6 +50,7 @@ enum Access {
 }
 
 struct Resolver<'a> {
+    modules: &'a std::collections::BTreeMap<u32, crate::ast::Bindings>,
     enums: &'a [crate::ast::EnumDef],
     records: &'a [crate::ast::RecordDef],
     scopes: Vec<HashMap<Rc<str>, Binding>>,
@@ -65,6 +68,18 @@ impl Resolver<'_> {
         loop_header: bool,
         constant: bool,
     ) -> Result<(), Diagnostic> {
+        if self
+            .modules
+            .range(..=span.start)
+            .next_back()
+            .is_some_and(|(_, m)| m.reserved.contains(name))
+        {
+            return Err(Diagnostic::new(
+                "E4704",
+                span,
+                format!("'{name}' is already bound to an import or type"),
+            ));
+        }
         if matches!(&**name, "Some" | "None" | "Ok" | "Err")
             || self.records.iter().any(|r| r.name == *name)
             || self.enums.iter().any(|e| e.name == *name)
@@ -154,7 +169,18 @@ impl Resolver<'_> {
                     return Err(Diagnostic::new("E4300", span, "cannot reassign self"));
                 }
             }
-            if let Some(binding) = scope.get(reference.text.as_ref()) {
+            // Only a file-scope lookup crosses the module boundary.
+            // A parameter or local with the same name still wins.
+            let key = if index == 0 {
+                self.modules
+                    .range(..=span.start)
+                    .next_back()
+                    .and_then(|(_, m)| m.globals.get(&reference.text))
+                    .unwrap_or(&reference.text)
+            } else {
+                &reference.text
+            };
+            if let Some(binding) = scope.get(key.as_ref()) {
                 // Preserve the parent's original choice of built-in if a
                 // global with that name appeared between the two classes.
                 if index == 0 && self.base_root != 0 && binding.declaration.start > span.start {
@@ -334,7 +360,7 @@ impl Resolver<'_> {
                 ..
             } => {
                 // Bind before checking the body so direct recursion works.
-                self.declare(name, stmt.span, false, false)?;
+                self.declare(name, stmt.span, false, name.contains("::"))?;
                 let outer = self.function_root;
                 let receiver = self.receiver;
                 let initializing = self.initializing;

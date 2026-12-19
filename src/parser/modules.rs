@@ -1,0 +1,382 @@
+//! Resolve imports statically. Only visible type names participate in parsing.
+//! Value lookup stays lexical until the resolver reaches the file scope.
+use super::*;
+use crate::{
+    diagnostic::Span,
+    project::{Import, Sources},
+};
+use std::collections::{HashMap, HashSet};
+
+type Names = HashMap<Rc<str>, Rc<str>>;
+
+use crate::ast::Bindings;
+
+#[derive(Default)]
+struct Exports {
+    names: Names,
+    types: HashSet<Rc<str>>,
+}
+impl Exports {
+    fn member(&self, name: &str, span: Span) -> Result<Rc<str>, Diagnostic> {
+        self.names.get(name).cloned().ok_or_else(|| {
+            Diagnostic::new(
+                "E4703",
+                span,
+                format!("no public declaration named '{name}' in this module"),
+            )
+        })
+    }
+}
+
+#[derive(Default)]
+struct Tree {
+    children: HashMap<Rc<str>, Rc<Tree>>,
+    exports: Option<Rc<Exports>>,
+}
+
+#[derive(Default)]
+pub(super) struct Namespace {
+    prefix: String,
+    imports: Tree,
+    types: Names,
+    values: Bindings,
+    exports: Exports,
+}
+
+fn conflict(name: &str, span: Span) -> Diagnostic {
+    Diagnostic::new(
+        "E4704",
+        span,
+        format!("'{name}' is already bound. Choose a different import alias"),
+    )
+}
+fn reserved(name: &str) -> bool {
+    matches!(
+        name,
+        "Some"
+            | "None"
+            | "Ok"
+            | "Err"
+            | "Option"
+            | "Result"
+            | "Array"
+            | "Weak"
+            | "self"
+            | "super"
+            | "import"
+            | "from"
+            | "as"
+    )
+}
+impl Namespace {
+    fn link(&mut self, import: &Import, exports: &Rc<Exports>) -> Result<(), Diagnostic> {
+        if import.members.is_empty() {
+            let path = import.alias.as_deref().unwrap_or(&import.path);
+            let first = path.split('.').next().unwrap();
+            if reserved(first) || self.values.reserved.contains(first) && !self.is_namespace(first)
+            {
+                return Err(conflict(first, import.span));
+            }
+            self.values.reserved.insert(first.into());
+            let mut tree = &mut self.imports;
+            for part in path.split('.') {
+                if tree.exports.is_some() {
+                    return Err(conflict(path, import.span));
+                }
+                tree = Rc::get_mut(tree.children.entry(part.into()).or_default())
+                    .expect("imports are linked before parsing");
+            }
+            if tree.exports.is_some() || !tree.children.is_empty() {
+                return Err(conflict(path, import.span));
+            }
+            tree.exports = Some(exports.clone());
+        } else {
+            for (name, local, span) in &import.members {
+                let symbol = exports.member(name, *span)?;
+                if reserved(local) || !self.values.reserved.insert(local.clone()) {
+                    return Err(conflict(local, *span));
+                }
+                if exports.types.contains(name) {
+                    self.types.insert(local.clone(), symbol);
+                } else {
+                    self.values.globals.insert(local.clone(), symbol);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn type_name<'a>(&'a self, name: &'a str) -> &'a str {
+        self.types.get(name).map_or(name, |n| n.as_ref())
+    }
+    pub(super) fn is_namespace(&self, name: &str) -> bool {
+        self.imports.children.contains_key(name)
+    }
+
+    fn symbol(&self, name: &Rc<str>) -> Rc<str> {
+        if self.prefix.is_empty() {
+            name.clone()
+        } else {
+            format!("{}{name}", self.prefix).into()
+        }
+    }
+
+    pub(super) fn define_type(&mut self, name: Rc<str>, span: Span) -> Result<Rc<str>, Diagnostic> {
+        if self.values.globals.contains_key(&name) || !self.values.reserved.insert(name.clone()) {
+            return Err(conflict(&name, span));
+        }
+        let symbol = self.symbol(&name);
+        self.types.insert(name, symbol.clone());
+        Ok(symbol)
+    }
+}
+
+impl<'src> Parser<'src> {
+    pub(super) fn word(&self, word: &str) -> bool {
+        matches!(self.peek_kind(),TokenKind::Identifier(n) if &**n==word)
+    }
+
+    fn alias(&mut self) -> Result<Option<Rc<str>>, Diagnostic> {
+        if !self.word("as") {
+            return Ok(None);
+        }
+        self.advance();
+        Ok(Some(self.expect_ident()?))
+    }
+
+    pub fn header(&mut self) -> Result<(Vec<Import>, usize), Diagnostic> {
+        let mut imports = Vec::new();
+        while self.word("import") || self.word("from") {
+            let selective = self.word("from");
+            self.advance();
+            let span = self.current.span;
+            let mut path = self.expect_ident()?.to_string();
+            let mut depth = 1;
+            while self.check(&TokenKind::Dot) {
+                depth += 1;
+                if depth > 64 {
+                    return Err(Diagnostic::new(
+                        "E4702",
+                        span,
+                        "module path exceeds 64 components",
+                    ));
+                }
+                self.advance();
+                path.push('.');
+                path.push_str(&self.expect_ident()?);
+            }
+            let mut members = Vec::new();
+            let mut alias = None;
+            if selective {
+                if !self.word("import") {
+                    return Err(self.error("expected import after the module path"));
+                }
+                self.advance();
+                loop {
+                    let at = self.current.span;
+                    let name = self.expect_ident()?;
+                    let local = self.alias()?.unwrap_or_else(|| name.clone());
+                    members.push((name, local, at));
+                    if !self.check(&TokenKind::Comma) {
+                        break;
+                    }
+                    self.advance();
+                }
+            } else {
+                alias = self.alias()?;
+            }
+            imports.push(Import {
+                path,
+                span,
+                members,
+                alias,
+                file: 0,
+            });
+            if self.check(&TokenKind::Semicolon) {
+                self.advance();
+            }
+        }
+        Ok((imports, self.current.span.start as usize))
+    }
+
+    // A module prefix can only denote a public symbol. Leave any further
+    // dot for ordinary enum patterns, fields and method calls.
+    pub(super) fn qualified(&mut self, name: Rc<str>, span: Span) -> Result<Rc<str>, Diagnostic> {
+        let Some(mut tree) = self.module.imports.children.get(&name).cloned() else {
+            return Ok(name);
+        };
+        loop {
+            self.expect(TokenKind::Dot)?;
+            let at = self.current.span;
+            let next = self.expect_ident()?;
+            if let Some(exports) = &tree.exports {
+                return exports.member(&next, at);
+            }
+            tree = tree.children.get(&next).cloned().ok_or_else(|| {
+                Diagnostic::new("E4703", span, format!("unknown imported module '{next}'"))
+            })?;
+        }
+    }
+
+    pub(super) fn type_ident(&mut self) -> Result<Rc<str>, Diagnostic> {
+        let span = self.current.span;
+        let name = self.expect_ident()?;
+        self.qualified(name, span)
+    }
+
+    pub fn project(sources: &'src Sources) -> Result<Program, Diagnostic> {
+        let mut parser = Self::new(Lexer::new(""));
+        let mut program = Program::new();
+        let mut exports = Vec::new();
+        for (id, file) in sources.0.iter().enumerate() {
+            let library = id + 1 < sources.0.len();
+            parser.lexer = Lexer::file(file);
+            parser.current = parser.lexer.next_token();
+            if sources.0.len() > 1 {
+                parser.module.prefix = format!("m{id}::");
+            }
+            for import in &file.imports {
+                parser.module.link(import, &exports[import.file])?;
+            }
+            parser.unit(&mut program, library)?;
+            let module = std::mem::take(&mut parser.module);
+            if sources.0.len() > 1 {
+                program.modules.insert(file.base, module.values);
+            }
+            exports.push(Rc::new(module.exports));
+        }
+        program.enums = parser.enums;
+        program.records = parser.records;
+        Ok(program)
+    }
+
+    #[cfg(test)]
+    pub fn parse_program(&mut self) -> Result<Program, Diagnostic> {
+        let mut program = Program::new();
+        self.unit(&mut program, false)?;
+        program.enums = std::mem::take(&mut self.enums);
+        program.records = std::mem::take(&mut self.records);
+        Ok(program)
+    }
+
+    fn unit(&mut self, program: &mut Program, library: bool) -> Result<(), Diagnostic> {
+        while !self.at_end() {
+            if self.check(&TokenKind::Semicolon) {
+                self.advance();
+                continue;
+            }
+            let span = self.current.span;
+            if self.word("import") || self.word("from") {
+                return Err(Diagnostic::new(
+                    "E4700",
+                    span,
+                    "put imports at the start of the file",
+                ));
+            }
+            let public = self.check(&TokenKind::Public);
+            if public {
+                self.advance();
+            }
+            let ty = match self.peek_kind() {
+                TokenKind::Enum => {
+                    self.parse_enum()?;
+                    Some(self.enums.last().unwrap().name.clone())
+                }
+                TokenKind::Struct | TokenKind::Class | TokenKind::Abstract | TokenKind::Trait => {
+                    self.parse_record(&mut program.stmts)?;
+                    Some(self.records.last().unwrap().name.clone())
+                }
+                _ => None,
+            };
+            if let Some(symbol) = ty {
+                if public {
+                    let name: Rc<str> = symbol.strip_prefix(&self.module.prefix).unwrap().into();
+                    self.module.exports.types.insert(name.clone());
+                    self.module.exports.names.insert(name, symbol);
+                }
+                continue;
+            }
+            if (public || library)
+                && !matches!(self.peek_kind(), TokenKind::Func | TokenKind::Const)
+            {
+                return Err(Diagnostic::new(
+                    "E4705",
+                    span,
+                    "expected 'func', 'const', 'struct', 'enum', 'class' or 'trait' at module scope",
+                ));
+            }
+            let mut stmt = self.parse_stmt()?;
+            if public {
+                stmt.span = span;
+            }
+            let name = match &mut stmt.kind {
+                StmtKind::FuncDef {
+                    name,
+                    public: export,
+                    ..
+                } => {
+                    *export = public;
+                    name
+                }
+                StmtKind::Make {
+                    name,
+                    constant,
+                    init,
+                    ..
+                } => {
+                    if (library || public) && (!*constant || !literal(init)) {
+                        return Err(Diagnostic::new("E4705",init.span,"use a scalar literal for a module constant or put the computation in a function"));
+                    }
+                    name
+                }
+                _ => {
+                    program.stmts.push(stmt);
+                    continue;
+                }
+            };
+            if !self.module.prefix.is_empty() && self.module.values.reserved.contains(name) {
+                return Err(conflict(name, span));
+            }
+            if library {
+                if reserved(name) {
+                    return Err(conflict(name, span));
+                }
+                let symbol = self.module.symbol(name);
+                if public {
+                    self.module
+                        .exports
+                        .names
+                        .insert(name.clone(), symbol.clone());
+                }
+                self.module
+                    .values
+                    .globals
+                    .insert(name.clone(), symbol.clone());
+                *name = symbol;
+            }
+            program.stmts.push(stmt);
+        }
+        Ok(())
+    }
+}
+
+pub fn literal(expr: &Expr) -> bool {
+    match &expr.kind {
+        ExprKind::Integer(_)
+        | ExprKind::Wide(_)
+        | ExprKind::Float(_)
+        | ExprKind::StringLit(_)
+        | ExprKind::Boolean(_)
+        | ExprKind::Char(_)
+        | ExprKind::Nil
+        | ExprKind::Variant(..) => true,
+        ExprKind::UnaryOp {
+            op: UnOp::Neg,
+            operand,
+        } => matches!(
+            operand.kind,
+            ExprKind::Integer(_) | ExprKind::Wide(_) | ExprKind::Float(_)
+        ),
+        _ => false,
+    }
+}

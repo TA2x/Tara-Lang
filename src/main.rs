@@ -3,16 +3,16 @@ mod diagnostic;
 mod interpreter;
 mod lexer;
 mod parser;
+mod project;
 mod resolver;
 mod token;
 mod types;
 
 use interpreter::Interpreter;
-use lexer::Lexer;
 use parser::Parser;
 use std::{
     env, fs,
-    io::{self, Write},
+    io::{self, Read, Write},
     path::Path,
     process,
 };
@@ -60,6 +60,7 @@ fn main() {
         [command, path] if matches!(command.as_str(), "check" | "ir" | "build" | "run") => {
             (path, command.as_str(), None)
         }
+        [command, path, flag] if command == "check" && flag == "--stdin" => (path, "check", None),
         [command, path, flag, out] if command == "build" && flag == "-o" => {
             (path, "build", Some(out))
         }
@@ -77,7 +78,13 @@ fn main() {
         process::exit(1);
     }
 
-    let source = match fs::read_to_string(path) {
+    let input = if mode == "check" && args.len() == 4 {
+        let mut text = String::new();
+        io::stdin().read_to_string(&mut text).map(|_| text)
+    } else {
+        fs::read_to_string(path)
+    };
+    let source = match input {
         Ok(s) => s,
         Err(err) => {
             eprintln!("Error reading '{}': {}", path, err);
@@ -89,21 +96,26 @@ fn main() {
         eprintln!("Source exceeds the 4 GiB span limit");
         process::exit(1);
     }
-    let program = match Parser::new(Lexer::new(&source))
-        .parse_program()
-        .and_then(resolver::resolve)
-    {
+    let mut sources = project::Sources::load(path, source).unwrap_or_else(|err| {
+        eprintln!("{err}");
+        process::exit(1);
+    });
+    let program = match Parser::project(&sources).and_then(resolver::resolve) {
         Ok(p) => p,
         Err(err) => {
-            eprintln!("{}", err.render(path, &source));
+            eprintln!("{}", err.report(&sources));
             process::exit(1);
         }
     };
 
+    // The parser has linked all names. Diagnostics need only file spans and text.
+    for file in &mut sources.0 {
+        file.imports = Vec::new();
+    }
     let mut checked = match types::check(&program) {
         Ok(checked) => checked,
         Err(err) => {
-            eprintln!("{}", err.render(path, &source));
+            eprintln!("{}", err.report(&sources));
             process::exit(1);
         }
     };
@@ -113,7 +125,7 @@ fn main() {
             eprintln!("Output must have a .tbc extension");
             process::exit(1);
         }
-        let result = types::ir::bytecode(&checked, path, &source)
+        let result = types::ir::bytecode(&checked, &sources)
             .and_then(|verified| tara::format::encode(verified.module()))
             .and_then(|bytes| {
                 save(&destination, &bytes).map_err(|e| format!("{}: {e}", destination.display()))
@@ -125,10 +137,10 @@ fn main() {
         return;
     }
     if mode == "run" || (mode == "ast" && checked.collections) {
-        let result = types::ir::bytecode(&checked, path, &source);
+        let result = types::ir::bytecode(&checked, &sources);
         drop(checked);
         drop(program);
-        drop(source);
+        drop(sources);
         if let Err(err) = result.and_then(|module| tara::run(&module, tara::Limits::default())) {
             eprintln!("{path}: TVM: {err}");
             process::exit(1);
@@ -136,7 +148,7 @@ fn main() {
         return;
     }
     if mode != "ast" {
-        if let Err(message) = types::ir::verify(&checked, mode == "ir", path, &source) {
+        if let Err(message) = types::ir::verify(&checked, mode == "ir", &sources) {
             eprintln!("{path}: {message}");
             process::exit(1);
         }
@@ -145,7 +157,7 @@ fn main() {
     let numbers = std::mem::take(&mut checked.numbers);
     drop(checked);
     if let Err(err) = Interpreter::new(numbers).run(&program) {
-        eprintln!("{}", err.render(path, &source));
+        eprintln!("{}", err.report(&sources));
         process::exit(1);
     }
 }

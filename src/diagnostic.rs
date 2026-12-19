@@ -5,6 +5,13 @@ pub struct Span {
     pub end: u32,
 }
 
+impl Span {
+    pub fn shift(&mut self, base: u32) {
+        self.start += base;
+        self.end += base;
+    }
+}
+
 #[derive(Debug)]
 pub struct Diagnostic {
     pub code: &'static str,
@@ -26,6 +33,18 @@ impl Diagnostic {
     pub fn related(mut self, previous: Span) -> Self {
         self.previous = Some(previous);
         self
+    }
+
+    pub fn report(&self, sources: &crate::project::Sources) -> String {
+        let (path, source, span) = sources.locate(self.span);
+        let mut local = Diagnostic::new(self.code, span, &self.message);
+        if let Some(prev) = self.previous {
+            let (other, _, at) = sources.locate(prev);
+            if path == other {
+                local.previous = Some(at);
+            }
+        }
+        local.render(path, source)
     }
 
     pub fn render(&self, path: &str, source: &str) -> String {
@@ -52,6 +71,7 @@ impl Diagnostic {
             "E1001" => "ParseError",
             "E2001" | "E2002" | "E2003" => "ResolutionError",
             "E3001" => "RuntimeError",
+            code if code.starts_with("E47") => "ImportError",
             "E4101" | "E4102" => "OwnershipError",
             code if code.starts_with("E4") => "TypeError",
             _ => "Error",

@@ -377,6 +377,7 @@ pub struct Checked<'a> {
     roots: Vec<usize>,
     children: HashMap<(usize, u32, bool), usize>,
     entry: &'a [Stmt],
+    constants: HashMap<usize, &'a Expr>,
     depth: usize,
     // A zero-argument constructor has no register from which IR can infer a width.
     empty_arrays: HashMap<(usize, u32), Kind>,
@@ -807,6 +808,9 @@ impl<'a> Checked<'a> {
                 let actual = self.contextual(ctx, init, hint)?;
                 let ty = hint.unwrap_or(actual);
                 self.require(ty, actual, init.span, name)?;
+                if *constant && ctx.scope == 0 && crate::parser::literal(init) {
+                    self.constants.insert(self.scopes[0].slots.len(), init);
+                }
                 if *constant && ty.collection() {
                     return Err(Diagnostic::new(
                         "E4001",

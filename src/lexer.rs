@@ -7,6 +7,7 @@ use tara::format::Kind;
 pub struct Lexer<'src> {
     source: &'src str,
     cursor: usize,
+    base: u32,
     // Only keep the interning table through parsing. The AST owns the
     // remaining references, one backing allocation per distinct name.
     names: HashSet<Rc<str>>,
@@ -17,13 +18,22 @@ impl<'src> Lexer<'src> {
         Self {
             source,
             cursor: 0,
+            base: 0,
             names: HashSet::new(),
+        }
+    }
+
+    pub fn file(file: &'src crate::project::File) -> Self {
+        Self {
+            cursor: file.body,
+            base: file.base,
+            ..Self::new(&file.text)
         }
     }
 
     // Rewind a speculative type-argument list without copying the interner.
     pub fn rewind_after(&mut self, token: &Token) {
-        self.cursor = token.span.end as usize;
+        self.cursor = (token.span.end - self.base) as usize;
     }
 
     pub fn next_token(&mut self) -> Token {
@@ -171,8 +181,8 @@ impl<'src> Lexer<'src> {
             return Token {
                 kind,
                 span: Span {
-                    start,
-                    end: self.cursor as u32,
+                    start: start + self.base,
+                    end: self.cursor as u32 + self.base,
                 },
             };
         }

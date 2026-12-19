@@ -429,17 +429,27 @@ impl RecordDef {
     }
 }
 
+/// File-local aliases and names for globally unique declarations. Used
+/// only during resolution, after the parser has assigned nominal type IDs.
+#[derive(Default, Debug, PartialEq, Clone)]
+pub struct Bindings {
+    pub globals: std::collections::HashMap<Rc<str>, Rc<str>>,
+    pub reserved: std::collections::HashSet<Rc<str>>,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Program {
     pub enums: Vec<EnumDef>,
     pub records: Vec<RecordDef>,
     pub stmts: Vec<Stmt>,
+    pub modules: std::collections::BTreeMap<u32, Bindings>,
 }
 
 impl Program {
     pub fn new() -> Self {
         Self {
             stmts: Vec::new(),
+            modules: Default::default(),
             records: Vec::new(),
             enums: vec![],
         }

@@ -92,11 +92,15 @@ struct Builder<'p, 'a> {
     instance: usize,
 }
 
-pub fn verify(plan: &Checked<'_>, dump: bool, path: &str, source: &str) -> Result<(), String> {
+pub fn verify(
+    plan: &Checked<'_>,
+    dump: bool,
+    sources: &crate::project::Sources,
+) -> Result<(), String> {
     let module = compile(plan).map_err(|err| format!("E5001 internal IR error: {err}"))?;
     if plan.collections {
         // Use the same flow analysis for source and untrusted bytecode.
-        emit::translate(plan, &module, path, source)?;
+        emit::translate(plan, &module, sources)?;
     }
     if dump {
         let mut out = std::io::BufWriter::new(std::io::stdout().lock());
@@ -269,6 +273,10 @@ impl<'p, 'a> Builder<'p, 'a> {
                 }
                 StmtKind::FieldSlot { .. } => slot += 1,
                 StmtKind::Make { init, .. } => {
+                    if scope == 0 && self.plan.constants.contains_key(&slot) {
+                        slot += 1;
+                        continue;
+                    }
                     let value = self.expr(scope, init)?;
                     self.instruction(Instruction::Store(place, value));
                     slot += 1;
@@ -598,7 +606,20 @@ impl<'p, 'a> Builder<'p, 'a> {
                     Ty::from(self.plan.records[*id as usize].construction(*id)),
                 )
             }
-            ExprKind::Identifier(name) => self.load(scope, name, expr.span),
+            ExprKind::Identifier(name) => {
+                let place = self.plan.place(scope, name);
+                if place.scope == 0 {
+                    if let Some(&literal) = self.plan.constants.get(&place.slot) {
+                        // Reuse the checked width of the declaration in every
+                        // specialization, without a capture or global slot.
+                        let instance = std::mem::replace(&mut self.instance, 0);
+                        let value = self.expr(0, literal);
+                        self.instance = instance;
+                        return value;
+                    }
+                }
+                self.load(scope, name, expr.span)
+            }
             ExprKind::Assignment { name, value } => {
                 let r = self.expr(scope, value)?;
                 if let Some(member) = &name.member {

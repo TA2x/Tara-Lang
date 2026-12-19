@@ -710,16 +710,18 @@ fn function<'a>(
     })
 }
 
-pub fn bytecode(plan: &Checked<'_>, path: &str, source: &str) -> Result<tara::Verified, String> {
+pub fn bytecode(
+    plan: &Checked<'_>,
+    sources: &crate::project::Sources,
+) -> Result<tara::Verified, String> {
     let module = compile(plan)?;
-    translate(plan, &module, path, source)
+    translate(plan, &module, sources)
 }
 
 pub(super) fn translate<'a>(
     plan: &Checked<'a>,
     module: &Module<'a>,
-    path: &str,
-    source: &str,
+    sources: &crate::project::Sources,
 ) -> Result<tara::Verified, String> {
     let mut pool = Pool::default();
     let ids = module
@@ -797,14 +799,14 @@ pub(super) fn translate<'a>(
                         );
                         return format!(
                             "\n{}",
-                            Diagnostic::new("E4302", span, msg).render(path, source)
+                            Diagnostic::new("E4302", span, msg).report(sources)
                         );
                     }
                 }
             }
             if let Some(&span) = spans[f].get(&(b, i)) {
                 let diagnostic = Diagnostic::new("E4102", span, error);
-                format!("\n{}", diagnostic.render(path, source))
+                format!("\n{}", diagnostic.report(sources))
             } else {
                 error
             }
@@ -819,7 +821,10 @@ mod tests {
 
     fn build(source: &str) -> Result<tara::Verified, String> {
         let program = resolve(Parser::new(Lexer::new(source)).parse_program().unwrap()).unwrap();
-        bytecode(&check(&program).unwrap(), "test.tara", source)
+        bytecode(
+            &check(&program).unwrap(),
+            &crate::project::Sources::load("test.tara", source.into()).unwrap(),
+        )
     }
 
     #[test]

@@ -1889,3 +1889,186 @@ fn match_releases_temporary_references_on_every_arm() {
     success(&out);
     assert_eq!(out.stdout, b"10\nfalse\n10\n");
 }
+
+impl Case {
+    fn module(&self, path: &str, body: &str) {
+        let file = self.0.join(path);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, body).unwrap();
+    }
+}
+
+#[test]
+fn modules_share_one_definition_across_diamond_imports_and_aliases() {
+    let case = Case::new(
+        r#"
+        # Reuse the same declaration through three different paths.
+        import util.ops
+        from util.ops import offset, plus as add
+        import left as a
+        import right as b
+        func helper(n:int32):int32 { return n }
+        show(a.answer(), " ", b.answer(), " ", helper(add(offset)))
+        show(util.ops.twice<int32>(-4))
+    "#,
+    );
+    case.module(
+        "util/ops.tara",
+        r#"
+        public const offset:int32 = -2
+        func helper(n:int32):int32{return n+offset}
+        public func plus(n:int32):int32{return helper(n)}
+        public func twice<T:Number>(n:T):T{return n+n}
+    "#,
+    );
+    case.module("left.tara","import util.ops as ops\nfunc helper():int32{return ops.plus(44)} public func answer():int32{return helper()}");
+    case.module("right.tara","from util.ops import plus\nfunc helper():int32{return plus(12)} public func answer():int32{return helper()}");
+    for mode in ["check", "ir"] {
+        success(&case.invoke(TARA, &[mode, "input.tara"]));
+    }
+    let artifact = fs::read(case.build()).unwrap();
+    let module = format::decode(&artifact).unwrap();
+    assert_eq!(
+        module
+            .functions
+            .iter()
+            .filter(|f| f.name.ends_with("::plus"))
+            .count(),
+        1
+    );
+    let out = case.compare();
+    success(&out);
+    assert_eq!(out.stdout, b"42 10 -4\n-8\n");
+    for path in ["util/ops.tara", "left.tara", "right.tara"] {
+        fs::remove_file(case.0.join(path)).unwrap();
+    }
+    assert_eq!(case.invoke(TVM, &["input.tbc"]).stdout, out.stdout);
+}
+
+#[test]
+fn modules_preserve_type_identity_generics_ownership_and_visibility() {
+    let case = Case::new(
+        r#"
+        import data.model as model
+        from data.model import Player as Hero, State, Point
+        import other
+        class Guest: model.Player {}
+        func health<T:model.Scored>(p:T):int32{return p.score()}
+        make p:model.Player=Hero(40)
+        make w:Weak<Hero>=weak(p)
+        make q:Point=model.Point(2)
+        match p.state() { State.Alive(n)=>{show(n+q.x)} model.State.Out=>{} }
+        show(health<model.Player>(p),alive(w))
+        make guest=Guest(50)
+        show(health(guest))
+        make o=other.Point(7)
+        show(o.x)
+        match model.data(){Ok(a)=>{show(a)} Err(e)=>{show(e)}}
+    "#,
+    );
+    case.module(
+        "data/model.tara",
+        r#"
+        public trait Scored {func score():int32}
+        public enum State { Alive(int32), Out }
+        public struct Point { x:int32 }
+        public class Player:Scored {
+            private n:int32
+            init(value:int32){n=value}
+            public func score():int32{return n}
+            public func state():State{return State.Alive(n)}
+        }
+        public func data():Result<Array<byte>>{return Ok(array(1,2,3))}
+    "#,
+    );
+    case.module("other.tara", "public struct Point { x:int }");
+    let out = case.compare();
+    success(&out);
+    assert_eq!(out.stdout, b"42\n40true\n50\n7\n[1, 2, 3]\n");
+}
+
+#[test]
+fn modules_reject_cycles_private_access_and_import_conflicts() {
+    for (main, lib, reason) in [
+        ("import missing", "", "E4701"),
+        ("import a", "import input", "E4702"),
+        ("import a", "import b", "E4702"),
+        (
+            "import a show(a.hidden())",
+            "func hidden(){return 4}",
+            "E4703",
+        ),
+        ("from a import hidden", "class hidden{}", "E4703"),
+        (
+            "import a show(hidden())",
+            "public func hidden(){return 4}",
+            "E2001",
+        ),
+        ("import a import a", "", "E4704"),
+        ("import a make a=1", "", "E4704"),
+        ("from a import x as z, x as z", "public const x=1", "E4704"),
+        ("from a import x func x(){}", "public const x=1", "E4704"),
+        ("import a", "show(2)", "E4705"),
+        ("import a", "public const x=1/0", "E4705"),
+        ("show(1) import a", "", "E4700"),
+        ("import a from a import x x=2", "public const x=1", "E4001"),
+        (
+            "import a make v=a.Box() show(v.n)",
+            "public class Box{private n:int init(){n=1}}",
+            "E4301",
+        ),
+        (
+            "import a make v=a.Box(1) struct Box{x:int} make b:Box=v",
+            "public struct Box{x:int}",
+            "E4001",
+        ),
+    ] {
+        let case = Case::new(main);
+        case.module("a.tara", lib);
+        case.module("b.tara", "import a");
+        for mode in ["check", "run", "build"] {
+            let out = case.invoke(TARA, &[mode, "input.tara"]);
+            assert!(out.stdout.is_empty(), "{main}");
+            failure(&out, reason);
+        }
+    }
+}
+
+#[test]
+fn modules_report_the_original_file_line_and_column() {
+    let case = Case::new("import lib\nlib.work()");
+    for (body, reason) in [
+        (
+            "# Café\npublic func work(){\n    show(missing)\n}",
+            "lib.tara:3:10: E2001",
+        ),
+        (
+            "public func work(){\n make x:int=false\n}",
+            "lib.tara:2:13: E4001",
+        ),
+        (
+            "public func work(){\n make x=array(1) make y=x\n show(x)\n}",
+            "lib.tara:3:7: E4102",
+        ),
+        ("public func work(){\n show(\n}", "lib.tara:3:1: E1001"),
+    ] {
+        case.module("lib.tara", body);
+        failure(&case.invoke(TARA, &["check", "input.tara"]), reason);
+    }
+    case.module("lib.tara", "public func work(){}");
+    case.module("input.tara", "import lib\n# Hello\nshow(missing)");
+    failure(
+        &case.invoke(TARA, &["check", "input.tara"]),
+        "input.tara:3:6: E2001",
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn modules_confine_symlinks_to_the_project_root() {
+    use std::os::unix::fs::symlink;
+    let case = Case::new("import sibling");
+    let other = Case::new("public const x=3");
+    symlink(other.0.join("input.tara"), case.0.join("sibling.tara")).unwrap();
+    failure(&case.invoke(TARA, &["check", "input.tara"]), "E4701");
+}

@@ -5,7 +5,11 @@ use crate::lexer::Lexer;
 use crate::token::{Token, TokenKind};
 use std::rc::Rc;
 
+mod modules;
+pub use modules::literal;
+
 pub struct Parser<'src> {
+    module: modules::Namespace,
     lexer: Lexer<'src>,
     current: Token,
     enums: Vec<crate::ast::EnumDef>,
@@ -22,6 +26,7 @@ pub struct Parser<'src> {
 impl<'src> Parser<'src> {
     pub fn new(mut lexer: Lexer<'src>) -> Self {
         Self {
+            module: Default::default(),
             current: lexer.next_token(),
             lexer,
             enums: vec![],
@@ -34,32 +39,8 @@ impl<'src> Parser<'src> {
         }
     }
 
-    pub fn parse_program(&mut self) -> Result<Program, Diagnostic> {
-        let mut program = Program::new();
-        while !self.at_end() {
-            if self.check(&TokenKind::Semicolon) {
-                self.advance();
-                continue;
-            }
-            if self.check(&TokenKind::Enum) {
-                self.parse_enum()?;
-                continue;
-            }
-            if matches!(
-                self.peek_kind(),
-                TokenKind::Struct | TokenKind::Class | TokenKind::Abstract | TokenKind::Trait
-            ) {
-                self.parse_record(&mut program.stmts)?;
-                continue;
-            }
-            program.stmts.push(self.parse_stmt()?);
-        }
-        program.enums = std::mem::take(&mut self.enums);
-        program.records = std::mem::take(&mut self.records);
-        Ok(program)
-    }
-
     fn enumeration(&self, name: &str) -> Option<u16> {
+        let name = self.module.type_name(name);
         self.enums
             .iter()
             .position(|e| &*e.name == name)
@@ -79,6 +60,7 @@ impl<'src> Parser<'src> {
             return Err(self.error(format!("duplicate, reserved or excess enum '{name}'")));
         }
         self.expect(TokenKind::LeftBrace)?;
+        let name = self.module.define_type(name, self.current.span)?;
         let mut variants = Vec::new();
         let mut payloads = Vec::new();
         while !self.check(&TokenKind::RightBrace) {
@@ -125,6 +107,7 @@ impl<'src> Parser<'src> {
     }
 
     fn record(&self, name: &str) -> Option<u16> {
+        let name = self.module.type_name(name);
         self.records
             .iter()
             .position(|r| &*r.name == name)
@@ -154,12 +137,13 @@ impl<'src> Parser<'src> {
         {
             return Err(self.error(format!("duplicate, reserved or excess struct '{name}'")));
         }
+        let name = self.module.define_type(name, self.current.span)?;
         let mut base = None;
         let mut supers = Vec::new();
         if class && !is_trait && self.check(&TokenKind::Colon) {
             self.advance();
             loop {
-                let parent = self.expect_ident()?;
+                let parent = self.type_ident()?;
                 let id = self
                     .record(&parent)
                     .filter(|&i| self.records[i as usize].class)
@@ -497,6 +481,13 @@ impl<'src> Parser<'src> {
 
     fn parse_stmt(&mut self) -> Result<Stmt, Diagnostic> {
         let span = self.current.span;
+        if self.word("import") || self.word("from") {
+            return Err(Diagnostic::new(
+                "E4700",
+                span,
+                "put imports at the start of the file",
+            ));
+        }
         let stmt = match self.peek_kind() {
             TokenKind::Make | TokenKind::Const => self.parse_make()?,
             TokenKind::Show => self.parse_show()?,
@@ -582,7 +573,9 @@ impl<'src> Parser<'src> {
             } else {
                 let p = self.parse_unary()?;
                 let valid = match &p.kind {
-                    ExprKind::Case(_, _, Some(binding)) => binding.variable().is_some(),
+                    ExprKind::Case(_, _, Some(binding)) => {
+                        binding.variable().is_some_and(|v| !v.text.contains("::"))
+                    }
                     ExprKind::Case(_, _, None)
                     | ExprKind::Variant(..)
                     | ExprKind::Boolean(_)
@@ -936,7 +929,7 @@ impl<'src> Parser<'src> {
             self.advance();
             loop {
                 let span = self.current.span;
-                let name = self.expect_ident()?;
+                let name = self.type_ident()?;
                 let bound = match self.record(&name) {
                     Some(id) if self.records[id as usize].class => Constraint::Object(id),
                     None if &*name == "Number" => Constraint::Number,
@@ -1130,7 +1123,7 @@ impl<'src> Parser<'src> {
             self.advance();
             self.expect(TokenKind::Less)?;
             let annotation = if weak {
-                let name = self.expect_ident()?;
+                let name = self.type_ident()?;
                 let id = self
                     .record(&name)
                     .filter(|&id| self.records[id as usize].class)
@@ -1160,6 +1153,17 @@ impl<'src> Parser<'src> {
             };
             self.close_type()?;
             return Ok(annotation);
+        }
+        if matches!(self.peek_kind(),TokenKind::Identifier(n) if self.module.is_namespace(n)) {
+            let span = self.current.span;
+            let name = self.type_ident()?;
+            if let Some(id) = self.record(&name) {
+                return Ok(self.records[id as usize].annotation(id));
+            }
+            if let Some(id) = self.enumeration(&name) {
+                return Ok(self.enums[id as usize].annotation(id));
+            }
+            return Err(Diagnostic::new("E1001", span, "expected an imported type"));
         }
         let annotation = match self.peek_kind() {
             TokenKind::Identifier(name) if self.type_variable(name).is_some() => {
@@ -1380,7 +1384,7 @@ impl<'src> Parser<'src> {
         while self.peek_is_type()
             || matches!(self.peek_kind(),TokenKind::Identifier(name)
             if matches!(&**name, "Array" | "Weak" | "Option" | "Result") || self.type_variable(name).is_some()
-            || self.record(name).is_some() || self.enumeration(name).is_some())
+            || self.module.is_namespace(name) || self.record(name).is_some() || self.enumeration(name).is_some())
         {
             let Ok(ty) = self.parse_type_annotation() else {
                 break;
@@ -1500,6 +1504,7 @@ impl<'src> Parser<'src> {
                     TokenKind::Identifier(n) => n,
                     _ => unreachable!(),
                 };
+                let name = self.qualified(name, tok.span)?;
                 match &*name {
                     "Some" => return self.case(Family::Option, 0, true),
                     "None" => return self.case(Family::Option, 1, false),
@@ -1553,7 +1558,8 @@ impl<'src> Parser<'src> {
                                 ));
                             }
                             if self.records[id as usize].class {
-                                reference.text = format!("{}#init", reference.text).into();
+                                reference.text =
+                                    format!("{}#init", self.records[id as usize].name).into();
                             } else {
                                 return Ok(ExprKind::Construct(id, args));
                             }

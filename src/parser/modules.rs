@@ -231,7 +231,16 @@ impl<'src> Parser<'src> {
         let mut exports = Vec::new();
         for (id, file) in sources.0.iter().enumerate() {
             let library = id + 1 < sources.0.len();
-            parser.module.standard = file.standard;
+            parser.module.standard = file.standard.is_some();
+            if file.standard.as_deref() == Some("collections") {
+                for name in ["range", "sum", "contains", "sort", "reverse"] {
+                    parser
+                        .module
+                        .exports
+                        .names
+                        .insert(name.into(), format!("#collections.{name}").into());
+                }
+            }
             parser.lexer = Lexer::file(file);
             parser.current = parser.lexer.next_token();
             if sources.0.len() > 1 {

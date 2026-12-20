@@ -633,6 +633,11 @@ fn function<'a>(
                         Op::Take(p, _) => (Code::Take, layout.local(plan, f.root, *p)?, 0),
                         Op::Builtin(op, args, field, _) => {
                             let code = match op {
+                                Builtin::Range => Code::Range,
+                                Builtin::Sum => Code::ArraySum,
+                                Builtin::Contains => Code::Contains,
+                                Builtin::Reverse => Code::Reverse,
+                                Builtin::Sort => Code::Sort,
                                 Builtin::Weak => Code::Downgrade,
                                 Builtin::Alive => Code::Alive,
                                 Builtin::Upgrade => Code::Upgrade,

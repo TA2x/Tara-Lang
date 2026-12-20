@@ -145,6 +145,15 @@ fn builtin_type(op: Builtin, args: &[Ty], empty: Option<Kind>) -> Option<Ty> {
     let int = |t: &Ty| matches!(t, Int | Unknown);
     let accepts = |k: Kind, x: Ty| x == Unknown || x == Ty::element(k);
     Some(match (op, args) {
+        (Builtin::Range, [end]) if int(end) => Array(Kind::Int),
+        (Builtin::Range, [start, end]) if int(start) && int(end) => Array(Kind::Int),
+        (Builtin::Contains, [Array(k) | Slice(k) | MutSlice(k), x]) if accepts(*k, *x) => Bool,
+        (Builtin::Contains, [Unknown, _]) => Bool,
+        (Builtin::Sum, [Array(k) | Slice(k) | MutSlice(k)]) if k.width().is_some() => {
+            Ty::element(*k)
+        }
+        (Builtin::Sum, [Unknown]) => Unknown,
+        (Builtin::Sort | Builtin::Reverse, [Array(_) | MutSlice(_) | Unknown]) => Nil,
         (Builtin::Weak, [Object(id)]) => Weak(*id),
         (Builtin::Alive, [Weak(_) | Unknown]) => Bool,
         (Builtin::Upgrade, [Weak(id)]) => Object(*id),
@@ -1164,7 +1173,12 @@ impl<'a> Checked<'a> {
                 for (i, arg) in args.iter().enumerate() {
                     let target = match (op, i, types.first()) {
                         (Builtin::Array, ..) => element,
-                        (Builtin::Set, 2, Some(Ty::Array(k) | Ty::MutSlice(k)))
+                        (
+                            Builtin::Contains,
+                            1,
+                            Some(Ty::Array(k) | Ty::Slice(k) | Ty::MutSlice(k)),
+                        )
+                        | (Builtin::Set, 2, Some(Ty::Array(k) | Ty::MutSlice(k)))
                         | (Builtin::Push, 1, Some(Ty::Array(k))) => Some(*k),
                         _ => None,
                     };

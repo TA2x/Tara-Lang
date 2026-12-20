@@ -149,6 +149,11 @@ impl Expr {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Builtin {
+    Range,
+    Sum,
+    Contains,
+    Sort,
+    Reverse,
     Weak,
     Alive,
     Upgrade,
@@ -167,6 +172,11 @@ pub enum Builtin {
 impl Builtin {
     pub fn named(name: &str) -> Option<Self> {
         Some(match name {
+            "#collections.range" => Self::Range,
+            "#collections.sum" => Self::Sum,
+            "#collections.contains" => Self::Contains,
+            "#collections.sort" => Self::Sort,
+            "#collections.reverse" => Self::Reverse,
             "weak" => Self::Weak,
             "alive" => Self::Alive,
             "upgrade" => Self::Upgrade,
@@ -186,7 +196,15 @@ impl Builtin {
 
     pub fn source(self, arg: &Expr) -> Option<&Reference> {
         match self {
-            Self::Len | Self::Get | Self::Set | Self::Push | Self::Clone => arg.place(),
+            Self::Sum
+            | Self::Contains
+            | Self::Reverse
+            | Self::Sort
+            | Self::Len
+            | Self::Get
+            | Self::Set
+            | Self::Push
+            | Self::Clone => arg.place(),
             _ => arg.variable(),
         }
     }
@@ -194,7 +212,7 @@ impl Builtin {
     pub fn needs_place(self) -> bool {
         !matches!(
             self,
-            Self::Array | Self::Text | Self::Weak | Self::Alive | Self::Upgrade
+            Self::Range | Self::Array | Self::Text | Self::Weak | Self::Alive | Self::Upgrade
         )
     }
 }

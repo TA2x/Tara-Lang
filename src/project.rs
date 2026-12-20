@@ -22,7 +22,7 @@ pub struct Import {
 }
 
 pub struct File {
-    pub standard: bool,
+    pub standard: Option<String>,
     pub path: String,
     pub text: String,
     pub base: u32,
@@ -36,7 +36,7 @@ pub struct Sources(pub Vec<File>);
 impl Sources {
     pub fn load(path: &str, text: String) -> Result<Self, String> {
         let mut loader = Loader::default();
-        loader.visit(Path::new(path), text, 0, false)?;
+        loader.visit(Path::new(path), text, 0, None)?;
         Ok(loader.sources)
     }
 
@@ -70,7 +70,7 @@ impl Loader {
         path: &Path,
         text: String,
         depth: usize,
-        standard: bool,
+        standard: Option<String>,
     ) -> Result<usize, String> {
         let label = path.display().to_string();
         self.size += text.len() as u64 + 1;
@@ -126,7 +126,7 @@ impl Loader {
                         Path::new(&format!("<std.{module}>")),
                         source,
                         depth + 1,
-                        true,
+                        Some(module.to_owned()),
                     )?;
                     self.standard.insert(module.to_owned(), id);
                     import.file = id;
@@ -160,7 +160,7 @@ impl Loader {
                     }
                     self.seen.insert(target.clone(), None);
                     let source = fs::read_to_string(&target).map_err(missing)?;
-                    let id = self.visit(&target, source, depth + 1, false)?;
+                    let id = self.visit(&target, source, depth + 1, None)?;
                     self.seen.insert(target, Some(id));
                     id
                 }

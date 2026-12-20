@@ -556,3 +556,45 @@ fn native_string_borrows_and_numeric_returns_reuse_heap_storage() {
     assert_eq!(short, long);
     assert_eq!(long.1, 0);
 }
+
+#[test]
+fn collection_algorithms_reuse_one_buffer() {
+    use std::{fs, process::Command};
+    let dir = tempfile::tempdir().unwrap();
+    let measure = |rounds| {
+        fs::write(
+            dir.path().join("app.tara"),
+            format!(
+                r#"
+            from collections import range, sort, sum, contains, reverse
+            make a=range(1024)
+            make i=0
+            while(i<{rounds}) {{
+                reverse(a)
+                sort(a)
+                if (!contains(a,1023) or sum(a)!=523776) {{ show(1/0) }}
+                i+=1
+            }}
+        "#
+            ),
+        )
+        .unwrap();
+        assert!(Command::new(env!("CARGO_BIN_EXE_Tara"))
+            .current_dir(dir.path())
+            .args(["build", "app.tara"])
+            .status()
+            .unwrap()
+            .success());
+        let program = verify(read(&dir.path().join("app.tbc")).unwrap()).unwrap();
+        HEAP.with(|m| m.set(Some((0, 0))));
+        let counts = count(&program, false);
+        let (live, peak) = HEAP.with(|m| m.take().unwrap());
+        assert_eq!(live, 0);
+        assert_eq!(counts.buffers, 1);
+        assert_eq!(counts.released, 1);
+        (counts, peak)
+    };
+    let once = measure(1);
+    assert_eq!(once, measure(1000));
+    println!("1 and 1000 passes: {once:?}");
+}

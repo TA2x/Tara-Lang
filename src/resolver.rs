@@ -443,7 +443,15 @@ impl Resolver<'_> {
                 // Ordinary declarations take precedence over builtins.
                 let builtin = match self.bind(callee, expr.span, Access::Call) {
                     Ok(()) => None,
-                    Err(err) => Some(crate::ast::Builtin::named(&callee.text).ok_or(err)?),
+                    Err(err) => {
+                        let name = self
+                            .modules
+                            .range(..=expr.span.start)
+                            .next_back()
+                            .and_then(|(_, m)| m.globals.get(&callee.text))
+                            .unwrap_or(&callee.text);
+                        Some(crate::ast::Builtin::named(name).ok_or(err)?)
+                    }
                 };
                 for arg in args.iter_mut() {
                     self.expr(arg, depth + 1)?;

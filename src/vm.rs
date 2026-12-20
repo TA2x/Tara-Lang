@@ -314,7 +314,8 @@ fn dispatch(
                     std::rc::Rc::make_mut(fields)[b as usize] = value;
                     continue;
                 }
-                NewArray | NewText | CopyBuffer | Len | Get | Set | Push | Borrow | BorrowMut => {
+                NewArray | NewText | CopyBuffer | Len | Get | Set | Push | Borrow | BorrowMut
+                | Range | ArraySum | Contains | Reverse | Sort => {
                     let args = &f.lists[b as usize];
                     limits.fuel = limits
                         .fuel

@@ -447,7 +447,8 @@ fn instruction(
             clear(bits, b);
             k
         }
-        NewArray | NewText | CopyBuffer | Len | Get | Set | Push | Borrow | BorrowMut => {
+        NewArray | NewText | CopyBuffer | Len | Get | Set | Push | Borrow | BorrowMut | Range
+        | ArraySum | Contains | Reverse | Sort => {
             let args = list(b)?;
             charge(budget, args.len())?;
             for &r in args {
@@ -456,7 +457,10 @@ fn instruction(
             let projected = if c == 0 {
                 None
             } else {
-                if !matches!(code, CopyBuffer | Len | Get | Set | Push) {
+                if !matches!(
+                    code,
+                    CopyBuffer | Len | Get | Set | Push | ArraySum | Contains | Reverse | Sort
+                ) {
                     return Err("reserved buffer operand".into());
                 }
                 let source = get(*args.first().ok_or("missing struct source")?)?;
@@ -477,6 +481,13 @@ fn instruction(
                 }
             };
             let result = match (code, args.len()) {
+                (Range, 1 | 2) if args.iter().all(|&r| f.slots[r as usize] == Int) => Array,
+                (ArraySum, 1) => ty(0)
+                    .element()
+                    .filter(|k| k.width().is_some())
+                    .ok_or("expected numeric array")?,
+                (Contains, 2) if ty(0).element() == Some(ty(1)) => Bool,
+                (Reverse | Sort, 1) if ty(0).writable_array() => Nil,
                 (NewArray, _) => {
                     let dest = kind(f, a)?;
                     let element = dest
@@ -518,7 +529,7 @@ fn instruction(
                 loans.access(
                     bits,
                     args[0],
-                    matches!(code, Set | Push | BorrowMut),
+                    matches!(code, Set | Push | BorrowMut | Sort | Reverse),
                     budget,
                 )?;
             }

@@ -1,0 +1,16 @@
+from std.collections import range, sum, reverse, sort
+from strings import trim, upper
+import math
+
+make scores = range(1, 6)
+reverse(scores)
+make middle = view_mut(scores, 1, 4)
+sort(middle)
+show(upper(trim(" scores ")), " ", scores)
+show("Total = ", sum(scores))
+
+try math.sqrt(sum(scores) + 1) as root {
+    show("Root = ", root)
+} catch message {
+    show(message)
+}

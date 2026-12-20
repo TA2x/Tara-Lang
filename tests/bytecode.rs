@@ -2551,3 +2551,90 @@ fn console_preserves_blank_lines_and_handles_invalid_input_and_eof() {
     success(&out);
     assert_eq!(out.stdout,b"> \n> Input is not valid UTF-8\n> Line exceeds the input limit\n> hello\n> End of input\n");
 }
+
+#[test]
+fn collection_algorithms_preserve_width_borrows_and_mutate_only_the_view() {
+    for ty in [
+        "int8", "int16", "int32", "int64", "int128", "uint8", "uint16", "uint32", "uint64",
+        "uint128", "float32", "float64",
+    ] {
+        let (values, needle) = if ty.starts_with("float") {
+            ("7.0,4.0,1.0,3.0,8.0", "3.0")
+        } else {
+            ("7,4,1,3,8", "3")
+        };
+        let case = Case::new(&format!(
+            r#"
+            import collections as c
+            from collections import sum as total
+            make a:Array<{ty}>=array({values})
+            make v=view_mut(a,1,4)
+            c.sort(v)
+            make n:{ty}=total(v)
+            show(n,c.contains(v,{needle}))
+            c.reverse(v)
+            show(a)
+            make part=view(a,1,3)
+            show(total(part))
+        "#
+        ));
+        let result = case.compare();
+        success(&result);
+        assert_eq!(result.stdout, b"8true\n[7, 4, 3, 1, 8]\n7\n", "{ty}");
+    }
+    let case = Case::new(
+        r#"
+        from collections import reverse, contains, sort, sum, range
+        make a: Array<int8>=array(-2,1,-8)
+        sort(a)
+        show(a)
+        make b=array(true,false,true)
+        sort(b)
+        show(b)
+        make c=array('π','a','z')
+        sort(c)
+        show(contains(c,'a'),get(c,2))
+        make d=range(-3)
+        show(sum(d),d)
+    "#,
+    );
+    let out = case.compare();
+    success(&out);
+    assert_eq!(
+        out.stdout,
+        "[-8, -2, 1]\n[false, true, true]\ntrueπ\n0[]\n".as_bytes()
+    );
+}
+
+#[test]
+fn collection_operations_enforce_types_loans_and_budgets() {
+    for (code, reason) in [
+        ("make a=array(1) make v=view(a) c.reverse(v)", "E4100"),
+        ("make a=array(1) make v=view(a) c.sort(a) show(v)", "E4102"),
+        ("make a=array(false) show(c.sum(a))", "E4100"),
+        ("make a=array(1) show(c.contains(a,true))", "E4100"),
+    ] {
+        let case = Case::new(&format!("import collections as c\n{code}"));
+        failure(&case.invoke(TARA, &["check", "input.tara"]), reason);
+    }
+    let case =
+        Case::new("from collections import sum\nmake a:Array<byte>=array(255,1) show(sum(a))");
+    failure(&case.compare(), "overflow");
+    let case = Case::new("from collections import range, sort\nmake a=range(1000) sort(a)");
+    let m = verify(format::read(&case.build()).unwrap()).unwrap();
+    for (fuel, buffer_bytes, reason) in
+        [(2000, 8000, "instruction limit"), (100000, 7999, "buffer")]
+    {
+        let error = execute(
+            &m,
+            Limits {
+                fuel,
+                buffer_bytes,
+                ..Limits::default()
+            },
+            &mut vec![],
+        )
+        .unwrap_err();
+        assert!(error.contains(reason), "{error}");
+    }
+}

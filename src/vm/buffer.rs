@@ -1,6 +1,7 @@
 //! Buffer access is frame-local. Transfer moves the descriptor, and only
 //! CopyBuffer duplicates elements. No references survive a stack resize.
 use super::*;
+mod algorithms;
 
 pub(super) fn transfer(value: &mut Value) -> Value {
     if value.kind().owned() {
@@ -126,6 +127,27 @@ pub(super) fn operate(
     use Value::*;
     let arg = |i: usize| &frame[args[i] as usize];
     let data = match code {
+        Range => {
+            let (start, end) = if args.len() == 1 {
+                (0, integer(arg(0)))
+            } else {
+                (integer(arg(0)), integer(arg(1)))
+            };
+            let len = if start >= end { 0 } else { start.abs_diff(end) };
+            let bytes = usize::try_from(len)
+                .ok()
+                .and_then(|n| n.checked_mul(8))
+                .ok_or("range too large")?;
+            charge(limits, bytes)?;
+            limits.fuel = limits
+                .fuel
+                .checked_sub(len)
+                .ok_or("instruction limit exceeded")?;
+            Buffer::Array((start..end).collect())
+        }
+        ArraySum | Contains | Sort | Reverse => {
+            return algorithms::operate(code, frame, args, field, limits)
+        }
         NewArray => {
             let element = dest.element().unwrap();
             let width = element.element_width().unwrap();

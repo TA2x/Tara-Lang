@@ -59,6 +59,7 @@ pub fn disassemble(program: &Verified, out: &mut impl Write) -> io::Result<()> {
                 use Code::*;
                 write!(out, "  {ip:04}  {code:?} ")?;
                 match code {
+                    Native => write!(out, "r{a}, #{b}.#{c}")?,
                     Const => write!(out, "r{a}, #{b}")?,
                     Drop => write!(out, "r{a}")?,
                     Pack if b == NONE => write!(out, "r{a}, unit, case {c}")?,

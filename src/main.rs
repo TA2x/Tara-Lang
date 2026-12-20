@@ -32,7 +32,18 @@ fn save(destination: &Path, bytes: &[u8]) -> io::Result<()> {
 }
 
 fn main() {
-    let args: Vec<String> = env::args().collect();
+    let mut args: Vec<String> = env::args().collect();
+    let mut grants = Vec::new();
+    if args.get(1).is_some_and(|cmd| cmd == "run") && args.len() > 3 {
+        for pair in args[3..].chunks(2) {
+            if pair.len() != 2 || pair[0] != "--trust" {
+                eprintln!("Usage: Tara run file.tara|file.tbc [--trust manifest]...");
+                process::exit(1);
+            }
+            grants.push(std::path::PathBuf::from(&pair[1]));
+        }
+        args.truncate(3);
+    }
 
     if let [command, path] = &args[1..] {
         if path.ends_with(".tbc") && matches!(command.as_str(), "run" | "verify" | "disassemble") {
@@ -40,7 +51,7 @@ fn main() {
                 .and_then(tara::verify)
                 .and_then(|verified| {
                     if command == "run" {
-                        tara::run(&verified, tara::Limits::default())
+                        tara::run_with_trust(&verified, tara::Limits::default(), &grants)
                     } else if command == "disassemble" {
                         let mut out = std::io::BufWriter::new(std::io::stdout().lock());
                         tara::disassemble(&verified, &mut out).map_err(|e| e.to_string())
@@ -66,7 +77,7 @@ fn main() {
         }
         _ => {
             eprintln!(
-                "Usage: {} [check|ir|run|build] <file.tara> [-o file.tbc] or run|verify|disassemble <file.tbc>",
+                "Usage: {} [check|ir|run|build] <file.tara> [-o file.tbc] or run|verify|disassemble <file.tbc>\nFor run only, add --trust <manifest> per trusted native package",
                 args[0]
             );
             process::exit(1);
@@ -141,7 +152,9 @@ fn main() {
         drop(checked);
         drop(program);
         drop(sources);
-        if let Err(err) = result.and_then(|module| tara::run(&module, tara::Limits::default())) {
+        if let Err(err) = result
+            .and_then(|module| tara::run_with_trust(&module, tara::Limits::default(), &grants))
+        {
             eprintln!("{path}: TVM: {err}");
             process::exit(1);
         }

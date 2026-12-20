@@ -188,6 +188,14 @@ pub fn verify_with_context(
         }
     }
     for (index, f) in module.functions.iter().enumerate() {
+        if (index == 0 || methods[index])
+            && f.blocks[0]
+                .ops
+                .first()
+                .is_some_and(|op| op.code == Code::Native)
+        {
+            return Err("native wrapper cannot be an entry or method".into());
+        }
         check_function(&module, f, methods[index], &mut budget, |b, i, e| {
             explain(index, b, i, e)
         })
@@ -321,6 +329,10 @@ fn instruction(
             .ok_or("expected struct")
     };
     let result = match code {
+        Native => {
+            crate::native::validate(m, f, op)?;
+            f.result
+        }
         Pack | IsCase | Unpack => {
             let sum = if code == Pack { kind(f, a)? } else { get(b)? };
             let id = sum.sum().ok_or("expected tagged value")?;

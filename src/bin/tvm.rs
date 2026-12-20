@@ -1,6 +1,6 @@
 //! Standalone runner. No lexer, parser, compiler or source files required.
 use std::{env, path::Path, process::ExitCode};
-use tara::{format, run, verify, Limits};
+use tara::{format, run_with_trust, verify, Limits};
 
 fn main() -> ExitCode {
     match start() {
@@ -14,17 +14,19 @@ fn main() -> ExitCode {
 
 fn start() -> Result<(), String> {
     let mut limits = Limits::default();
+    let mut grants = Vec::new();
     let mut args = env::args().skip(1);
-    let usage = "usage: tvm file.tbc [--frames N] [--fuel N]";
+    let usage = "usage: tvm file.tbc [--frames N] [--fuel N] [--trust manifest]...";
     let path = args.next().ok_or(usage)?;
     while let Some(opt) = args.next() {
         let n = args.next().ok_or(usage)?;
         match opt.as_str() {
+            "--trust" => grants.push(n.into()),
             "--frames" => limits.frames = n.parse().map_err(|_| usage)?,
             "--fuel" => limits.fuel = n.parse().map_err(|_| usage)?,
             _ => return Err(usage.into()),
         }
     }
     let verified = verify(format::read(Path::new(&path))?)?;
-    run(&verified, limits)
+    run_with_trust(&verified, limits, &grants)
 }

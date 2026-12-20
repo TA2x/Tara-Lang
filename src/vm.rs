@@ -129,9 +129,21 @@ fn boolean(v: &Value) -> bool {
     *n
 }
 
-pub fn execute(program: &Verified, mut limits: Limits, out: &mut impl Write) -> Result<(), String> {
+pub fn execute(program: &Verified, limits: Limits, out: &mut impl Write) -> Result<(), String> {
+    execute_with_trust(program, limits, out, &[])
+}
+
+/// Explicitly allow only the given trusted native package manifests.
+/// Adapters and their dependencies run with all host process privileges.
+pub fn execute_with_trust(
+    program: &Verified,
+    mut limits: Limits,
+    out: &mut impl Write,
+    grants: &[std::path::PathBuf],
+) -> Result<(), String> {
+    let mut bindings = crate::native::Bindings::load(program.module(), grants)?;
     let mut pc = Frame::default();
-    let result = dispatch(program.module(), &mut limits, out, &mut pc);
+    let result = dispatch(program.module(), &mut limits, out, &mut pc, &mut bindings);
     result.map_err(|reason| {
         format!(
             "function {} block {} instruction {}: {reason}",
@@ -147,6 +159,7 @@ fn dispatch(
     limits: &mut Limits,
     out: &mut impl Write,
     pc: &mut Frame,
+    bindings: &mut crate::native::Bindings,
 ) -> Result<(), String> {
     use Code::*;
     use Value::{Bool, Float, Nil, Object, Record, Str};
@@ -173,6 +186,14 @@ fn dispatch(
             let left = || &frame[b as usize];
             let right = || &frame[c as usize];
             let value = match code {
+                Native => {
+                    let (tag, value) = bindings.invoke(pc.function, f, frame, limits)?;
+                    if f.result.sum().is_some() {
+                        sum::pack(f.result, tag, value, limits)?
+                    } else {
+                        value
+                    }
+                }
                 Pack => {
                     let value = if b == NONE {
                         Nil

@@ -1,0 +1,9 @@
+from testing import equal, expect
+from collections import range, reverse, sum
+import math
+
+make scores = range(1, 6)
+equal(sum(scores), 15)
+reverse(scores)
+equal(get(scores, 0), 5)
+expect(math.clamp(150, 0, 100) == 100, "Cap scores at 100")

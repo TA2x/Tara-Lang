@@ -5,6 +5,7 @@ mod lexer;
 mod parser;
 mod project;
 mod resolver;
+mod test_runner;
 mod token;
 mod types;
 
@@ -33,6 +34,13 @@ fn save(destination: &Path, bytes: &[u8]) -> io::Result<()> {
 
 fn main() {
     let mut args: Vec<String> = env::args().collect();
+    if args.get(1).is_some_and(|cmd| cmd == "test") {
+        if let Err(error) = test_runner::run(&args[2..]) {
+            eprintln!("Tara test: {error}");
+            process::exit(1)
+        }
+        return;
+    }
     let mut grants = Vec::new();
     if args.get(1).is_some_and(|cmd| cmd == "run") && args.len() > 3 {
         for pair in args[3..].chunks(2) {
@@ -108,7 +116,7 @@ fn main() {
         }
         _ => {
             eprintln!(
-                "Usage: {} [check|ir|run|build] <file.tara> [-o file.tbc] or run|verify|disassemble <file.tbc>\nNative libraries: Tara libs|trust|untrust <file.tara|file.tbc>\nFor run only, add --trust <manifest> per trusted native package",
+                "Usage: {} [check|ir|run|build] <file.tara> [-o file.tbc] or run|verify|disassemble <file.tbc>\nTests: Tara test [file.tara|directory]\nNative libraries: Tara libs|trust|untrust <file.tara|file.tbc>\nFor run only, add --trust <manifest> per trusted native package",
                 args[0]
             );
             process::exit(1);

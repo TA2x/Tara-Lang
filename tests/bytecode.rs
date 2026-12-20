@@ -2638,3 +2638,40 @@ fn collection_operations_enforce_types_loans_and_budgets() {
         assert!(error.contains(reason), "{error}");
     }
 }
+
+#[test]
+fn test_command_discovers_suites_and_reports_all_failures() {
+    let case = Case::new("from testing import equal\nequal(2,2)");
+    failure(&case.invoke(TARA, &["test"]), "no tests");
+    success(&case.invoke(TARA, &["test", "input.tara"]));
+    fs::create_dir(case.0.join("tests")).unwrap();
+    fs::write(
+        case.0.join("a_test.tara"),
+        "import testing\ntesting.equal(2+2,5)",
+    )
+    .unwrap();
+    fs::write(
+        case.0.join("test_b.tara"),
+        "import testing\ntesting.expect(false,\"expected name\")",
+    )
+    .unwrap();
+    fs::write(
+        case.0.join("tests/c_test.tara"),
+        "from testing import equal\nequal(\"abc\",\"abc\")",
+    )
+    .unwrap();
+    fs::write(case.0.join("tests/d_test.tara"), "show(unknown)").unwrap();
+    let out = case.invoke(TARA, &["test", "."]);
+    failure(&out, "expected name");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        stdout.contains("Expected 5, got 4") && stdout.contains("1 passed, 3 failed"),
+        "{stdout}"
+    );
+    assert!(stdout.find("a_test.tara").unwrap() < stdout.find("test_b.tara").unwrap());
+    assert!(!stdout.contains("input.tara"));
+    failure(
+        &Case::new("import testing\ntesting.equal(true,3)").invoke(TARA, &["check", "input.tara"]),
+        "E4",
+    );
+}

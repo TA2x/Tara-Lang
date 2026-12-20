@@ -18,6 +18,7 @@ pub(super) fn source(module: &str) -> Option<String> {
     let extra = match module {
         "math" => include_str!("../../stdlib/math.tara"),
         "strings" | "file" | "collections" => "",
+        "testing" => include_str!("../../stdlib/testing.tara"),
         "console" => include_str!("../../stdlib/console.tara"),
         _ => return None,
     };

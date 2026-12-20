@@ -47,6 +47,12 @@ pub(super) fn invoke(
     let other = || string(&frame[1]).as_ref();
     let x = || float(&frame[0]);
     let value = match service {
+        Expect => {
+            if !boolean(&frame[0]) {
+                return Err(format!("assertion failed: {}", other()));
+            }
+            Value::Nil
+        }
         Write => {
             limits.output_bytes = limits
                 .output_bytes

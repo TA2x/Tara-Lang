@@ -56,6 +56,7 @@ services! {
     WriteFile = 31, file.write(path:Str, value:Str) -> Nil, true;
     Append = 32, file.append(path:Str, value:Str) -> Nil, true;
     Exists = 33, file.exists(path:Str) -> Bool, false;
+    Expect = 40, testing.expect(condition:Bool, message:Str) -> Nil, false;
 }
 
 pub(crate) fn validate(m: &Module, f: &Function, op: Op) -> Result<(), String> {

@@ -1,8 +1,8 @@
 {
   "name": "tara-language",
   "displayName": "Tara Language",
-  "description": "Tara 0.14 syntax highlighting, code completion, formatting, compiler diagnostics, and Run and Build actions.",
-  "version": "0.10.0",
+  "description": "Tara 0.15 syntax highlighting, code completion, formatting, compiler diagnostics, and Run and Build actions.",
+  "version": "0.11.0",
   "publisher": "TA2x",
   "license": "GPL-3.0-only",
   "repository": {
@@ -96,6 +96,30 @@
         "title": "Select Compiler",
         "category": "Tara",
         "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "tara.test",
+        "title": "Run Test File",
+        "category": "Tara",
+        "enablement": "editorLangId == tara && resourceScheme == file && isWorkspaceTrusted"
+      },
+      {
+        "command": "tara.libs",
+        "title": "Review Native Libraries",
+        "category": "Tara",
+        "enablement": "editorLangId == tara && resourceScheme == file && isWorkspaceTrusted"
+      },
+      {
+        "command": "tara.trust",
+        "title": "Trust Reviewed Libraries for File",
+        "category": "Tara",
+        "enablement": "editorLangId == tara && resourceScheme == file && isWorkspaceTrusted"
+      },
+      {
+        "command": "tara.untrust",
+        "title": "Revoke Library Trust for File",
+        "category": "Tara",
+        "enablement": "editorLangId == tara && resourceScheme == file && isWorkspaceTrusted"
       }
     ],
     "menus": {
@@ -119,6 +143,22 @@
         {
           "command": "tara.ir",
           "when": "editorLangId == tara"
+        },
+        {
+          "command": "tara.test",
+          "when": "editorLangId == tara"
+        },
+        {
+          "command": "tara.libs",
+          "when": "editorLangId == tara"
+        },
+        {
+          "command": "tara.trust",
+          "when": "editorLangId == tara"
+        },
+        {
+          "command": "tara.untrust",
+          "when": "editorLangId == tara"
         }
       ],
       "editor/title": [
@@ -141,7 +181,7 @@
           "type": "string",
           "default": "Tara",
           "scope": "machine-overridable",
-          "description": "Tara 0.14 executable on PATH or an absolute path. Supports ${workspaceFolder}."
+          "description": "Tara 0.15 executable on PATH or an absolute path. Supports ${workspaceFolder}."
         },
         "tara.checkOn": {
           "type": "string",

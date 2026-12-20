@@ -163,3 +163,14 @@ test('native exports are functions and parameters stay local', () => {
   assert.ok(!names.has('value'));
   assert.equal(format(source, '  '), source.replaceAll(':', ': '));
 });
+
+test('standard completions respect aliases and local files', async () => {
+  const { members, standard } = require('../src/modules');
+  const path = require('node:path');
+  const file = path.resolve(__dirname, '../../../examples/native/demo.tara');
+  assert.equal(Object.keys(standard).length, 6);
+  assert.equal((await members(file, 'math')).has('pi'), false);
+  assert.equal((await members(file, 'std.math')).get('pi'), 'Constant');
+  assert.equal((await members(file, 'strings')).get('length'), 'Function');
+  assert.equal((await members(file, 'collections')).get('sum'), 'Function');
+});

@@ -5,6 +5,10 @@ const vscode = require('vscode');
 const { compilerFor } = require('./diagnostics');
 
 const actions = {
+  test: ['Run Test File', ['test']],
+  libs: ['Review Native Libraries', ['libs']],
+  trust: ['Trust Reviewed Libraries for File', ['trust']],
+  untrust: ['Revoke Library Trust for File', ['untrust']],
   run: ['Run File', []],
   build: ['Build Bytecode', ['build']],
   runTvm: ['Run File on TVM', ['run']],
@@ -22,6 +26,14 @@ async function runTask(command, label, args) {
     if (doc.isDirty && !await doc.save()) return;
     if (doc.isClosed || doc.isDirty || !vscode.workspace.isTrusted) return;
     const file = doc.uri.fsPath;
+    if (command === 'trust') {
+      const yes = 'Trust Reviewed Libraries';
+      const result = await vscode.window.showWarningMessage(
+        'Load native code for ' + file + '?',
+        { modal: true, detail: 'These libraries run with your operating system permissions. Review the library paths, hashes and code first using Tara: Review Native Libraries. Approval lasts until the builds change or you revoke it.' },
+        yes);
+      if (result !== yes || doc.isDirty || doc.isClosed || !vscode.workspace.isTrusted) return;
+    }
     const scope = vscode.workspace.getWorkspaceFolder(doc.uri) || vscode.TaskScope.Workspace;
     // Separate arguments keep spaces and shell punctuation in filenames intact.
     const task = new vscode.Task(
@@ -33,6 +45,7 @@ async function runTask(command, label, args) {
       panel: vscode.TaskPanelKind.Dedicated,
       clear: true,
     };
+    if (command === 'test') task.group = vscode.TaskGroup.Test;
     if (command === 'build') task.group = vscode.TaskGroup.Build;
     return await vscode.tasks.executeTask(task);
   } catch (error) {

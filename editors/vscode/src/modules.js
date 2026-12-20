@@ -9,6 +9,21 @@ const kinds = new Map(Object.entries({
   func: 'Function', const: 'Constant', struct: 'Struct', class: 'Class', enum: 'Enum', trait: 'Interface',
 }));
 
+const standard = {
+  math: 'sqrt pow abs floor ceil round min max clamp pi e',
+  strings: 'trim upper lower length byteCount contains startsWith endsWith parseInt fromInt',
+  console: 'write readLine prompt',
+  file: 'exists read write append',
+  collections: 'range sum contains reverse sort',
+  testing: 'expect equal fail',
+};
+
+function standardMembers(name) {
+  if (!Object.hasOwn(standard, name)) return new Map();
+  return new Map(standard[name].split(' ').map(word =>
+    [word, ['pi', 'e'].includes(word) ? 'Constant' : 'Function']));
+}
+
 function exported(source) {
   const result = new Map();
   let depth = 0, inString = false, visibility = false, kind;
@@ -71,6 +86,9 @@ function imports(prefix) {
 }
 
 async function members(file, module) {
+  if (module.startsWith('std.') && Object.hasOwn(standard, module.slice(4))) {
+    return standardMembers(module.slice(4));
+  }
   const parts = module.split('.');
   if (parts.some(p => !identifier.test(p))) return new Map();
   try {
@@ -81,10 +99,11 @@ async function members(file, module) {
     const stat = await fs.stat(target);
     if (!stat.isFile() || stat.size > 2 * 1024 * 1024) return new Map();
     return exported(await fs.readFile(target, 'utf8'));
-  } catch {
+  } catch (error) {
+    if (error.code === 'ENOENT') return standardMembers(module);
     // Missing and incomplete imports are reported by the compiler.
     return new Map();
   }
 }
 
-module.exports = { exported, imports, members };
+module.exports = { exported, imports, members, standard };

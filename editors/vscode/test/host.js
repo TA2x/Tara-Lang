@@ -90,6 +90,10 @@ async function run() {
   assert.ok(bounded.items.some(i => i.label === 'name' && i.kind === vscode.CompletionItemKind.Method));
   await replace('make x=Some(1)?');
   await waitFor(() => diagnostics().some(d => d.code === 'E4602'), 'invalid propagation');
+  await replace('import strings as s\nshow(s.');
+  const services = await commands.executeCommand('vscode.executeCompletionItemProvider', doc.uri,
+    doc.positionAt(doc.getText().length));
+  assert.ok(services.items.some(i => i.label === 'upper' && i.kind === vscode.CompletionItemKind.Function));
   const moduleFile = path.join(folder, 'players.tara');
   await fs.writeFile(moduleFile, 'func hidden(){} public func bonus(n:int):int{return n+1} public native "scores" func score(n:int):int');
   await replace('import players as team\nshow(team.');
@@ -124,7 +128,7 @@ async function run() {
     if (type === 'tara') exits.set(command, event.exitCode);
   });
   try {
-    for (const action of ['build','run','runTvm','ir']) {
+    for (const action of ['build','run','runTvm','ir','libs','test']) {
       await commands.executeCommand('tara.' + action);
       await waitFor(() => exits.has(action), action);
       assert.equal(exits.get(action), 0);

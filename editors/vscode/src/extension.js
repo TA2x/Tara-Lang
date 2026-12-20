@@ -1,11 +1,11 @@
 'use strict';
 
 const vscode = require('vscode');
-const { imports, members } = require('./modules');
+const { imports, members, standard } = require('./modules');
 const { builtins, contextAt, format, keywords, types } = require('./editing');
 
 const keywordHelp = {
-  native: ['public native "math" func sqrt(value: float): float throws', 'Declare a function supplied by a native package. TVM requires --trust for each reviewed manifest. Native code runs with your operating system permissions.'],
+  native: ['public native "math" func sqrt(value: float): float throws', 'Declare a function supplied by a native package. Review with Tara libs, then approve once with Tara trust. Use --trust for a single run. Native code runs with your operating system permissions.'],
   throws: ['func read(): int throws', 'Returns an int on success or a String on failure. Add an error type after throws to choose another type.'],
   throw: ['throw "Invalid input"', 'Stop this function and return the error to the caller.'],
   try: ['make value = try read()', 'Use the success value and pass failures to the caller. To handle a failure here, type trycatch.'],
@@ -25,6 +25,9 @@ function activate(context) {
     vscode.languages.registerCompletionItemProvider('tara', {
       async provideCompletionItems(document, position) {
         const prefix = document.lineAt(position.line).text.slice(0, position.character);
+        if (/^\s*(?:import|from)\s+(?:std\.)?\w*$/.test(prefix)) {
+          return Object.keys(standard).map(name => new vscode.CompletionItem(name, kinds.Module));
+        }
         const receiver = /\b([A-Za-z_][A-Za-z_0-9]*)\s*\.\s*\w*$/.exec(prefix)?.[1];
         const text = document.getText().slice(0, document.offsetAt(position));
         let names = contextAt(text, receiver);

@@ -489,11 +489,25 @@ impl<'a> Checked<'a> {
         span: Span,
         context: &str,
     ) -> Result<(), Diagnostic> {
-        if self.accepts(expected, actual) {
-            Ok(())
-        } else {
-            require(expected, actual, span, context)
+        if self.accepts(expected, actual) || expected == Ty::Unknown || actual == Ty::Unknown {
+            return Ok(());
         }
+        let hint = if self.is_result(actual) && !self.is_result(expected) {
+            ". Use try to pass the error on or catch it locally"
+        } else if context == "return" && self.is_result(expected) && actual == Ty::Nil {
+            ". Return a value or report an error on every path"
+        } else {
+            ""
+        };
+        Err(Diagnostic::new(
+            "E4001",
+            span,
+            format!(
+                "{context}: expected {}, got {}{hint}",
+                self.describe(expected),
+                self.describe(actual)
+            ),
+        ))
     }
     fn method(&self, id: u16, name: &str) -> Option<usize> {
         let mut current = Some(id);
@@ -704,7 +718,11 @@ impl<'a> Checked<'a> {
                                     return Err(Diagnostic::new(
                                         "E4600",
                                         p.span,
-                                        "pattern payload does not match the variant",
+                                        if *family == crate::ast::Family::Result && unit {
+                                            "a void success has no value to bind. Use catch without as, or match Ok()"
+                                        } else {
+                                            "pattern payload does not match the variant"
+                                        },
                                     ));
                                 }
                             }
@@ -712,7 +730,11 @@ impl<'a> Checked<'a> {
                                 return Err(Diagnostic::new(
                                     "E4204",
                                     p.span,
-                                    "variant does not belong to the matched type",
+                                    if *family == crate::ast::Family::Result {
+                                        "expected a Result value or a call to a function declared with throws"
+                                    } else {
+                                        "variant does not belong to the matched type"
+                                    },
                                 ))
                             }
                         }
@@ -829,8 +851,12 @@ impl<'a> Checked<'a> {
             }
             StmtKind::Show { args } => {
                 for arg in args {
+                    let ty = self.expr(ctx, arg)?;
+                    if self.is_result(ty) {
+                        return Err(Diagnostic::new("E4201",arg.span,"handle the Result first with try and catch, then show the success value or error"));
+                    }
                     if matches!(
-                        self.expr(ctx, arg)?,
+                        ty,
                         Ty::Record(..) | Ty::Object(_) | Ty::Weak(_) | Ty::Sum(..)
                     ) {
                         return Err(Diagnostic::new("E4201", arg.span, "show individual fields"));
@@ -984,10 +1010,15 @@ impl<'a> Checked<'a> {
         }
         match &expr.kind {
             ExprKind::Integer(_) => Ok(Ty::Int),
-            ExprKind::Propagate(value) => {
+            ExprKind::Try(value) | ExprKind::Propagate(value) => {
                 self.collections = true;
                 let ty = self.expr(ctx, value)?;
-                self.propagation(ty, self.results[ctx.function], expr.span)
+                self.propagation(
+                    ty,
+                    self.results[ctx.function],
+                    expr.span,
+                    matches!(expr.kind, ExprKind::Try(_)),
+                )
             }
             ExprKind::Case(family, tag, value) => {
                 self.collections = true;
@@ -1104,7 +1135,9 @@ impl<'a> Checked<'a> {
                     Diagnostic::new(
                         "E4001",
                         expr.span,
-                        format!("cannot apply {op:?} to {lhs} and {rhs}"),
+                        if self.is_result(lhs) || self.is_result(rhs) {
+                            "handle the Result with try or catch before using its value in an expression".to_string()
+                        } else {format!("cannot apply {op:?} to {lhs} and {rhs}")},
                     )
                 })
             }

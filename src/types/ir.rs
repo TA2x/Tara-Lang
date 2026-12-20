@@ -546,7 +546,7 @@ impl<'p, 'a> Builder<'p, 'a> {
             return Ok(self.emit(Op::Fixed(n), Ty::Fixed(n.kind())));
         }
         Ok(match &expr.kind {
-            ExprKind::Propagate(value) => {
+            ExprKind::Try(value) | ExprKind::Propagate(value) => {
                 // The failure edge exits this frame. Even when the success
                 // type changes, only the active error payload is transferred.
                 let source = self.expr(scope, value)?;

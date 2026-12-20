@@ -4,12 +4,49 @@ use super::*;
 use crate::ast::Family;
 
 impl Checked<'_> {
+    pub(super) fn is_result(&self, ty: Ty) -> bool {
+        matches!(ty, Ty::Sum(id, _) if self.sums[id as usize].family == Family::Result)
+    }
+
+    // Expand source-level names only when reporting an error.
+    pub(super) fn describe(&self, ty: Ty) -> String {
+        match ty {
+            Ty::Sum(id, _) => {
+                let sum = &self.sums[id as usize];
+                if let Family::Named(index) = sum.family {
+                    return self.enums[index as usize].name.to_string();
+                }
+                let success = if sum.cases[0] == Ty::Nil {
+                    "void".into()
+                } else {
+                    self.describe(sum.cases[0])
+                };
+                match sum.family {
+                    Family::Option => format!("Option<{success}>"),
+                    _ if sum.cases[1] == Ty::Str => format!("Result<{success}>"),
+                    _ => format!("Result<{success}, {}>", self.describe(sum.cases[1])),
+                }
+            }
+            Ty::Enum(id) => self.enums[id as usize].name.to_string(),
+            Ty::Record(id, _) | Ty::Object(id) => self.records[id as usize].name.to_string(),
+            _ => ty.to_string(),
+        }
+    }
+
     pub(super) fn propagation(
         &self,
         source: Ty,
         result: Option<Ty>,
         span: Span,
+        is_try: bool,
     ) -> Result<Ty, Diagnostic> {
+        if is_try && source != Ty::Unknown && !self.is_result(source) {
+            return Err(Diagnostic::new(
+                "E4602",
+                span,
+                "try needs a Result value or a call to a function declared with throws",
+            ));
+        }
         let input = match source {
             Ty::Sum(id, _) if !matches!(self.sums[id as usize].family, Family::Named(_)) => {
                 &self.sums[id as usize]
@@ -31,7 +68,11 @@ impl Checked<'_> {
                     return Err(Diagnostic::new(
                         "E4602",
                         span,
-                        "? requires the same Option or Result family and the same error type",
+                        if is_try {
+                            "the caller must declare the same error type or handle it with catch"
+                        } else {
+                            "? requires the same Option or Result family and the same error type"
+                        },
                     ));
                 }
             }
@@ -39,7 +80,11 @@ impl Checked<'_> {
                 return Err(Diagnostic::new(
                     "E4602",
                     span,
-                    "declare an Option or Result return type to use ?",
+                    if is_try {
+                        "handle the error with catch or declare throws on the calling function"
+                    } else {
+                        "declare an Option or Result return type to use ?"
+                    },
                 ))
             }
         }
@@ -171,7 +216,12 @@ impl Checked<'_> {
         }
         if let Some(v) = value {
             let actual = self.contextual(ctx, v, Some(expected))?;
-            self.require(expected, actual, v.span, "variant payload")?;
+            let context = match (family, tag) {
+                (Family::Result, 0) => "success value",
+                (Family::Result, 1) => "error value",
+                _ => "variant payload",
+            };
+            self.require(expected, actual, v.span, context)?;
         }
         Ok(ty)
     }

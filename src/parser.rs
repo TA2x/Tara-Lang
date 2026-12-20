@@ -6,7 +6,9 @@ use crate::token::{Token, TokenKind};
 use std::rc::Rc;
 
 mod modules;
+mod results;
 pub use modules::literal;
+use results::Returns;
 
 pub struct Parser<'src> {
     module: modules::Namespace,
@@ -19,7 +21,7 @@ pub struct Parser<'src> {
     init_sizes: Vec<usize>,
     expansion_budget: usize,
     generics: Vec<TypeParameter>,
-    in_function: bool,
+    returns: Option<Returns>,
     depth: usize,
 }
 
@@ -34,7 +36,7 @@ impl<'src> Parser<'src> {
             init_sizes: vec![],
             expansion_budget: 4 * 1024 * 1024,
             generics: vec![],
-            in_function: false,
+            returns: None,
             depth: 0,
         }
     }
@@ -304,13 +306,9 @@ impl<'src> Parser<'src> {
             let mut method = if required || is_trait {
                 self.expect(TokenKind::Func)?;
                 let name = self.expect_ident()?;
-                let (params, return_type) = self.signature(None)?;
+                let (params, return_type, style) = self.signature(None)?;
                 let body = if is_trait && !required && self.check(&TokenKind::LeftBrace) {
-                    let outer = self.in_function;
-                    self.in_function = true;
-                    let body = self.parse_block()?;
-                    self.in_function = outer;
-                    body
+                    self.function_block(style)?
                 } else {
                     required = true;
                     if self.check(&TokenKind::Semicolon) {
@@ -488,10 +486,12 @@ impl<'src> Parser<'src> {
                 "put imports at the start of the file",
             ));
         }
+        let throwing = self.starts_throw();
         let stmt = match self.peek_kind() {
             TokenKind::Make | TokenKind::Const => self.parse_make()?,
             TokenKind::Show => self.parse_show()?,
             TokenKind::Return => self.parse_return()?,
+            TokenKind::Identifier(_) if throwing => self.parse_throw()?,
             TokenKind::Match => self.parse_match()?,
             TokenKind::If => self.parse_if()?,
             TokenKind::While => self.parse_while()?,
@@ -545,10 +545,10 @@ impl<'src> Parser<'src> {
     }
 
     fn parse_return(&mut self) -> Result<StmtKind, Diagnostic> {
-        if !self.in_function {
+        if self.returns.is_none() {
             return Err(self.error("return outside a function"));
         }
-        self.expect(TokenKind::Return)?;
+        let span = self.expect(TokenKind::Return)?.span;
         let value = if self.check(&TokenKind::Semicolon)
             || self.check(&TokenKind::RightBrace)
             || self.at_end()
@@ -557,6 +557,9 @@ impl<'src> Parser<'src> {
         } else {
             Some(self.parse_expr()?)
         };
+        if self.returns != Some(Returns::Ordinary) {
+            return self.success(span, value);
+        }
         Ok(StmtKind::Return { value })
     }
 
@@ -854,7 +857,7 @@ impl<'src> Parser<'src> {
             }
             self.type_parameters()?;
         }
-        let (params, return_type) = self.signature(legacy_type)?;
+        let (params, return_type, style) = self.signature(legacy_type)?;
         for (i, t) in self.generics.iter().enumerate() {
             if !params.iter().any(|p| match p.annotation {
                 Some(TypeAnnotation::Template(id)) => self.enums[id as usize]
@@ -873,10 +876,7 @@ impl<'src> Parser<'src> {
                 ));
             }
         }
-        let outer = self.in_function;
-        self.in_function = true;
-        let body = self.parse_block()?;
-        self.in_function = outer;
+        let body = self.function_block(style)?;
         Ok(StmtKind::FuncDef {
             generics: std::mem::replace(&mut self.generics, outer_types).into_boxed_slice(),
             public,
@@ -999,7 +999,7 @@ impl<'src> Parser<'src> {
     fn signature(
         &mut self,
         legacy_type: Option<TypeAnnotation>,
-    ) -> Result<(Vec<Parameter>, Option<TypeAnnotation>), Diagnostic> {
+    ) -> Result<(Vec<Parameter>, Option<TypeAnnotation>, Returns), Diagnostic> {
         self.expect(TokenKind::LeftParen)?;
         let mut params: Vec<Parameter> = Vec::new();
         if !self.check(&TokenKind::RightParen) {
@@ -1027,7 +1027,8 @@ impl<'src> Parser<'src> {
         } else {
             legacy_type
         };
-        Ok((params, return_type))
+        let (result, style) = self.result_signature(return_type)?;
+        Ok((params, result, style))
     }
 
     fn parse_parameter(&mut self) -> Result<Parameter, Diagnostic> {
@@ -1088,33 +1089,7 @@ impl<'src> Parser<'src> {
                 TypeAnnotation::Str
             };
             self.close_type()?;
-            let family = if result {
-                Family::Result
-            } else {
-                Family::Option
-            };
-            let payloads = [success, error];
-            if let Some((i, def)) = self
-                .enums
-                .iter()
-                .enumerate()
-                .find(|(_, d)| d.family == family && d.payloads == payloads)
-            {
-                return Ok(def.annotation(i as u16));
-            }
-            if self.enums.len() >= 4096 {
-                return Err(self.error("enum type limit exceeded"));
-            }
-            let id = self.enums.len() as u16;
-            let def = crate::ast::EnumDef {
-                name: if result { "#Result" } else { "#Option" }.into(),
-                family,
-                variants: vec![],
-                payloads: payloads.to_vec(),
-            };
-            let ty = def.annotation(id);
-            self.enums.push(def);
-            return Ok(ty);
+            return self.sum_annotation(result, success, error);
         }
         if matches!(self.peek_kind(), TokenKind::Identifier(name) if matches!(&**name,"Array"|"Weak"))
         {
@@ -1199,7 +1174,11 @@ impl<'src> Parser<'src> {
     }
 
     fn parse_expr_stmt(&mut self) -> Result<StmtKind, Diagnostic> {
-        Ok(StmtKind::Expression(self.parse_expr()?))
+        let expr = self.parse_expr()?;
+        if matches!(expr.kind, ExprKind::Try(_)) && (self.word("as") || self.word("catch")) {
+            return self.try_catch(expr);
+        }
+        Ok(StmtKind::Expression(expr))
     }
 
     // Recursive descent uses the host stack. Fail before exhausting it.
@@ -1335,6 +1314,17 @@ impl<'src> Parser<'src> {
     }
 
     fn parse_unary_inner(&mut self) -> Result<Expr, Diagnostic> {
+        if self.word("try") {
+            match self.next_kind() {
+                TokenKind::Identifier(_) => {
+                    let span = self.advance().span;
+                    let operand = self.parse_unary()?;
+                    return Ok(Expr::new(span, ExprKind::Try(Box::new(operand))));
+                }
+                TokenKind::LeftBrace => return Err(Diagnostic::new("E4603",self.current.span,"put the call after try, for example 'try read() as value { ... } catch message { ... }'")),
+                _ => {}
+            }
+        }
         let op = match self.peek_kind() {
             TokenKind::Minus => Some(UnOp::Neg),
             TokenKind::Not => Some(UnOp::Not),

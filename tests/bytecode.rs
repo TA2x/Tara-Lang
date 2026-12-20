@@ -2140,3 +2140,181 @@ fn modules_example_builds_from_an_unrelated_directory() {
     success(&out);
     assert_eq!(out.stdout, expected);
 }
+
+#[test]
+fn readable_results_produce_identical_bytecode() {
+    let readable = Case::new(
+        r#"
+        func divide(a:int,b:int):int throws {
+            if(b==0){throw "zero"}
+            return a/b
+        }
+        func double(n:int):int throws {
+            make x=try divide(12,n)
+            return x*2
+        }
+        func report(n:int){
+            try double(n) as value {show(value)} catch message {show(message)}
+        }
+        report(3)
+        report(0)
+    "#,
+    );
+    let explicit = Case::new(
+        r#"
+        func divide(a:int,b:int):Result<int> {
+            if(b==0){return Err("zero")}
+            return Ok(a/b)
+        }
+        func double(n:int):Result<int> {
+            make x=divide(12,n)?
+            return Ok(x*2)
+        }
+        func report(n:int){
+            match double(n){Ok(value)=>{show(value)} Err(message)=>{show(message)}}
+        }
+        report(3)
+        report(0)
+    "#,
+    );
+    assert_eq!(
+        fs::read(readable.build()).unwrap(),
+        fs::read(explicit.build()).unwrap()
+    );
+    let out = readable.compare();
+    success(&out);
+    assert_eq!(out.stdout, b"8\nzero\n");
+}
+
+#[test]
+fn readable_results_handle_typed_errors_void_and_nested_functions() {
+    let case = Case::new(
+        r#"
+        enum Problem { Empty, Negative }
+        func validate(n:int):void throws Problem {
+            if(n<0){throw Problem.Negative}
+            if(n==0){throw Problem.Empty}
+            if(n==1){return}
+            show("valid")
+        }
+        func checked(n:int):int throws Problem {
+            func twice(v:int):int{return v*2}
+            try validate(n)
+            return twice(n)
+        }
+        func old(n:int):Result<int,Problem>{return Ok(checked(n)?)}
+        func test(n:int){
+            try old(n) as doubled {show(doubled)} catch reason {show(reason)}
+        }
+        test(-1)
+        test(0)
+        test(1)
+        test(2)
+        try validate(0) catch {show("failed")}
+        try validate(1) catch e {show(e)}
+        make pending:Result<int,Problem>=checked(1)
+        try pending as value {show(value)} catch problem {show(problem)}
+    "#,
+    );
+    let out = case.compare();
+    success(&out);
+    assert_eq!(out.stdout, b"Negative\nEmpty\n2\nvalid\n4\nfailed\n2\n");
+}
+
+#[test]
+fn readable_results_compose_across_modules_methods_and_generic_calls() {
+    let case = Case::new(
+        r#"
+        import values as api
+        from values import Problem
+        class Reader:api.Source {
+            public func read(n:int):byte throws Problem {
+                if(n<0){throw Problem.Missing}
+                return 255
+            }
+        }
+        func fetch(r:api.Source,n:int):byte throws Problem {
+            return try api.unwrap(r.read(n))
+        }
+        make reader=Reader()
+        try fetch(reader,1) as value {show(value)} catch reason {show(reason)}
+        try fetch(reader,-1) catch message {show(message)}
+    "#,
+    );
+    case.module(
+        "values.tara",
+        r#"
+        public enum Problem { Missing }
+        public trait Source {func read(n:int):byte throws Problem}
+        public func unwrap<T,E>(item:Result<T,E>):T throws E {return try item}
+    "#,
+    );
+    let out = case.compare();
+    success(&out);
+    assert_eq!(out.stdout, b"255\nMissing\n");
+}
+
+#[test]
+fn readable_results_preserve_single_evaluation_moves_and_short_circuiting() {
+    let case = Case::new(
+        r#"
+        func data(valid:bool):Array<byte> throws {
+            show("called")
+            if(!valid){throw "invalid"}
+            return array(10,20)
+        }
+        func positive(valid:bool):bool throws {
+            make bytes=try data(valid)
+            return get(bytes,0)>0
+        }
+        func check(flag:bool):bool throws {
+            return flag and try positive(false)
+        }
+        try check(false) as v {show(v)} catch e {show(e)}
+        try check(true) as v {show(v)} catch e {show(e)}
+        try data(true) as bytes {push(bytes,30) show(bytes)} catch error {show(error)}
+        try data(true) catch {show("unused")}
+    "#,
+    );
+    let out = case.compare();
+    success(&out);
+    assert_eq!(
+        out.stdout,
+        b"false\ncalled\ninvalid\ncalled\n[10, 20, 30]\ncalled\n"
+    );
+}
+
+#[test]
+fn readable_results_diagnose_mistakes_at_the_boundary() {
+    for (src, reason) in [
+        ("throw \"error\"", "E4603"),
+        ("func f():int{throw \"error\"}", "E4603"),
+        ("func f():int throws{throw}", "throw needs an error value"),
+        ("func f():int throws{return}", "return a success value"),
+        ("func f():void throws{return 1}", "bare return"),
+        ("func f():int throws{throw 1}", "error value: expected String, got int"),
+        ("func f():int throws{}", "expected Result<int>"),
+        ("func f():Result<int> throws{return 1}", "plain success type"),
+        ("func f():int throws{return Ok(1)}","success value: expected int, got Result<int>"),
+        ("func f():int throws{return 1} make n=try f()", "handle the error with catch"),
+        ("func f():int throws{return 1} try f() as v {show(v)}", "expected catch"),
+        ("func f():int throws{return 1} try f() as v {} catch e {show(v)}", "E2001"),
+        ("func f():int throws{return 1} try f() as v {} catch e {} show(e)", "E2001"),
+        ("func f():int throws{return 1} show(f())", "handle the Result"),
+        ("func f():void throws{} try f() as x{} catch e{}", "no value to bind"),
+        ("func f():int throws{return try Some(1)}", "try needs a Result"),
+        ("func f():int throws byte{throw 1} func g():int throws{return try f()}", "same error type"),
+        ("func f():int throws{func g():int{throw \"no\"} return g()}", "E4603"),
+        ("func f():Array<int> throws{return array(1)} make a=f() try a as xs{} catch e{} try a catch{}", "E4102"),
+    ] {
+        failure(&Case::new(src).invoke(TARA,&["check","input.tara"]),reason);
+    }
+}
+
+#[test]
+fn readable_results_keep_existing_identifier_uses() {
+    let case=Case::new("func try(x:int):int{return x+1} func throw(x:int):int{return try(x)} make catch=throw(2) make throws=3 show(catch+throws)");
+    let out = case.compare();
+    success(&out);
+    assert_eq!(out.stdout, b"6\n");
+}

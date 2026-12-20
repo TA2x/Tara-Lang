@@ -120,6 +120,7 @@ pub enum ExprKind {
 
     Grouped(Box<Expr>),
     Propagate(Box<Expr>),
+    Try(Box<Expr>),
 
     Builtin {
         op: Builtin,

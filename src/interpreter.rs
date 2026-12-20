@@ -357,9 +357,10 @@ impl<'a> Interpreter<'a> {
             return Ok(Value::Fixed(n));
         }
         match &expr.kind {
-            ExprKind::Propagate(_) | ExprKind::Case(..) | ExprKind::Variant(..) => {
-                Err("enums require TVM".into())
-            }
+            ExprKind::Try(_)
+            | ExprKind::Propagate(_)
+            | ExprKind::Case(..)
+            | ExprKind::Variant(..) => Err("enums require TVM".into()),
             ExprKind::Wide(_) => Err("missing literal width".into()),
             ExprKind::Cast { target, operand } => {
                 let n = match self.eval(operand)? {

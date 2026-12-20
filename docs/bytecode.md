@@ -7,12 +7,13 @@ Tara compiles an entry file and its imports into a portable binary with the exte
 execution. The file contains no host pointers, native memory offsets or source
 paths. The bytecode version is independent of the language version.
 
-Tara 0.14 writes the lowest required version. The original scalar operations
+Tara 0.15 writes the lowest required version. The original scalar operations
 use TBC 1.0, text and `int64` arrays use [TBC 1.1](#tbc-11-extension), and fixed-width
 numbers, casts and characters use [TBC 1.2](#tbc-12-extension). Other array types
 require [TBC 1.3](#tbc-13-extension). Structs require [TBC 1.4](#tbc-14-extension). Classes and weak references use [TBC 1.5](#tbc-15-extension). Inheritance, abstract types and dispatch use [TBC 1.6](#tbc-16-extension).
 Payload enums use [TBC 1.7](#tbc-17-extension).
-Native calls require [TBC 1.8](#tbc-18-extension).
+Native calls require [TBC 1.8](#tbc-18-extension). Standard services and
+array algorithms require [TBC 1.9](#tbc-19-extension).
 See [execution modes](tools.md#choose-an-execution-mode)
 for supported programs and [the disassembly example](tools.md#read-the-intermediate-representation)
 to follow a program from source to instructions.
@@ -50,7 +51,7 @@ are consecutive and must consume the whole file.
 | --- | --- |
 | 0 | Four bytes 54 42 43 00 in hexadecimal |
 | 4 | Major u16 = 1 |
-| 6 | Minor u16 from 0 through 8 |
+| 6 | Minor u16 from 0 through 9 |
 | 8 | Flags u16 = 0 |
 | 10 | Entry function u16 = 0 |
 | 12 | Constant section byte length u32, including its count |
@@ -393,6 +394,37 @@ error becomes tag 1, success tag 0. TVM charges native output strings
 to the string budget. Fuel charges dispatch and frame work. Time and
 memory within native code are outside TVM budgets.
 
+## TBC 1.9 extension
+
+[Standard modules](standard.md) use ordinary calls and a closed set of
+TVM services. The header and tables are unchanged. Numeric tags are
+fixed independently of native packages and never name a library path.
+
+| Tag | Instruction | A | B | C |
+| --- | --- | --- | --- | --- |
+| 76 | `Service` | Result slot | Service ID | Zero |
+| 77 | `Range` | Owned int array | List of one or two int slots | Zero |
+| 78 | `ArraySum` | Numeric element kind | List with one array or view | Field selector |
+| 79 | `Contains` | Boolean destination | List with source and matching element | Field selector |
+| 80 | `Reverse` | Nil destination | List with writable array or view | Field selector |
+| 81 | `Sort` | Nil destination | List with writable array or view | Field selector |
+
+A service wrapper follows the single-block shape of a native wrapper.
+The verifier checks the exact parameter order, result and error layout
+against the [shared service table](../src/standard.rs). Unknown IDs trap
+at verification. Math uses IDs 1–6, strings 10–19, console 20–21, files
+30–33 and the test assertion 40. Checked failures use the TBC 1.7
+`[success, Str]` layout. The CLI enables host input and files. Embedding
+functions keep them disabled. String processing and file I/O charge
+fuel for the bytes they process as well as the relevant output budgets.
+
+The array instructions follow the existing argument list, field selector
+and exclusive access rules. `Range` allocates one contiguous payload and
+charges 8 bytes per element. Search, sum and reversal charge one fuel
+unit per input element. Sort charges n × (1 + floor(log₂(max(n, 2)))).
+All four work without allocating another array. Packed elements retain
+their widths. Integer addition checks overflow at each step.
+
 ## Validation and limits
 
 Only an immutable verified module can enter TVM. Verify all functions
@@ -410,7 +442,7 @@ function and charges a separate work budget of 32 million units per module.
 
 The default runtime limits are 4,096 frames including entry, 1,048,576
 live slots, 100 million fuel units, 16 MiB output and 64 MiB cumulative
-bytes from string concatenation, native string results and native errors. Fuel charges one per instruction or terminator
+bytes from string concatenation, standard and native string results and native errors. Fuel charges one per instruction or terminator
 plus one per callee slot, output argument or collection argument. Use, for example,
 `tvm file.tbc --frames 128 --fuel 1000000` to change the frame and fuel
 budgets. Embedders can set every budget through `tara::Limits`.

@@ -1,6 +1,6 @@
 [Guide](README.md) / Language reference · [Commands and errors](tools.md)
 
-# Tara 0.14 language reference
+# Tara 0.15 language reference
 
 Use this page to look up syntax while writing a program. For complete
 examples, start with the [score report](README.md#build-a-score-report).
@@ -55,6 +55,12 @@ Rows run from tightest to loosest binding. Parentheses override grouping.
 For example, `a or b and c` means `a or (b and c)`. Binary operands and
 call arguments evaluate left to right, subject to short-circuiting.
 See [arithmetic](values.md#arithmetic) for promotion, rounding and overflow.
+
+## Standard modules
+
+The [standard library reference](standard.md) lists the six bundled
+modules, their signatures, error handling and operating costs. Normal
+imports prefer local files. A `std.` prefix selects a bundled module.
 
 ## Collection operations
 
@@ -216,8 +222,9 @@ cannot be treated as a guaranteed number of recursive calls.
 | TBC instructions, terminators and argument lists | 1,000,000 combined |
 | TVM frames and live slots | 4,096 frames including entry and 1,048,576 slots |
 | TVM execution | 100 million fuel units |
-| TVM output | 16 MiB |
-| TVM string concatenation and native String results and errors | 64 MiB of cumulative result bytes |
+| File read and console line | Up to 8 MiB and 1 MiB respectively |
+| TVM output including file writes | 16 MiB |
+| TVM string concatenation, standard and native String results and errors | 64 MiB of cumulative result bytes |
 | TVM collection payloads, struct and object storage | 64 MiB of cumulative creation, append and copy bytes |
 
 Fuel counts work such as dispatching instructions, setting up call slots
@@ -232,8 +239,8 @@ capacity, descriptors, stacks and other allocations. See
 A program has one `.tara` entry file and optional local modules.
 [Native adapters](native.md) require a trusted build for each target.
 Installed packages,
-multiple base classes, nested structs, nested payload enums, general-purpose file I/O, interactive input
-and native executable generation are outside 0.14. The compiler emits
+multiple base classes, nested structs, nested payload enums, binary file I/O
+and native executable generation are outside 0.15. The compiler emits
 portable `.tbc` files. For the distribution format, see the
 [TBC 1.0 specification](bytecode.md#wire-format) and
 [TBC extensions](bytecode.md#tbc-11-extension).

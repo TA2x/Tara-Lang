@@ -144,7 +144,10 @@ from disk. Save edits in imported modules before checking the entry.
 - Declare helpers before calling them. Direct recursion works. Break a
   dependency cycle by moving shared definitions into a third file that
   depends on neither module.
-- Imports read local Tara sources. A module can declare [native functions](native.md).
+- A local file wins for an ordinary import. The compiler falls back to the
+  [standard library](standard.md) when a local name is absent. Use
+  `import std.math as math` to select the bundled module explicitly.
+  A module can declare [native functions](native.md).
   Importing needs no registry, network access or manifest. Running linked
   native functions requires a reviewed host library and an explicit trust grant.
 

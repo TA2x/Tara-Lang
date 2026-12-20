@@ -4,7 +4,7 @@ See [Tara’s design principles and library plan](philosophy.md) for the decisio
 
 Tara supports procedural, object-oriented, functional, and generic programming
 as a design goal. The [language reference](reference.md) describes the syntax
-available in 0.14. Later entries here are plans, and their order may change.
+available in 0.15. Later entries here are plans, and their order may change.
 
 ## 0.6 · Scalar types and function signatures
 
@@ -81,11 +81,18 @@ records signatures independently of the host. TVM requires explicit
 manifest trust and verifies the platform, ABI and artifact hash. Try the
 [math and Unicode example](../examples/native/demo.tara).
 
-## 0.15 onward · Libraries and production readiness
+## 0.15 · Core standard library and tests
+
+[Standard modules](standard.md) provide console and UTF-8 file I/O, math,
+strings, array algorithms and testing. `Tara test` runs test files.
+[TBC 1.9](bytecode.md#tbc-19-extension) adds verified runtime services
+and in-place array operations. [Native package review](native.md#review-once-and-run)
+checks local builds and remembers approvals outside the repository.
+
+## 0.16 onward · Libraries and production readiness
 
 | Milestone | Focus |
 | --- | --- |
-| 0.15 | Core standard library, file and console I/O, collections and testing |
 | 0.16 | Integrated package manager, local and Git dependencies, lockfiles and a shared cache |
 | 0.17 | Lambdas, closures, first-class functions on TVM and lazy iterators |
 | 0.18 | Concurrency and asynchronous programming with explicit ownership rules |

@@ -17,54 +17,100 @@ try math.sqrt(81.0) as root {
 }
 ```
 
-`math` and `words` are local example modules. Copy their `.tara` files
+`math` and `words` are local example modules. For ordinary math or Unicode
+operations use the [standard library](standard.md) with no native setup.
+Use `std.math` to select the standard module beside this local example. Copy their `.tara` files
 beside the entry file to use them in another project. The compiler needs
 only those declarations. Running the program also requires each adapter
 built for the machine running TVM.
 
+## Review once and run
+
+For a project with `app.tara`, put each adapter and its matching
+`name.manifest` under `native/` beside that file. Keep the Tara module
+declarations beside `app.tara`. No registry or build script runs on import.
+
+```text
+app.tara
+words.tara
+native/
+  words.manifest
+  words.so
+```
+
+1. Run `Tara libs app.tara`. Tara compiles and verifies the project, finds
+   the linked packages, checks their platform, ABI and SHA-256 hashes, and
+   lists the actual library paths and digests. No native code runs.
+2. **Review the code and verify the source of the builds.** Only then run
+   `Tara trust app.tara`. This loads the reviewed libraries, verifies the
+   requested signatures, and saves an approval if every check passes.
+   Library initialization and resolver code runs with your user permissions.
+3. Use `Tara run app.tara` or simply `Tara app.tara`. Each run checks
+   the saved approval, hashes the exact bytes staged for execution and
+   resolves the signatures before executing any Tara statement.
+
+No repeated flags are needed. A build at `app.tbc` beside the source
+shares the approval, including with standalone `tvm app.tbc`. Ordinary
+Tara edits keep it. A different package set, digest, library location
+or entry path requires a new review. Use `Tara untrust app.tara` to
+revoke. The same commands accept `.tbc`. Explicit `--trust` manifests
+override saved approval for one run and never change it.
+
+The CLI looks for each manifest in `native/` then `target/native/` beside
+the entry. Next it tries `target/native/` at the nearest enclosing
+`tara.toml` or `Cargo.toml`, falling back to the working directory's
+`target/native/` when there is no project marker. The first match wins.
+Keep approvals private in `~/.tara/trust-v1` or set `TARA_HOME` to an
+absolute user-controlled directory outside the repository. The receipt
+holds a fingerprint of package names, canonical locations and digests.
+It does not establish authorship or restrict what approved code can do.
+
+`Tara check` validates discovered builds without loading them. A missing
+library is allowed so you can check and compile on another platform.
+`Tara libs` requires every linked package. Live editor checks via
+`--stdin` check source only. Check, IR, Build, Verify and Disassemble
+never load adapters. VS Code offers **Review Native Libraries**, **Trust
+Reviewed Libraries for File** and **Revoke Library Trust for File**.
+
 ## Run the demo
 
-Start in the repository root. Install stable Rust, Python 3 and a C11
-compiler. On Windows, use a Visual Studio Developer PowerShell with
-the C++ tools installed, or put Clang on PATH. The example build script
-uses `cc` on Linux and macOS. Set `CC` to select another compiler.
+Start in the repository root with stable Rust, Python 3 and a C11 compiler.
+On Windows, use Visual Studio Developer PowerShell with C++ tools installed
+or put Clang on PATH. Linux and macOS use `cc`. Set `CC` for another compiler.
 
-Review [the build script](../sdk/build.py), [C math](../sdk/examples/math.c)
-and [Rust words](../sdk/examples/words.rs) before building. The script
-compiles local files and writes libraries and manifests to `target/native`.
-You can check and compile the Tara program before building either library.
+Review the [build script](../sdk/build.py), [C math](../sdk/examples/math.c)
+and [Rust words](../sdk/examples/words.rs). The script compiles local files
+and writes both libraries and manifests to `target/native`. For a package
+supplied with a reviewed build, you can skip the compilation step.
 
 ### Linux and macOS
 
 ```sh
 cargo build --locked --release
-./target/release/Tara check examples/native/demo.tara
-./target/release/Tara build examples/native/demo.tara
 python3 sdk/build.py
-cat target/native/math.manifest target/native/words.manifest
+./target/release/Tara libs examples/native/demo.tara
 ```
 
-**Only grant trust to code you are willing to run with your operating
-system permissions.** Review the manifests and builds before continuing.
+After review, approve once. For subsequent runs, use only the last command.
 
 ```sh
-./target/release/tvm examples/native/demo.tbc --trust target/native/math.manifest --trust target/native/words.manifest
+./target/release/Tara trust examples/native/demo.tara
+./target/release/Tara run examples/native/demo.tara
 ```
 
 ### Windows PowerShell
 
 ```powershell
 cargo build --locked --release
-.\target\release\Tara.exe check examples\native\demo.tara
-.\target\release\Tara.exe build examples\native\demo.tara
 py -3 sdk\build.py
-Get-Content target\native\math.manifest, target\native\words.manifest
+.\target\release\Tara.exe libs examples\native\demo.tara
 ```
 
-After reviewing the builds and manifests, run the same program.
+After review, approve once. For subsequent runs, use only the last command.
 
 ```powershell
-.\target\release\tvm.exe examples\native\demo.tbc --trust target\native\math.manifest --trust target\native\words.manifest
+.\target\release\Tara.exe trust examples\native\demo.tara
+.\target\release\Tara.exe run examples\native\demo.tara
 ```
 
 Both runs print the following lines.
@@ -74,11 +120,6 @@ Square root = 9
 Square root requires a nonnegative number
 STRASSE uses 7 bytes
 ```
-
-Use `Tara run examples/native/demo.tara` with the same two `--trust`
-arguments to run the source. `Tara run` also accepts the compiled file.
-The direct shorthand `Tara app.tara` and VS Code Run grant no native
-permissions. Check, IR, Build, Verify and Disassemble never load adapters.
 
 ## Declare a function
 
@@ -111,8 +152,7 @@ instructions and their package and export names in the constant pool.
 
 ## What trust covers
 
-Each `--trust` argument names a local UTF-8 manifest of at most 8 KiB.
-Use one grant per required package for this invocation. A Linux build
+Each native package uses a local UTF-8 manifest of at most 8 KiB. A Linux build
 of the math example has this shape. Replace the last value with the
 64 hexadecimal digits of the actual SHA-256 digest.
 

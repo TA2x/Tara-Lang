@@ -12,7 +12,7 @@ The tables below abbreviate the paths to the two programs.
 
 `cargo build` without `--release` writes separate binaries to
 `target/debug`. Rebuild the version you actually invoke after switching
-branches. The [installation instructions](README.md#start-here) target 0.14.
+branches. The [installation instructions](README.md#start-here) target 0.15.
 
 ## Choose an execution mode
 
@@ -28,10 +28,20 @@ branches. The [installation instructions](README.md#start-here) target 0.14.
 | `Tara verify app.tbc` | Check the compiled file without executing it. Success is silent |
 | `Tara disassemble app.tbc` | Verify the file and print the constants, functions, slots and instructions |
 | `Tara run app.tbc` | Load, verify and execute the compiled file |
+| `Tara test` | Run [test files](standard.md#test-your-project) in this directory and its `tests` folder |
+| `Tara test path` | Select a single file or directory |
+| `Tara libs app.tara` | Require and check local native manifests and library hashes without loading code |
+| `Tara trust app.tara` | Load explicitly reviewed packages, check their signatures and save approval for this entry |
+| `Tara untrust app.tara` | Remove saved approval |
 | `Tara run app.tara --trust math.manifest` | Grant a reviewed native package for this run. Accepts `.tbc` too |
 | `tvm app.tbc --trust math.manifest` | Repeat `--trust` for each [native package](native.md). Native code runs with full process permissions |
 | `tvm app.tbc` | Run the same file with just the standalone runtime |
 | `tvm app.tbc --frames 128 --fuel 1000000` | Set call depth and instruction budgets for this execution |
+
+The three native management commands also accept `.tbc` files. Direct
+execution, `run` and `tvm` all honor saved approvals. Ordinary `check`
+validates discovered native builds. It permits missing builds for
+cross-compilation. Use `libs` for strict preflight.
 
 Use the lowercase file extensions `.tara` and `.tbc`. Quote paths containing
 spaces. A successful build replaces any previous artifact at that path.
@@ -97,16 +107,18 @@ hello π!
 **On the receiving machine**, put the downloaded `collections.tbc` next
 to a compatible `tvm.exe` or `tvm`. In that directory run
 `.\tvm.exe collections.tbc` on Windows or `./tvm collections.tbc` on Linux
-or macOS. To build just the runner from a 0.14 checkout, use
+or macOS. To build just the runner from a 0.15 checkout, use
 `cargo build --locked --release --bin tvm`. The runner works without
 the checkout once built.
 
-0.14 emits TBC 1.0 for the original scalar operations, TBC 1.1 for
+0.15 emits TBC 1.0 for the original scalar operations, TBC 1.1 for
 text and `int64` arrays, TBC 1.2 for fixed-width scalars or casts, and
 TBC 1.3 for other array types. Structs require TBC 1.4. Classes and weak references require TBC 1.5. Inheritance, abstract types and
 dynamic dispatch use TBC 1.6. Payload enums, `Option` and `Result` use
 [TBC 1.7](bytecode.md#tbc-17-extension). Linked native declarations require
-[TBC 1.8](bytecode.md#tbc-18-extension). The 0.14 runner reads all nine versions. Use `disassemble` to
+[TBC 1.8](bytecode.md#tbc-18-extension). [TBC 1.9](bytecode.md#tbc-19-extension)
+adds [standard services](standard.md) and collection algorithms.
+The 0.15 runner reads all ten versions. Use `disassemble` to
 inspect the version in the first line. Verification checks structure,
 types, control flow and ownership. It cannot establish who wrote the
 program or whether it is safe to trust. Run artifacts from trusted sources.
@@ -260,9 +272,9 @@ or recursive call that never stops.
 | Symptom | Action |
 | --- | --- |
 | PowerShell cannot find `Tara.exe` | Use `.\target\release\Tara.exe` from the repository root after a release build |
-| Usage only lists `check` and `ir` | Run `git switch integration/tara-0.14`, then `git pull --ff-only` and `cargo build --locked --release`. Use the new binary in `target/release` |
+| Usage only lists `check` and `ir` | Run `git switch integration/tara-0.15`, then `git pull --ff-only` and `cargo build --locked --release`. Use the new binary in `target/release` |
 | Cargo cannot find `Cargo.toml` | Change into the `Tara-Lang` repository directory |
-| Native package requires explicit trust | Review the package, verify the manifest and run with [one grant per package](native.md#what-trust-covers) |
+| Native package requires explicit trust | [Review and approve the build](native.md#review-once-and-run) before running |
 | Unsupported TBC version | Rebuild the receiver's `tvm` from the compiler's source revision |
 | Captured variables require the interpreter | Pass the captured value as a parameter, or run a scalar file directly |
 | A path or extension fails | Verify the exact file name, quote paths with spaces and create the output directory first |

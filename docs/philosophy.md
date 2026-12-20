@@ -37,9 +37,8 @@ developer predict the lifetime and cost of the second?
 
 ## Imports should look familiar
 
-[Local project files](modules.md) now support these four forms. Use the same
-forms in future for standard libraries and installed
-dependencies. No mandatory `std.` prefix. A dotted path follows a module
+[Local project files](modules.md) and [standard modules](standard.md) use
+these four forms. Keep them for future installed dependencies. No mandatory `std.` prefix. A dotted path follows a module
 hierarchy. For example, `utils.graphics` can refer to `utils/graphics.tara`.
 
 ```text
@@ -48,7 +47,7 @@ from math import sqrt, pi
 import utils.graphics as graphics
 from player import Player as Character
 
-show(sqrt(144))
+try sqrt(144) as root { show(root) } catch message { show(message) }
 make player = Character(100)
 graphics.draw(player)
 ```
@@ -57,8 +56,7 @@ Start with small, ordinary calls such as `file.read("notes.txt")` and
 `json.read("settings.json")`. Provide streaming and buffer-oriented APIs for
 large inputs. [Checked errors](results.md) keep the successful path
 simple. A caller can handle an error with `catch` or use `try` in an
-expression to pass it on. This example shows how a future file library
-could use the current syntax.
+expression to pass it on. This example uses the built-in file library.
 
 ```text
 import file
@@ -112,8 +110,8 @@ Persistent handles, generated bindings and package installation remain
 future work.
 
 Tara owns the standard library's public API, behavior, documentation and
-tests. Start with console and file I/O, math, strings, collections, time,
-randomness and testing. Add networking, HTTP, JSON and concurrency as the
+tests. Tara 0.15 ships console and file I/O, math, strings, collections
+and testing. Add time, randomness, networking, HTTP, JSON and concurrency as the
 language matures. Reuse mature, audited implementations for sensitive
 operations such as cryptography. Check licensing and maintenance before
 adopting dependencies.

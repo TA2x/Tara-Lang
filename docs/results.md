@@ -271,7 +271,7 @@ or change the function to return `Option<int>` and use `Some(value?)`.
 
 Payloads can be scalars, strings, plain enums, structs, class references,
 weak references, owned arrays or `Text`. You can use type parameters in
-`Option<T>` and `Result<T, E>`. In 0.14, payloads cannot contain borrowed
+`Option<T>` and `Result<T, E>`. In 0.15, payloads cannot contain borrowed
 views, functions or another payload enum. Struct and class fields cannot
 store payload enums.
 

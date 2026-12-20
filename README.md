@@ -71,12 +71,12 @@ show(with_bonus(97, 5))
 ## Get started
 
 Install [Git](https://git-scm.com/downloads) and [stable Rust](https://rustup.rs/),
-which includes Cargo. The compiler and runtime are written in Rust and use
-only the standard library. Run these commands in PowerShell or a Linux
+which includes Cargo. Cargo downloads the locked Rust dependencies on the
+first build. Run these commands in PowerShell or a Linux
 or macOS terminal.
 
 ```sh
-git clone --branch integration/tara-0.13 https://github.com/TA2x/Tara-Lang.git
+git clone --branch integration/tara-0.14 https://github.com/TA2x/Tara-Lang.git
 cd Tara-Lang
 cargo build --locked --release
 cargo run --locked --release -- examples/demo.tara
@@ -175,7 +175,14 @@ After installing the extension, use **Tara: Select Compiler** to choose the
 [examples/comprehensive.tara](examples/comprehensive.tara) and use the
 editor’s Run or Build button to try the complete score report.
 
-## Explore Tara 0.13
+## Explore Tara 0.14
+
+[Call a C or Rust library](docs/native.md) through an ordinary Tara module.
+The [native demo](examples/native/demo.tara) uses `math.sqrt(81.0)` and
+`uppercase("Straße")`. It handles errors with `try` and `catch`.
+Check and build without a native library. To run it, review the adapters
+and grant access to their manifests with `--trust`. Native libraries run
+with your operating system permissions.
 
 Split a program into [local modules](docs/modules.md) with `import rules.points as points`
 or `from players import Player`. Use `public` to share a declaration.
@@ -217,7 +224,7 @@ Choose the width of a whole array with `make pixels: Array<uint8> = array(0, 255
 A million such values use one million bytes of element data. A borrowed slice
 shares those bytes and a clone copies just its selected range. Try
 [packed.tara](examples/packed.tara) or see the [roadmap](docs/roadmap.md)
-for upcoming work on native libraries and packages.
+for upcoming work on the standard library and package manager.
 
 | Topic | Where to start |
 | --- | --- |
@@ -227,6 +234,7 @@ for upcoming work on native libraries and packages.
 | Classes, constructors, private fields and weak references | [Shared objects](docs/classes.md) |
 | Type parameters, constraints and specialization | [Generics](docs/generics.md) |
 | Inheritance, abstract classes, virtual methods and traits | [Share behavior](docs/inheritance.md) |
+| C and Rust libraries | [Native packages and trust](docs/native.md) · [Example](examples/native/) |
 | Local files, imports and visibility | [Modules](docs/modules.md) · [Example](examples/modules/) |
 | Missing values, errors and payloads | [Checked errors, Result and Option](docs/results.md) |
 | Structs, methods, enums and pattern matching | [Model a player](docs/records.md) |
@@ -235,7 +243,7 @@ for upcoming work on native libraries and packages.
 | Keywords, grammar, built-ins, and operation costs | [Language reference](docs/reference.md) |
 | Bytecode layout, verification, and execution limits | [TVM bytecode reference](docs/bytecode.md) |
 
-Tara 0.13 runs scripts and multi-file projects. Borrowed views stay within the function that creates them. Captures and
+Tara 0.14 runs scripts and multi-file projects. Borrowed views stay within the function that creates them. Captures and
 higher-order functions currently require the interpreter. See
 [which programs compile to TVM](docs/tools.md#which-programs-can-i-compile)
 and the [current language limits](docs/reference.md#scope-of-this-version).

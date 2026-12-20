@@ -105,6 +105,12 @@ preserve the CLI and existing lockfiles.
 
 ## Libraries and the runtime
 
+Tara 0.14 ships [ABI v1](native.md). It supports borrowed input strings,
+bounded output strings, scalars and checked errors. The caller uses normal
+imports. Authors can start with the C header or standalone Rust adapter.
+Persistent handles, generated bindings and package installation remain
+future work.
+
 Tara owns the standard library's public API, behavior, documentation and
 tests. Start with console and file I/O, math, strings, collections, time,
 randomness and testing. Add networking, HTTP, JSON and concurrency as the

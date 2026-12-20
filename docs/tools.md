@@ -12,7 +12,7 @@ The tables below abbreviate the paths to the two programs.
 
 `cargo build` without `--release` writes separate binaries to
 `target/debug`. Rebuild the version you actually invoke after switching
-branches. The [installation instructions](README.md#start-here) target 0.13.
+branches. The [installation instructions](README.md#start-here) target 0.14.
 
 ## Choose an execution mode
 
@@ -28,6 +28,8 @@ branches. The [installation instructions](README.md#start-here) target 0.13.
 | `Tara verify app.tbc` | Check the compiled file without executing it. Success is silent |
 | `Tara disassemble app.tbc` | Verify the file and print the constants, functions, slots and instructions |
 | `Tara run app.tbc` | Load, verify and execute the compiled file |
+| `Tara run app.tara --trust math.manifest` | Grant a reviewed native package for this run. Accepts `.tbc` too |
+| `tvm app.tbc --trust math.manifest` | Repeat `--trust` for each [native package](native.md). Native code runs with full process permissions |
 | `tvm app.tbc` | Run the same file with just the standalone runtime |
 | `tvm app.tbc --frames 128 --fuel 1000000` | Set call depth and instruction budgets for this execution |
 
@@ -44,7 +46,7 @@ to standard error and exit 1. Program output goes to standard output.
 - Passing or returning functions, printing or comparing function values
   and accessing a variable captured from an outer function or script
   require the interpreter. See [interpreter-only functions](functions.md#interpreter-only-functions).
-- Using collection built-ins, structs, classes, traits, enums, `Option`, `Result`, `throws` or `match` selects TVM for the entire project, even
+- Using collection built-ins, structs, classes, traits, enums, `Option`, `Result`, `throws`, native declarations or `match` selects TVM for the entire project, even
   with direct execution. Pass outer data explicitly to functions.
 - A scalar program can pass `check` and still depend on interpreter
   features. Use `build` to confirm it can be shipped as bytecode.
@@ -95,15 +97,16 @@ hello π!
 **On the receiving machine**, put the downloaded `collections.tbc` next
 to a compatible `tvm.exe` or `tvm`. In that directory run
 `.\tvm.exe collections.tbc` on Windows or `./tvm collections.tbc` on Linux
-or macOS. To build just the runner from a 0.13 checkout, use
+or macOS. To build just the runner from a 0.14 checkout, use
 `cargo build --locked --release --bin tvm`. The runner works without
 the checkout once built.
 
-0.13 emits TBC 1.0 for the original scalar operations, TBC 1.1 for
+0.14 emits TBC 1.0 for the original scalar operations, TBC 1.1 for
 text and `int64` arrays, TBC 1.2 for fixed-width scalars or casts, and
 TBC 1.3 for other array types. Structs require TBC 1.4. Classes and weak references require TBC 1.5. Inheritance, abstract types and
 dynamic dispatch use TBC 1.6. Payload enums, `Option` and `Result` use
-[TBC 1.7](bytecode.md#tbc-17-extension). The 0.13 runner reads all eight versions. Use `disassemble` to
+[TBC 1.7](bytecode.md#tbc-17-extension). Linked native declarations require
+[TBC 1.8](bytecode.md#tbc-18-extension). The 0.14 runner reads all nine versions. Use `disassemble` to
 inspect the version in the first line. Verification checks structure,
 types, control flow and ownership. It cannot establish who wrote the
 program or whether it is safe to trust. Run artifacts from trusted sources.
@@ -221,6 +224,7 @@ output visible.
 | `E4703` | Check the imported name and its `public` declaration |
 | `E4704` | Give conflicting imports unique aliases and avoid reserved names |
 | `E4705` | Move executable code into the entry file or a function. Use literal constants for shared data |
+| `E4800` | Use a concrete [native declaration](native.md#declare-a-function) with explicit supported types and no body |
 | `E5001` | Internal IR failure. Save a minimal reproducing file and the compiler revision for a bug report |
 
 ### TVM traps
@@ -256,8 +260,9 @@ or recursive call that never stops.
 | Symptom | Action |
 | --- | --- |
 | PowerShell cannot find `Tara.exe` | Use `.\target\release\Tara.exe` from the repository root after a release build |
-| Usage only lists `check` and `ir` | Run `git switch integration/tara-0.13`, then `git pull --ff-only` and `cargo build --locked --release`. Use the new binary in `target/release` |
+| Usage only lists `check` and `ir` | Run `git switch integration/tara-0.14`, then `git pull --ff-only` and `cargo build --locked --release`. Use the new binary in `target/release` |
 | Cargo cannot find `Cargo.toml` | Change into the `Tara-Lang` repository directory |
+| Native package requires explicit trust | Review the package, verify the manifest and run with [one grant per package](native.md#what-trust-covers) |
 | Unsupported TBC version | Rebuild the receiver's `tvm` from the compiler's source revision |
 | Captured variables require the interpreter | Pass the captured value as a parameter, or run a scalar file directly |
 | A path or extension fails | Verify the exact file name, quote paths with spaces and create the output directory first |

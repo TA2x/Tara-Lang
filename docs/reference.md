@@ -1,6 +1,6 @@
 [Guide](README.md) / Language reference · [Commands and errors](tools.md)
 
-# Tara 0.13 language reference
+# Tara 0.14 language reference
 
 Use this page to look up syntax while writing a program. For complete
 examples, start with the [score report](README.md#build-a-score-report).
@@ -97,7 +97,7 @@ separates alternatives. The end of a grammar rule is marked with a
 semicolon. In Tara source, only the quoted semicolons represent tokens.
 
 ```text
-program     = { import } { statement | ["public"] (record | class | trait | enumeration | constant) | ";" } ;
+program     = { import } { statement | native | ["public"] (record | class | trait | enumeration | constant) | ";" } ;
 import      = ("import" path [alias] | "from" path "import" name [alias] {"," name [alias]}) [";"] ;
 path        = name {"." name} ;
 alias       = "as" name ;
@@ -124,6 +124,7 @@ statement   = declaration | "show" "(" [arguments] ")" | "return" [expr]
             | "throw" expr
             | "try" named ["as" binding block] "catch" [binding] block
             | function | expr ;
+native      = ["public"] "native" string "func" name "(" [typed {"," typed}] ")" ":" (element | "String" | "void") ["throws" ["String"]] ;
 function    = ["public"] "func" name [generics] "(" [param {"," param}] ")" [":" result] block ;
 generics    = "<" typeParam {"," typeParam} ">" ;
 typeParam   = name [":" name {"+" name}] ;
@@ -152,6 +153,10 @@ primary     = integer | float | string | character | numeric "(" expr ")" | "tru
 named       = name ["." name] [[typeArgs] "(" [arguments] ")"] ;
 ```
 
+- `native` is contextual before a package string at file scope. A
+  [native declaration](native.md) accepts at most 16 parameters. Use
+  scalar numbers up to 64 bits, `char`, `bool` or `String` for inputs
+  and success values. Only the success type can be `void`.
 - `public` exports a function, literal constant, struct, class, trait or enum.
   Class members use their own visibility and default to private.
   In expressions, patterns, bounds, base classes and type annotations, an
@@ -212,7 +217,7 @@ cannot be treated as a guaranteed number of recursive calls.
 | TVM frames and live slots | 4,096 frames including entry and 1,048,576 slots |
 | TVM execution | 100 million fuel units |
 | TVM output | 16 MiB |
-| TVM string concatenation | 64 MiB of cumulative result bytes |
+| TVM string concatenation and native String results and errors | 64 MiB of cumulative result bytes |
 | TVM collection payloads, struct and object storage | 64 MiB of cumulative creation, append and copy bytes |
 
 Fuel counts work such as dispatching instructions, setting up call slots
@@ -224,9 +229,11 @@ capacity, descriptors, stacks and other allocations. See
 
 ## Scope of this version
 
-A program has one `.tara` entry file and optional local modules. Installed packages,
+A program has one `.tara` entry file and optional local modules.
+[Native adapters](native.md) require a trusted build for each target.
+Installed packages,
 multiple base classes, nested structs, nested payload enums, general-purpose file I/O, interactive input
-and native executable generation are outside 0.13. The compiler emits
+and native executable generation are outside 0.14. The compiler emits
 portable `.tbc` files. For the distribution format, see the
 [TBC 1.0 specification](bytecode.md#wire-format) and
 [TBC extensions](bytecode.md#tbc-11-extension).

@@ -7,11 +7,12 @@ Tara compiles an entry file and its imports into a portable binary with the exte
 execution. The file contains no host pointers, native memory offsets or source
 paths. The bytecode version is independent of the language version.
 
-Tara 0.13 writes the lowest required version. The original scalar operations
+Tara 0.14 writes the lowest required version. The original scalar operations
 use TBC 1.0, text and `int64` arrays use [TBC 1.1](#tbc-11-extension), and fixed-width
 numbers, casts and characters use [TBC 1.2](#tbc-12-extension). Other array types
 require [TBC 1.3](#tbc-13-extension). Structs require [TBC 1.4](#tbc-14-extension). Classes and weak references use [TBC 1.5](#tbc-15-extension). Inheritance, abstract types and dispatch use [TBC 1.6](#tbc-16-extension).
 Payload enums use [TBC 1.7](#tbc-17-extension).
+Native calls require [TBC 1.8](#tbc-18-extension).
 See [execution modes](tools.md#choose-an-execution-mode)
 for supported programs and [the disassembly example](tools.md#read-the-intermediate-representation)
 to follow a program from source to instructions.
@@ -29,7 +30,7 @@ debug names such as `m0::step` contain no filesystem paths. Aliases resolve
 to the same declaration. The VM receives direct call indices or existing
 dispatch tables. Module constants use the regular constant pool.
 
-After verification, the multi-file linker walks calls from entry function
+After verification, the linker for multi-file or native projects walks calls from entry function
 zero, including struct method calls and every target of a reachable
 dispatch table. It removes unreachable functions, unused tables and
 their unused constants, preserves declaration order, rewrites indices
@@ -49,7 +50,7 @@ are consecutive and must consume the whole file.
 | --- | --- |
 | 0 | Four bytes 54 42 43 00 in hexadecimal |
 | 4 | Major u16 = 1 |
-| 6 | Minor u16 = 0, 1, 2 or 3 |
+| 6 | Minor u16 from 0 through 8 |
 | 8 | Flags u16 = 0 |
 | 10 | Entry function u16 = 0 |
 | 12 | Constant section byte length u32, including its count |
@@ -364,6 +365,34 @@ handle. Owned buffers transfer their existing allocation. Structs,
 objects and weak handles use a reference-counted wrapper charged to
 the buffer budget.
 
+## TBC 1.8 extension
+
+A linked [native declaration](native.md) uses one new instruction and
+the existing function, constant and sum tables. The artifact contains
+no native paths, permissions, hashes or library bytes.
+
+| Code | Instruction | A | B | C |
+| --- | --- | --- | --- | --- |
+| 75 | `Native` | Result slot | Package string constant index | Function string constant index |
+
+The verifier requires an ordinary function other than entry, with no
+method invocations targeting it. Its only block has no parameter, one
+`Native` instruction and `Return A`. The function has no argument lists.
+For arity N from 0 through 16, slots 0 through N−1 hold ABI v1 inputs.
+Slot A equals N and is the only additional slot. Its kind matches the
+declared return, either an ABI scalar, `Nil` or a `Sum` with exactly
+`[success, Str]`. Success may also be `Nil`. Both constants must be
+ASCII identifiers of 1 to 128 bytes. All accesses use verified indices.
+
+Ordinary `Call` instructions supply arguments. Before execution, TVM
+resolves each wrapper once against explicitly trusted packages. Calls
+use an indexed function pointer, a fixed array of at most 16 arguments
+and one reusable 4 KiB text area per native-enabled execution. Numeric
+returns and borrowed inputs need no per-call heap allocation. A checked
+error becomes tag 1, success tag 0. TVM charges native output strings
+to the string budget. Fuel charges dispatch and frame work. Time and
+memory within native code are outside TVM budgets.
+
 ## Validation and limits
 
 Only an immutable verified module can enter TVM. Verify all functions
@@ -381,7 +410,7 @@ function and charges a separate work budget of 32 million units per module.
 
 The default runtime limits are 4,096 frames including entry, 1,048,576
 live slots, 100 million fuel units, 16 MiB output and 64 MiB cumulative
-concatenated string bytes. Fuel charges one per instruction or terminator
+bytes from string concatenation, native string results and native errors. Fuel charges one per instruction or terminator
 plus one per callee slot, output argument or collection argument. Use, for example,
 `tvm file.tbc --frames 128 --fuel 1000000` to change the frame and fuel
 budgets. Embedders can set every budget through `tara::Limits`.

@@ -144,9 +144,9 @@ from disk. Save edits in imported modules before checking the entry.
 - Declare helpers before calling them. Direct recursion works. Break a
   dependency cycle by moving shared definitions into a third file that
   depends on neither module.
-- Imports read local Tara sources. Standard library packages, native
-  libraries and installed dependencies are [future milestones](roadmap.md).
-  No network access, registry or manifest is required.
+- Imports read local Tara sources. A module can declare [native functions](native.md).
+  Importing needs no registry, network access or manifest. Running linked
+  native functions requires a reviewed host library and an explicit trust grant.
 
 ## Troubleshooting
 
@@ -161,7 +161,7 @@ from disk. Save edits in imported modules before checking the entry.
 
 ## Distribution and performance
 
-Ship the single compiled `.tbc` file. A compatible TVM can run it without
+For a pure Tara project, ship the single compiled `.tbc` file. A compatible TVM can run it without
 the project directory. [Linking](bytecode.md#linking-local-modules) checks
 the full program before removing unused functions, constants and dispatch
 tables. A module needs no runtime dictionary or name lookup.

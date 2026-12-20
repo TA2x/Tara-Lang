@@ -45,18 +45,39 @@ fn main() {
         args.truncate(3);
     }
 
-    // SAFETY: only the operator can grant trust via explicit --trust paths.
-    // Source, imports and bytecode cannot supply these manifests.
-    let run = |program: &tara::Verified| unsafe {
-        tara::run_with_trust(program, tara::Limits::default(), &grants)
+    let action = |program: &tara::Verified, path: &str, command: &str| {
+        use tara::native::project;
+        let entry = Path::new(path);
+        match command {
+            "libs" => project::check(program, entry, true),
+            "check" => project::check(program, entry, false),
+            // SAFETY: only the operator may approve adapters via trust or
+            // --trust. The CLI keeps approvals outside the project.
+            "trust" => unsafe { project::trust(program, entry) },
+            _ => unsafe { project::run(program, tara::Limits::default(), entry, &grants) },
+        }
     };
     if let [command, path] = &args[1..] {
-        if path.ends_with(".tbc") && matches!(command.as_str(), "run" | "verify" | "disassemble") {
+        if command == "untrust" {
+            if let Err(e) = tara::native::project::untrust(Path::new(path)) {
+                eprintln!("{path}: {e}");
+                process::exit(1);
+            }
+            return;
+        }
+    }
+    if let [command, path] = &args[1..] {
+        if path.ends_with(".tbc")
+            && matches!(
+                command.as_str(),
+                "run" | "verify" | "disassemble" | "libs" | "trust"
+            )
+        {
             let result = tara::format::read(Path::new(path))
                 .and_then(tara::verify)
                 .and_then(|verified| {
-                    if command == "run" {
-                        run(&verified)
+                    if matches!(command.as_str(), "run" | "libs" | "trust") {
+                        action(&verified, path, command)
                     } else if command == "disassemble" {
                         let mut out = std::io::BufWriter::new(std::io::stdout().lock());
                         tara::disassemble(&verified, &mut out).map_err(|e| e.to_string())
@@ -73,7 +94,12 @@ fn main() {
     }
     let (path, mode, output) = match &args[1..] {
         [path] if path.ends_with(".tara") => (path, "ast", None),
-        [command, path] if matches!(command.as_str(), "check" | "ir" | "build" | "run") => {
+        [command, path]
+            if matches!(
+                command.as_str(),
+                "check" | "ir" | "build" | "run" | "libs" | "trust"
+            ) =>
+        {
             (path, command.as_str(), None)
         }
         [command, path, flag] if command == "check" && flag == "--stdin" => (path, "check", None),
@@ -82,7 +108,7 @@ fn main() {
         }
         _ => {
             eprintln!(
-                "Usage: {} [check|ir|run|build] <file.tara> [-o file.tbc] or run|verify|disassemble <file.tbc>\nFor run only, add --trust <manifest> per trusted native package",
+                "Usage: {} [check|ir|run|build] <file.tara> [-o file.tbc] or run|verify|disassemble <file.tbc>\nNative libraries: Tara libs|trust|untrust <file.tara|file.tbc>\nFor run only, add --trust <manifest> per trusted native package",
                 args[0]
             );
             process::exit(1);
@@ -152,12 +178,15 @@ fn main() {
         }
         return;
     }
-    if mode == "run" || (mode == "ast" && checked.collections) {
+    if matches!(mode, "run" | "libs" | "trust")
+        || (mode == "ast" && checked.collections)
+        || (mode == "check" && args.len() == 3 && checked.has_native())
+    {
         let result = types::ir::bytecode(&checked, &sources);
         drop(checked);
         drop(program);
         drop(sources);
-        if let Err(err) = result.and_then(|module| run(&module)) {
+        if let Err(err) = result.and_then(|module| action(&module, path, mode)) {
             eprintln!("{path}: TVM: {err}");
             process::exit(1);
         }

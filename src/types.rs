@@ -1331,3 +1331,9 @@ impl<'a> Checked<'a> {
         }
     }
 }
+
+impl Checked<'_> {
+    pub fn has_native(&self) -> bool {
+        self.definitions.iter().any(|d| d.native.is_some())
+    }
+}

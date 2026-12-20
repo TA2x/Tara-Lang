@@ -11,12 +11,18 @@ use std::{
 use tempfile::TempDir;
 
 pub(super) struct Artifact {
-    source: PathBuf,
-    digest: String,
+    pub(super) source: PathBuf,
+    pub(super) digest: String,
 }
 
 pub(super) fn read(path: &Path) -> Result<(String, Artifact), String> {
     let mut text = String::new();
+    if !fs::symlink_metadata(path)
+        .map_err(|e| format!("{}: {e}", path.display()))?
+        .is_file()
+    {
+        return Err("expected a regular native manifest file".into());
+    }
     let file = File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
     if !file.metadata().map_err(|e| e.to_string())?.is_file() {
         return Err("expected a native manifest file".into());
@@ -86,6 +92,11 @@ pub(super) struct Staged {
 }
 
 impl Artifact {
+    pub fn check(&self) -> Result<(), String> {
+        self.stream(std::io::sink())
+            .map_err(|e| format!("{}: {e}", self.source.display()))
+    }
+
     pub fn stage(self) -> Result<Staged, String> {
         self.copy_verified()
             .map_err(|e| format!("{}: {e}", self.source.display()))
@@ -94,23 +105,21 @@ impl Artifact {
     // Hash exactly the bytes copied into a private directory. Never reopen
     // the original path after verifying it. Memory stays bounded for large DLLs.
     fn copy_verified(&self) -> std::io::Result<Staged> {
+        let dir = private_temp_dir()?;
+        let path = dir
+            .path()
+            .canonicalize()?
+            .join(self.source.file_name().unwrap());
+        self.stream(File::create_new(&path)?)?;
+        Ok(Staged { dir, path })
+    }
+
+    fn stream(&self, mut copy: impl Write) -> std::io::Result<()> {
         let meta = fs::symlink_metadata(&self.source)?;
         if !meta.is_file() {
             return Err(std::io::Error::other("expected a regular library file"));
         }
         let mut input = File::open(&self.source)?;
-        let mut builder = tempfile::Builder::new();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            builder.permissions(fs::Permissions::from_mode(0o700));
-        }
-        let dir = builder.prefix("tara-").tempdir()?;
-        let path = dir
-            .path()
-            .canonicalize()?
-            .join(self.source.file_name().unwrap());
-        let mut copy = File::create_new(&path)?;
         let mut hash = Sha256::new();
         let mut buf = [0; 32768];
         loop {
@@ -124,8 +133,18 @@ impl Artifact {
         if format!("{:x}", hash.finalize()) != self.digest {
             return Err(std::io::Error::other("native SHA-256 mismatch"));
         }
-        Ok(Staged { dir, path })
+        Ok(())
     }
+}
+
+fn private_temp_dir() -> std::io::Result<TempDir> {
+    let mut builder = tempfile::Builder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        builder.permissions(fs::Permissions::from_mode(0o700));
+    }
+    builder.prefix("tara-").tempdir()
 }
 
 pub(super) struct Loaded {

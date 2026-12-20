@@ -21,9 +21,14 @@ pub unsafe fn run_with_trust(
     limits: Limits,
     grants: &[std::path::PathBuf],
 ) -> Result<(), String> {
+    let bindings = native::Bindings::load(program.module(), grants)?;
+    run_bound(program, limits, bindings)
+}
+
+fn run_bound(program: &Verified, limits: Limits, bindings: native::Bindings) -> Result<(), String> {
     use std::io::{self, Write};
     let mut out = io::BufWriter::new(io::stdout().lock());
-    let result = unsafe { execute_with_trust(program, limits, &mut out, grants) };
+    let result = vm::execute_bound(program, limits, &mut out, bindings);
     out.flush().map_err(|e| e.to_string())?;
     result
 }

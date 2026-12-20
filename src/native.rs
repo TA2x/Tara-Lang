@@ -2,6 +2,7 @@
 //! Names embedded in bytecode are identifiers, never paths or dynamic symbols.
 pub mod abi;
 mod package;
+pub mod project;
 
 use crate::{format::*, number::Number, Limits};
 use abi::{Arg, Bytes, Output, Signature};
@@ -72,7 +73,6 @@ pub(crate) struct Bindings {
 
 impl Bindings {
     pub fn load(m: &Module, grants: &[PathBuf]) -> Result<Self, String> {
-        let mut bindings = Self::default();
         let mut approved = HashMap::new();
         for path in grants {
             let (package, artifact) = package::read(path)?;
@@ -80,6 +80,11 @@ impl Bindings {
                 return Err(format!("duplicate trust grant for '{package}'"));
             }
         }
+        Self::link(m, approved)
+    }
+
+    fn link(m: &Module, mut approved: HashMap<String, package::Artifact>) -> Result<Self, String> {
+        let mut bindings = Self::default();
         // First stage and hash every required library. Constructors can run
         // at load time, so none may load until the entire set is approved.
         let mut staged = HashMap::new();

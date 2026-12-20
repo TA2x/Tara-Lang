@@ -1,4 +1,6 @@
 """Run Linux-built TBC on each host with only locally compiled native adapters."""
+import hashlib
+import shutil
 import os
 from pathlib import Path
 import subprocess
@@ -24,8 +26,46 @@ def run(*args, error=None, expected=b""):
         p = subprocess.run(args, capture_output=True, timeout=30, env=env)
         if list(Path(staging).glob("tara-*")):
             raise RuntimeError(f"Staged libraries left behind by {args}")
-    if p.returncode != int(bool(error)) or p.stdout != expected or (error and error.encode() not in p.stderr):
+    if p.returncode != int(bool(error)) or (expected is not None and p.stdout != expected) or (error and error.encode() not in p.stderr):
         raise RuntimeError((args, p.returncode, p.stdout, p.stderr))
+
+
+def project_test(directory, math, words):
+    # Isolate approvals and make the project independent of the working directory.
+    os.environ["TARA_HOME"] = str(directory / "private")
+    libs = directory / "native"
+    libs.mkdir()
+    for manifest in [math, words]:
+        shutil.copy(manifest, libs)
+        shutil.copy(manifest.with_suffix(SUFFIX), libs)
+    for source in DEMO.parent.glob("*.tara"):
+        shutil.copy(source, directory)
+    app = directory / DEMO.name
+    out = app.with_suffix(".tbc")
+    run(TARA, "check", app)
+    run(TARA, "libs", app, expected=None)
+    run(TARA, "run", app, error="explicit trust")
+    run(TARA, "trust", app, expected=None)
+    run(TARA, app, expected=EXPECTED)
+    run(TARA, "run", app, expected=EXPECTED)
+    run(TARA, "build", app)
+    run(TVM, out, expected=EXPECTED)
+    run(TARA, "run", out, expected=EXPECTED)
+    other = directory / "other.tbc"
+    shutil.copy(out, other)
+    run(TVM, other, error="explicit trust")
+    binary = libs / ("words" + SUFFIX)
+    binary.write_bytes(b"changed")
+    run(TARA, "check", app, error="SHA-256 mismatch")
+    run(TVM, out, error="SHA-256 mismatch")
+    manifest = libs / words.name
+    manifest.write_text(words.read_text().split("sha256=")[0] +
+                        "sha256=" + hashlib.sha256(b"changed").hexdigest())
+    run(TVM, out, error="explicit trust")
+    shutil.copy(words, libs)
+    shutil.copy(words.with_suffix(SUFFIX), libs)
+    run(TARA, "untrust", out)
+    run(TARA, app, error="explicit trust")
 
 
 def test(directory, compile_source):
@@ -60,6 +100,7 @@ def test(directory, compile_source):
     run(TVM, TBC, "--trust", bad, "--trust", words, error="SHA-256 mismatch")
     if not compile_source:
         return
+    project_test(directory, math, words)
     app = directory / "test.tara"
     for signature, call in [
         ("sqrt(x: int): float throws", "sqrt(4)"),

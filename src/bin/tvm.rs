@@ -1,6 +1,6 @@
 //! Standalone runner. No lexer, parser, compiler or source files required.
 use std::{env, path::Path, process::ExitCode};
-use tara::{format, run_with_trust, verify, Limits};
+use tara::{format, native::project, verify, Limits};
 
 fn main() -> ExitCode {
     match start() {
@@ -28,6 +28,6 @@ fn start() -> Result<(), String> {
         }
     }
     let verified = verify(format::read(Path::new(&path))?)?;
-    // SAFETY: grants come exclusively from the operator via --trust.
-    unsafe { run_with_trust(&verified, limits, &grants) }
+    // SAFETY: trust is granted by the operator via --trust or a saved approval.
+    unsafe { project::run(&verified, limits, Path::new(&path), &grants) }
 }

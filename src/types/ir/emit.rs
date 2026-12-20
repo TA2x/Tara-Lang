@@ -721,7 +721,7 @@ pub fn bytecode(
 ) -> Result<tara::Verified, String> {
     let module = compile(plan)?;
     let verified = translate(plan, &module, sources)?;
-    if sources.0.len() > 1 || plan.definitions.iter().any(|def| def.native.is_some()) {
+    if sources.0.len() > 1 || plan.has_native() {
         super::link::trim(verified)
     } else {
         Ok(verified)

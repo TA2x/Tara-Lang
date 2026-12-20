@@ -143,11 +143,20 @@ pub fn execute(program: &Verified, limits: Limits, out: &mut impl Write) -> Resu
 /// every verified input, and never retain pointers or unwind through TVM.
 pub unsafe fn execute_with_trust(
     program: &Verified,
-    mut limits: Limits,
+    limits: Limits,
     out: &mut impl Write,
     grants: &[std::path::PathBuf],
 ) -> Result<(), String> {
-    let mut bindings = crate::native::Bindings::load(program.module(), grants)?;
+    let bindings = crate::native::Bindings::load(program.module(), grants)?;
+    execute_bound(program, limits, out, bindings)
+}
+
+pub(crate) fn execute_bound(
+    program: &Verified,
+    mut limits: Limits,
+    out: &mut impl Write,
+    mut bindings: crate::native::Bindings,
+) -> Result<(), String> {
     let mut pc = Frame::default();
     let result = dispatch(program.module(), &mut limits, out, &mut pc, &mut bindings);
     result.map_err(|reason| {

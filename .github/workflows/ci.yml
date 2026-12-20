@@ -20,6 +20,7 @@ jobs:
       - run: cargo +stable build --locked --release
       - run: python ci/portable.py build
       - run: python ci/native.py build
+      - run: python ci/standard.py build
       - uses: actions/upload-artifact@v4
         with:
           name: linux-tbc
@@ -52,3 +53,4 @@ jobs:
       - run: cargo +stable build --locked --release --bin tvm
       - run: python ci/portable.py test
       - run: python ci/native.py test
+      - run: python ci/standard.py test

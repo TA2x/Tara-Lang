@@ -17,7 +17,8 @@ fn spelling(k: Kind) -> &'static str {
 pub(super) fn source(module: &str) -> Option<String> {
     let extra = match module {
         "math" => include_str!("../../stdlib/math.tara"),
-        "strings" => "",
+        "strings" | "file" => "",
+        "console" => include_str!("../../stdlib/console.tara"),
         _ => return None,
     };
     let mut source = String::new();

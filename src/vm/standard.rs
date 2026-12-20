@@ -1,4 +1,5 @@
 //! Built-in services run only after verification. No dynamic library lookup.
+mod files;
 use super::*;
 use crate::standard::Service;
 use std::rc::Rc;
@@ -36,6 +37,8 @@ pub(super) fn invoke(
     f: &Function,
     frame: &[Value],
     limits: &mut Limits,
+    out: &mut impl Write,
+    host_io: bool,
 ) -> Result<Value, String> {
     use Service::*;
     use Value::{Bool, Float, Int, Str};
@@ -44,6 +47,46 @@ pub(super) fn invoke(
     let other = || string(&frame[1]).as_ref();
     let x = || float(&frame[0]);
     let value = match service {
+        Write => {
+            limits.output_bytes = limits
+                .output_bytes
+                .checked_sub(s().len())
+                .ok_or("output limit exceeded")?;
+            out.write_all(s().as_bytes()).map_err(|e| e.to_string())?;
+            Value::Nil
+        }
+        ReadLine | Read | WriteFile | Append | Exists => {
+            if !host_io {
+                return Err("host input and file access are disabled".into());
+            }
+            let result = match service {
+                ReadLine => {
+                    out.flush().map_err(|e| e.to_string())?;
+                    files::line(limits)
+                }
+                _ => {
+                    work(limits, s().len())?;
+                    match service {
+                        Exists => return Ok(Bool(files::exists(s()))),
+                        Read => files::read(s(), limits),
+                        WriteFile | Append => {
+                            let contents = other();
+                            work(limits, contents.len())?;
+                            limits.output_bytes = limits
+                                .output_bytes
+                                .checked_sub(contents.len())
+                                .ok_or("output limit exceeded")?;
+                            files::write(s(), contents, service == Append).map(|_| Value::Nil)
+                        }
+                        _ => unreachable!(),
+                    }
+                }
+            };
+            match result {
+                Ok(value) => value,
+                Err(message) => return sum::pack(f.result, 1, text(limits, &message)?, limits),
+            }
+        }
         Sqrt | Pow => {
             let n = if service == Sqrt {
                 x().sqrt()

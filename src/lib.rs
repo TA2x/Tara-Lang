@@ -23,13 +23,18 @@ pub unsafe fn run_with_trust(
     grants: &[std::path::PathBuf],
 ) -> Result<(), String> {
     let bindings = native::Bindings::load(program.module(), grants)?;
-    run_bound(program, limits, bindings)
+    run_bound(program, limits, bindings, false)
 }
 
-fn run_bound(program: &Verified, limits: Limits, bindings: native::Bindings) -> Result<(), String> {
+fn run_bound(
+    program: &Verified,
+    limits: Limits,
+    bindings: native::Bindings,
+    host_io: bool,
+) -> Result<(), String> {
     use std::io::{self, Write};
     let mut out = io::BufWriter::new(io::stdout().lock());
-    let result = vm::execute_bound(program, limits, &mut out, bindings);
+    let result = vm::execute_bound(program, limits, &mut out, bindings, host_io);
     out.flush().map_err(|e| e.to_string())?;
     result
 }

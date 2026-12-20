@@ -50,6 +50,12 @@ services! {
     EndsWith = 17, strings.endsWith(value:Str, suffix:Str) -> Bool, false;
     ParseInt = 18, strings.parseInt(value:Str) -> Int, true;
     FromInt = 19, strings.fromInt(value:Int) -> Str, false;
+    Write = 20, console.write(value:Str) -> Nil, false;
+    ReadLine = 21, console.readLine() -> Str, true;
+    Read = 30, file.read(path:Str) -> Str, true;
+    WriteFile = 31, file.write(path:Str, value:Str) -> Nil, true;
+    Append = 32, file.append(path:Str, value:Str) -> Nil, true;
+    Exists = 33, file.exists(path:Str) -> Bool, false;
 }
 
 pub(crate) fn validate(m: &Module, f: &Function, op: Op) -> Result<(), String> {

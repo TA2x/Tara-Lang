@@ -184,7 +184,12 @@ pub unsafe fn run(
     grants: &[PathBuf],
 ) -> Result<(), String> {
     if !grants.is_empty() || required(program).is_empty() {
-        return unsafe { crate::run_with_trust(program, limits, grants) };
+        return crate::run_bound(
+            program,
+            limits,
+            Bindings::load(program.module(), grants)?,
+            true,
+        );
     }
     let (found, pin) = discover(program, entry, false, false)?;
     if !approved(entry, &pin)? {
@@ -193,5 +198,10 @@ pub unsafe fn run(
     }
     // Never reread manifests after comparing the approval. Staging checks
     // the bytes against the exact digests covered by the saved receipt.
-    crate::run_bound(program, limits, Bindings::link(program.module(), found)?)
+    crate::run_bound(
+        program,
+        limits,
+        Bindings::link(program.module(), found)?,
+        true,
+    )
 }

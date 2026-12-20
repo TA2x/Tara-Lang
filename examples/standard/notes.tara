@@ -1,0 +1,14 @@
+import console
+import file
+from strings import trim
+
+func saveNote(): void throws {
+    make note = try console.prompt("Note: ")
+    try file.append("notes.txt", trim(note) + "\n")
+    make notes = try file.read("notes.txt")
+    console.write(notes)
+}
+
+try saveNote() catch message {
+    show(message)
+}

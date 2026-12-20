@@ -2474,3 +2474,80 @@ fn standard_imports_preserve_local_modules_and_resource_limits() {
         "E4703",
     );
 }
+
+#[test]
+fn file_io_is_checked_atomic_and_cli_only() {
+    let case = Case::new(
+        r#"
+        import file
+        func update():void throws {
+            try file.write("log.txt","π")
+            try file.append("log.txt","!")
+            show(file.exists("log.txt"),try file.read("log.txt"))
+        }
+        try update() catch message {show(message)}
+    "#,
+    );
+    let program = verify(format::read(&case.build()).unwrap()).unwrap();
+    assert!(execute(&program, Limits::default(), &mut vec![])
+        .unwrap_err()
+        .contains("disabled"));
+    for output in [
+        case.invoke(TARA, &["input.tara"]),
+        case.invoke(TARA, &["run", "input.tara"]),
+        case.invoke(TVM, &["input.tbc"]),
+    ] {
+        success(&output);
+        assert_eq!(output.stdout, "trueπ!\n".as_bytes());
+        assert_eq!(fs::read(case.0.join("log.txt")).unwrap(), "π!".as_bytes());
+    }
+    let bad = Case::new(
+        r#"
+        import file
+        try file.read("missing.txt") as data {show(data)} catch e {show("missing")}
+        try file.read("bad.txt") as data {show(data)} catch e {show(e)}
+        try file.write("../escape.txt","changed") catch e {show("refused")}
+        try file.read("large.txt") as data {show(data)} catch e {show(e)}
+    "#,
+    );
+    fs::write(bad.0.join("bad.txt"), [255]).unwrap();
+    fs::File::create(bad.0.join("large.txt"))
+        .unwrap()
+        .set_len(8 * 1024 * 1024 + 1)
+        .unwrap();
+    let out = bad.compare();
+    success(&out);
+    assert_eq!(
+        out.stdout,
+        b"missing\nFile is not valid UTF-8\nrefused\nFile exceeds the read limit\n"
+    );
+}
+
+#[test]
+fn console_preserves_blank_lines_and_handles_invalid_input_and_eof() {
+    use std::{io::Write, process::Stdio};
+    let case = Case::new(
+        r#"
+        import console
+        make i=0
+        while(i<5) {
+            try console.prompt("> ") as line {show(line)} catch e {show(e)}
+            i+=1
+        }
+    "#,
+    );
+    let mut child = Command::new(TVM)
+        .arg(case.build())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    stdin.write_all(b"\r\n\xff\n").unwrap();
+    stdin.write_all(&vec![b'x'; 1024 * 1024 + 5]).unwrap();
+    stdin.write_all(b"\nhello\r\n").unwrap();
+    drop(stdin);
+    let out = child.wait_with_output().unwrap();
+    success(&out);
+    assert_eq!(out.stdout,b"> \n> Input is not valid UTF-8\n> Line exceeds the input limit\n> hello\n> End of input\n");
+}

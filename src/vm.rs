@@ -149,7 +149,7 @@ pub unsafe fn execute_with_trust(
     grants: &[std::path::PathBuf],
 ) -> Result<(), String> {
     let bindings = crate::native::Bindings::load(program.module(), grants)?;
-    execute_bound(program, limits, out, bindings)
+    execute_bound(program, limits, out, bindings, false)
 }
 
 pub(crate) fn execute_bound(
@@ -157,9 +157,17 @@ pub(crate) fn execute_bound(
     mut limits: Limits,
     out: &mut impl Write,
     mut bindings: crate::native::Bindings,
+    host_io: bool,
 ) -> Result<(), String> {
     let mut pc = Frame::default();
-    let result = dispatch(program.module(), &mut limits, out, &mut pc, &mut bindings);
+    let result = dispatch(
+        program.module(),
+        &mut limits,
+        out,
+        &mut pc,
+        &mut bindings,
+        host_io,
+    );
     result.map_err(|reason| {
         format!(
             "function {} block {} instruction {}: {reason}",
@@ -176,6 +184,7 @@ fn dispatch(
     out: &mut impl Write,
     pc: &mut Frame,
     bindings: &mut crate::native::Bindings,
+    host_io: bool,
 ) -> Result<(), String> {
     use Code::*;
     use Value::{Bool, Float, Nil, Object, Record, Str};
@@ -202,7 +211,7 @@ fn dispatch(
             let left = || &frame[b as usize];
             let right = || &frame[c as usize];
             let value = match code {
-                Service => standard::invoke(b, f, frame, limits)?,
+                Service => standard::invoke(b, f, frame, limits, out, host_io)?,
                 Native => {
                     let (tag, value) = bindings.invoke(pc.function, f, frame, limits)?;
                     if f.result.sum().is_some() {

@@ -192,9 +192,9 @@ pub fn verify_with_context(
             && f.blocks[0]
                 .ops
                 .first()
-                .is_some_and(|op| op.code == Code::Native)
+                .is_some_and(|op| matches!(op.code, Code::Native | Code::Service))
         {
-            return Err("native wrapper cannot be an entry or method".into());
+            return Err("native or standard wrapper cannot be an entry or method".into());
         }
         check_function(&module, f, methods[index], &mut budget, |b, i, e| {
             explain(index, b, i, e)
@@ -329,6 +329,10 @@ fn instruction(
             .ok_or("expected struct")
     };
     let result = match code {
+        Service => {
+            crate::standard::validate(m, f, op)?;
+            f.result
+        }
         Native => {
             crate::native::validate(m, f, op)?;
             f.result

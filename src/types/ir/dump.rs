@@ -47,6 +47,9 @@ fn edge(out: &mut impl Write, e: &Edge) -> io::Result<()> {
 
 fn operation(out: &mut impl Write, op: &Op<'_>, ty: Ty) -> io::Result<()> {
     match op {
+        Op::Native(package, name) if package.starts_with('@') => {
+            write!(out, "standard {}.{name}", &package[1..])
+        }
         Op::Native(package, name) => write!(out, "native {package}.{name}"),
         Op::Pack(tag, Some(r)) => write!(out, "pack {tag} r{r}"),
         Op::Pack(tag, None) => write!(out, "pack {tag}"),

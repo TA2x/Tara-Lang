@@ -37,6 +37,7 @@ struct Tree {
 #[derive(Default)]
 pub(super) struct Namespace {
     prefix: String,
+    standard: bool,
     imports: Tree,
     types: Names,
     values: Bindings,
@@ -230,6 +231,7 @@ impl<'src> Parser<'src> {
         let mut exports = Vec::new();
         for (id, file) in sources.0.iter().enumerate() {
             let library = id + 1 < sources.0.len();
+            parser.module.standard = file.standard;
             parser.lexer = Lexer::file(file);
             parser.current = parser.lexer.next_token();
             if sources.0.len() > 1 {
@@ -316,7 +318,11 @@ impl<'src> Parser<'src> {
         Ok(Stmt::new(
             span,
             StmtKind::FuncDef {
-                native: Some(package.into()),
+                native: Some(if self.module.standard {
+                    format!("@{package}").into()
+                } else {
+                    package.into()
+                }),
                 generics: Box::default(),
                 public,
                 name,

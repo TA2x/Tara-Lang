@@ -1,0 +1,136 @@
+//! Built-in services run only after verification. No dynamic library lookup.
+use super::*;
+use crate::standard::Service;
+use std::rc::Rc;
+
+fn string(value: &Value) -> &Rc<str> {
+    let Value::Str(s) = value else {
+        unreachable!("verified string")
+    };
+    s
+}
+
+fn charge(limits: &mut Limits, bytes: usize) -> Result<(), String> {
+    limits.string_bytes = limits
+        .string_bytes
+        .checked_sub(bytes)
+        .ok_or("string limit exceeded")?;
+    Ok(())
+}
+
+fn text(limits: &mut Limits, s: &str) -> Result<Value, String> {
+    charge(limits, s.len())?;
+    Ok(Value::Str(s.into()))
+}
+
+fn work(limits: &mut Limits, n: usize) -> Result<(), String> {
+    limits.fuel = limits
+        .fuel
+        .checked_sub(n as u64)
+        .ok_or("instruction limit exceeded")?;
+    Ok(())
+}
+
+pub(super) fn invoke(
+    id: Id,
+    f: &Function,
+    frame: &[Value],
+    limits: &mut Limits,
+) -> Result<Value, String> {
+    use Service::*;
+    use Value::{Bool, Float, Int, Str};
+    let service = Service::decode(id).expect("verified service");
+    let s = || string(&frame[0]);
+    let other = || string(&frame[1]).as_ref();
+    let x = || float(&frame[0]);
+    let value = match service {
+        Sqrt | Pow => {
+            let n = if service == Sqrt {
+                x().sqrt()
+            } else {
+                x().powf(float(&frame[1]))
+            };
+            if !n.is_finite() {
+                let message = if service == Sqrt {
+                    "Square root requires a nonnegative number"
+                } else {
+                    "Power has no finite real result"
+                };
+                return sum::pack(f.result, 1, text(limits, message)?, limits);
+            }
+            Float(n)
+        }
+        Floor => Float(x().floor()),
+        Ceil => Float(x().ceil()),
+        Round => Float(x().round()),
+        Abs => Float(x().abs()),
+        ByteCount => Int(s().len() as i64),
+        Length => {
+            work(limits, s().len())?;
+            Int(s().chars().count() as i64)
+        }
+        Contains | StartsWith | EndsWith => {
+            work(
+                limits,
+                if service == Contains {
+                    s().len() + other().len()
+                } else {
+                    s().len().min(other().len())
+                },
+            )?;
+            Bool(match service {
+                Contains => s().contains(other()),
+                StartsWith => s().starts_with(other()),
+                _ => s().ends_with(other()),
+            })
+        }
+        Trim => {
+            work(limits, s().len())?;
+            let trimmed = s().trim();
+            if trimmed.len() == s().len() {
+                Str(s().clone())
+            } else {
+                text(limits, trimmed)?
+            }
+        }
+        Upper | Lower => {
+            work(limits, s().len())?;
+            let convert = |c: char| {
+                if service == Upper {
+                    c.to_uppercase().map(char::len_utf8).sum::<usize>()
+                } else {
+                    c.to_lowercase().map(char::len_utf8).sum::<usize>()
+                }
+            };
+            // Check the full Unicode expansion before allocating the result.
+            let size = s().chars().map(convert).sum();
+            charge(limits, size)?;
+            let result = if service == Upper {
+                s().to_uppercase()
+            } else {
+                s().to_lowercase()
+            };
+            Str(result.into())
+        }
+        ParseInt => {
+            work(limits, s().len())?;
+            match s().trim().parse::<i64>() {
+                Ok(n) => Int(n),
+                Err(_) => {
+                    return sum::pack(
+                        f.result,
+                        1,
+                        text(limits, "Expected a signed 64-bit integer")?,
+                        limits,
+                    )
+                }
+            }
+        }
+        FromInt => text(limits, &integer(&frame[0]).to_string())?,
+    };
+    if f.result.sum().is_some() {
+        sum::pack(f.result, 0, value, limits)
+    } else {
+        Ok(value)
+    }
+}

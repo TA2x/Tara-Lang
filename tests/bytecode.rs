@@ -2406,3 +2406,71 @@ fn native_declarations_check_even_unused_signatures() {
         failure(&Case::new(declaration).invoke(TARA,&["check","input.tara"]),"E4800");
     }
 }
+
+#[test]
+fn standard_math_and_strings_are_portable_and_link_only_used_services() {
+    let case = Case::new(
+        r#"
+        import math
+        from std.math import sqrt as root, pow, clamp
+        import strings as s
+        show(clamp(25, 0, 10), " ", math.min(8, 5), " ", math.max(2, 3))
+        try root(144) as x { show(x) } catch e { show(e) }
+        try pow(2, 8) as x { show(x) } catch e { show(e) }
+        try root(-1) as x { show(x) } catch e { show(e) }
+        show(s.upper(s.trim(" Straße ")), " ", s.byteCount("π"), " ", s.length("π"))
+        show(s.startsWith("abc","a"), s.endsWith("abc","c"), s.contains("abc","b"))
+        try s.parseInt(" 42 ") as n {show(s.fromInt(n+1))} catch e {show(e)}
+        try s.parseInt("99999999999999999999") as n {show(n)} catch e {show(e)}
+    "#,
+    );
+    let bytes = fs::read(case.build()).unwrap();
+    assert_eq!(bytes[6], 9);
+    let mut old = bytes.clone();
+    old[6] = 8;
+    assert!(format::decode(&old).is_err());
+    let dump = case.invoke(TARA, &["disassemble", "input.tbc"]);
+    success(&dump);
+    let text = String::from_utf8_lossy(&dump.stdout);
+    assert!(
+        text.contains("Service") && !text.contains("strings.lower") && !text.contains("Native")
+    );
+    for (b, c) in [(65535, 0), (1, 1), (13, 0)] {
+        let mut module = format::decode(&bytes).unwrap();
+        let op = module
+            .functions
+            .iter_mut()
+            .flat_map(|f| &mut f.blocks)
+            .flat_map(|block| &mut block.ops)
+            .find(|op| op.code == format::Code::Service && op.b == 1)
+            .unwrap();
+        op.b = b;
+        op.c = c;
+        assert!(verify(module).is_err());
+    }
+    let out = case.compare();
+    success(&out);
+    assert_eq!(out.stdout,b"10 5 3\n12\n256\nSquare root requires a nonnegative number\nSTRASSE 2 1\ntruetruetrue\n43\nExpected a signed 64-bit integer\n");
+}
+
+#[test]
+fn standard_imports_preserve_local_modules_and_resource_limits() {
+    let case = Case::new("import math\nfrom std.math import pi\nshow(math.pi, pi>3.0)");
+    fs::write(case.0.join("math.tara"), "public const pi=7").unwrap();
+    let out = case.compare();
+    success(&out);
+    assert_eq!(out.stdout, b"7true\n");
+    let case = Case::new("from strings import upper\nshow(upper(\"ßß\"))");
+    let m = verify(format::read(&case.build()).unwrap()).unwrap();
+    let limits = Limits {
+        string_bytes: 3,
+        ..Limits::default()
+    };
+    assert!(execute(&m, limits, &mut vec![])
+        .unwrap_err()
+        .contains("string limit"));
+    failure(
+        &Case::new("from math import _sqrt").invoke(TARA, &["check", "input.tara"]),
+        "E4703",
+    );
+}

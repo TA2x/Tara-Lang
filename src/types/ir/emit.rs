@@ -613,6 +613,16 @@ fn function<'a>(
                         }
                         Op::Fixed(n) => (Code::Const, pool.intern(Key::Fixed(*n))?, 0),
                         Op::Cast(_, src) => (Code::Cast, layout.regs[*src], 0),
+                        Op::Native(package, name) if package.starts_with('@') => {
+                            let service = tara::standard::Service::ALL
+                                .iter()
+                                .find(|s| {
+                                    let spec = s.signature();
+                                    spec.module == &package[1..] && spec.name == *name
+                                })
+                                .ok_or("unknown standard function")?;
+                            (Code::Service, *service as Id, 0)
+                        }
                         Op::Native(package, name) => (
                             Code::Native,
                             pool.intern(Key::Str(package))?,

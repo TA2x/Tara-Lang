@@ -2,6 +2,7 @@
 pub mod format;
 pub mod native;
 pub mod number;
+pub mod standard;
 mod verify;
 pub use verify::{verify, verify_with_context, Verified};
 mod vm;

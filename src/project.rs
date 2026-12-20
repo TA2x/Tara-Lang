@@ -1,5 +1,6 @@
 //! Load local modules once, in dependency order. Spans use one virtual byte
 //! range per file, with a spare byte for EOF. The source text stays separate.
+mod standard;
 use crate::{
     diagnostic::{Diagnostic, Span},
     lexer::Lexer,
@@ -21,6 +22,7 @@ pub struct Import {
 }
 
 pub struct File {
+    pub standard: bool,
     pub path: String,
     pub text: String,
     pub base: u32,
@@ -34,7 +36,7 @@ pub struct Sources(pub Vec<File>);
 impl Sources {
     pub fn load(path: &str, text: String) -> Result<Self, String> {
         let mut loader = Loader::default();
-        loader.visit(Path::new(path), text, 0)?;
+        loader.visit(Path::new(path), text, 0, false)?;
         Ok(loader.sources)
     }
 
@@ -57,12 +59,19 @@ struct Loader {
     root: PathBuf,
     // None means this path is still on the active import chain.
     seen: HashMap<PathBuf, Option<usize>>,
+    standard: HashMap<String, usize>,
     sources: Sources,
     size: u64,
 }
 
 impl Loader {
-    fn visit(&mut self, path: &Path, text: String, depth: usize) -> Result<usize, String> {
+    fn visit(
+        &mut self,
+        path: &Path,
+        text: String,
+        depth: usize,
+        standard: bool,
+    ) -> Result<usize, String> {
         let label = path.display().to_string();
         self.size += text.len() as u64 + 1;
         if self.size > u32::MAX as u64 {
@@ -99,6 +108,31 @@ impl Loader {
                     format!("cannot load '{}' at {}: {e}", import.path, file.display()),
                 )
             };
+            let explicit = import.path.strip_prefix("std.");
+            if explicit.is_some() || !file.try_exists().map_err(missing)? {
+                let module = explicit.unwrap_or(&import.path);
+                if let Some(&id) = self.standard.get(module) {
+                    import.file = id;
+                    continue;
+                }
+                if let Some(source) = standard::source(module) {
+                    if depth >= 63 || self.seen.len() + self.standard.len() >= 1024 {
+                        return Err(fail(
+                            "E4702",
+                            "project exceeds 64 levels or 1024 files".into(),
+                        ));
+                    }
+                    let id = self.visit(
+                        Path::new(&format!("<std.{module}>")),
+                        source,
+                        depth + 1,
+                        true,
+                    )?;
+                    self.standard.insert(module.to_owned(), id);
+                    import.file = id;
+                    continue;
+                }
+            }
             let target = file.canonicalize().map_err(missing)?;
             if !target.starts_with(&self.root) || !target.is_file() {
                 return Err(fail(
@@ -118,7 +152,7 @@ impl Loader {
                     ))
                 }
                 None => {
-                    if depth >= 63 || self.seen.len() >= 1024 {
+                    if depth >= 63 || self.seen.len() + self.standard.len() >= 1024 {
                         return Err(fail(
                             "E4702",
                             "project exceeds 64 levels or 1024 files".into(),
@@ -126,7 +160,7 @@ impl Loader {
                     }
                     self.seen.insert(target.clone(), None);
                     let source = fs::read_to_string(&target).map_err(missing)?;
-                    let id = self.visit(&target, source, depth + 1)?;
+                    let id = self.visit(&target, source, depth + 1, false)?;
                     self.seen.insert(target, Some(id));
                     id
                 }
@@ -145,6 +179,7 @@ impl Loader {
         }
         let id = self.sources.0.len();
         self.sources.0.push(File {
+            standard,
             path: label,
             text,
             base,

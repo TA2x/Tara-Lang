@@ -1,6 +1,7 @@
 //! Iterative execution with a single slot stack. No instruction holds a
 //! reference into the stack across a resize, and calls never recurse in Rust.
 mod buffer;
+mod standard;
 mod sum;
 use crate::{format::*, number::Number, Verified};
 use std::{fmt::Write as _, io::Write};
@@ -201,6 +202,7 @@ fn dispatch(
             let left = || &frame[b as usize];
             let right = || &frame[c as usize];
             let value = match code {
+                Service => standard::invoke(b, f, frame, limits)?,
                 Native => {
                     let (tag, value) = bindings.invoke(pc.function, f, frame, limits)?;
                     if f.result.sum().is_some() {

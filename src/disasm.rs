@@ -59,6 +59,10 @@ pub fn disassemble(program: &Verified, out: &mut impl Write) -> io::Result<()> {
                 use Code::*;
                 write!(out, "  {ip:04}  {code:?} ")?;
                 match code {
+                    Service => {
+                        let s = crate::standard::Service::decode(b).unwrap().signature();
+                        write!(out, "r{a}, {}.{}", s.module, s.name)?
+                    }
                     Native => write!(out, "r{a}, #{b}.#{c}")?,
                     Const => write!(out, "r{a}, #{b}")?,
                     Drop => write!(out, "r{a}")?,

@@ -1,0 +1,24 @@
+public const pi = 3.141592653589793
+public const e = 2.718281828459045
+
+public func min<T: Number>(a: T, b: T): T {
+    if (a < b) { return a }
+    return b
+}
+
+public func max<T: Number>(a: T, b: T): T {
+    if (a > b) { return a }
+    return b
+}
+
+public func clamp<T: Number>(value: T, low: T, high: T): T {
+    return min(max(value, low), high)
+}
+
+public func sqrt<T: Number>(value: T): float throws {
+    return try _sqrt(float(value))
+}
+
+public func pow<T: Number, U: Number>(base: T, exponent: U): float throws {
+    return try _pow(float(base), float(exponent))
+}

@@ -45,13 +45,26 @@ fn discover(
 ) -> Result<(Packages, String), String> {
     let mut found = HashMap::new();
     let mut pin = Sha256::new();
-    let parent = entry.parent().unwrap_or(Path::new("."));
-    let roots = [
-        parent.join("native"),
-        parent.join("target/native"),
-        PathBuf::from("target/native"),
-    ];
-    for package in required(program) {
+    let packages = required(program);
+    if packages.is_empty() {
+        return Ok((found, String::new()));
+    }
+    let absolute = entry.canonicalize().map_err(|e| e.to_string())?;
+    let parent = absolute.parent().ok_or("invalid project path")?;
+    let mut roots = vec![parent.join("native"), parent.join("target/native")];
+    // An editor may run from the source directory and a terminal from
+    // the repository root. Prefer the same project build in both cases.
+    if let Some(root) = parent
+        .ancestors()
+        .find(|p| p.join("tara.toml").is_file() || p.join("Cargo.toml").is_file())
+    {
+        if root != parent {
+            roots.push(root.join("target/native"));
+        }
+    } else {
+        roots.push(PathBuf::from("target/native"));
+    }
+    for package in packages {
         let mut manifest = None;
         for root in &roots {
             let path = root.join(format!("{package}.manifest"));

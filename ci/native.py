@@ -66,6 +66,18 @@ def project_test(directory, math, words):
     shutil.copy(words.with_suffix(SUFFIX), libs)
     run(TARA, "untrust", out)
     run(TARA, app, error="explicit trust")
+    # Starting in a source folder (VS Code) must find the same build as the CLI.
+    (directory / "tara.toml").touch()
+    (directory / "target").mkdir()
+    libs.rename(directory / "target/native")
+    sub = directory / "src"
+    sub.mkdir()
+    for source in DEMO.parent.glob("*.tara"):
+        shutil.copy(source, sub)
+    run(TARA, "trust", sub / DEMO.name, expected=None)
+    output = subprocess.run([TARA, "run", DEMO.name], cwd=sub, capture_output=True, check=True)
+    assert output.stdout == EXPECTED
+    run(TARA, "untrust", sub / DEMO.name)
 
 
 def test(directory, compile_source):

@@ -27,14 +27,10 @@ fn path(name: &str) -> io::Result<PathBuf> {
             return Err(io::Error::other("invalid path component"));
         }
         result.push(value);
+        let last = parts.peek().is_none();
         match fs::symlink_metadata(&result) {
-            Ok(meta)
-                if if parts.peek().is_some() {
-                    meta.is_dir()
-                } else {
-                    meta.is_file()
-                } => {}
-            Err(e) if e.kind() == io::ErrorKind::NotFound && parts.peek().is_none() => {}
+            Ok(meta) if (last && meta.is_file()) || (!last && meta.is_dir()) => {}
+            Err(e) if e.kind() == io::ErrorKind::NotFound && last => {}
             Err(e) => return Err(e),
             _ => {
                 return Err(io::Error::other(

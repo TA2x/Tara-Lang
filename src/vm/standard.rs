@@ -25,10 +25,12 @@ fn text(limits: &mut Limits, s: &str) -> Result<Value, String> {
 }
 
 fn work(limits: &mut Limits, n: usize) -> Result<(), String> {
-    limits.fuel = limits
-        .fuel
-        .checked_sub(n as u64)
-        .ok_or("instruction limit exceeded")?;
+    // A checked I/O error must never let a caller retry expensive work
+    // on an unchanged fuel balance.
+    limits.fuel = limits.fuel.checked_sub(n as u64).ok_or_else(|| {
+        limits.fuel = 0;
+        "instruction limit exceeded"
+    })?;
     Ok(())
 }
 
@@ -144,6 +146,25 @@ pub(super) fn invoke(
         }
         Upper | Lower => {
             work(limits, s().len())?;
+            if s().is_ascii() {
+                let needs_change = if service == Upper {
+                    u8::is_ascii_lowercase
+                } else {
+                    u8::is_ascii_uppercase
+                };
+                if !s().as_bytes().iter().any(needs_change) {
+                    return Ok(Str(s().clone()));
+                }
+                charge(limits, s().len())?;
+                let mut result = s().clone();
+                let value = Rc::make_mut(&mut result);
+                if service == Upper {
+                    value.make_ascii_uppercase()
+                } else {
+                    value.make_ascii_lowercase()
+                }
+                return Ok(Str(result));
+            }
             let convert = |c: char| {
                 if service == Upper {
                     c.to_uppercase().map(char::len_utf8).sum::<usize>()

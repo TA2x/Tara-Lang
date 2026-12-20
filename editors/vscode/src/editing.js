@@ -23,7 +23,7 @@ const builtins = {
   push: ['push(owner, value) → nil', 'Append a matching element to an array or an immutable string to owned text.'],
 };
 const types = new Set('int int8 int16 int32 int64 int128 uint8 uint16 uint32 uint64 uint128 byte float float32 float64 bool char String Text void'.split(' '));
-const keywords = [...'import from as make const public private abstract virtual override trait super func class init struct enum match self if else for while return throws throw try catch and or true false nil None'.split(' '), ...types];
+const keywords = [...'import from as make const public native private abstract virtual override trait super func class init struct enum match self if else for while return throws throw try catch and or true false nil None'.split(' '), ...types];
 const identifier = /^[A-Za-z_][A-Za-z_0-9]*$/;
 const token = /[a-zA-Z_][a-zA-Z_0-9]*|\d+(?:\.\d+)?|&&|\|\||=>|[-+*/%]=|[=!<>]=?|\S/y;
 
@@ -108,7 +108,8 @@ function contextAt(prefix, receiver) {
       if (t === ')') pattern = beforeLast === '(' && identifier.test(last) && last !== '_' ? last : undefined;
       if (t === 'func' || t === 'for' || (visible && t === 'init' && !header)) {
         const exported = traits.has(scope) || ['public', 'virtual', 'override', 'abstract'].includes(last);
-        header = { kind: t, names: new Map(), depth, public: exported };
+        const native = t === 'func' && beforeLast === 'native' && last.startsWith('"');
+        header = { kind: t, names: new Map(), depth, public: exported, native };
       } else if (header?.kind === 'func' && depth === header.depth && t === '<' && scope.has(last)) {
         header.generics = true;
       } else if (header?.generics && t === '>') {
@@ -143,6 +144,7 @@ function contextAt(prefix, receiver) {
         depth++;
       } else if (t === ')') {
         depth = Math.max(0, depth - 1);
+        if (header?.native && header.depth === depth) header = undefined;
       } else if (t === ':' && !header && scopes.length === 2 && scope.has('self')) {
         scope.set(last, 'Field');
         if (beforeLast === 'public') visible?.add(last);

@@ -105,3 +105,10 @@ test('checked errors use the existing foreground colors', () => {
   assert.equal(roles.reason, 'Names');
   assert.equal(colors('throws Problem')[1][1], 'Types');
 });
+
+test('native declarations still allow a function named native', () => {
+  const roles = Object.fromEntries(colors('public native "math" func sqrt(n: float): float throws'));
+  assert.equal(roles.native, 'Keywords');
+  assert.equal(roles.sqrt, 'Functions');
+  assert.equal(colors('native(3)')[0][1], 'Functions');
+});

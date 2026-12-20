@@ -18,7 +18,7 @@ function exported(source) {
     for (const token of scanned.tokens) {
       if (token === '}') depth--;
       if (!depth) {
-        if (visibility && token === 'abstract') continue;
+        if (visibility && (token === 'abstract' || token === 'native' || token.startsWith('"'))) continue;
         if (kind === 'Function' && types.has(token)) continue;
         if (kind && identifier.test(token)) result.set(token, kind);
         kind = visibility ? kinds.get(token) : undefined;

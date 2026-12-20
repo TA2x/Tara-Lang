@@ -91,12 +91,17 @@ async function run() {
   await replace('make x=Some(1)?');
   await waitFor(() => diagnostics().some(d => d.code === 'E4602'), 'invalid propagation');
   const moduleFile = path.join(folder, 'players.tara');
-  await fs.writeFile(moduleFile, 'func hidden(){} public func bonus(n:int):int{return n+1}');
+  await fs.writeFile(moduleFile, 'func hidden(){} public func bonus(n:int):int{return n+1} public native "scores" func score(n:int):int');
   await replace('import players as team\nshow(team.');
   const exports = await commands.executeCommand('vscode.executeCompletionItemProvider', doc.uri,
     doc.positionAt(doc.getText().length));
   assert.ok(exports.items.some(i => i.label === 'bonus'));
   assert.ok(!exports.items.some(i => i.label === 'hidden'));
+  assert.ok(exports.items.some(i => i.label === 'score'));
+  await replace('native "scores" func score(n):int');
+  await waitFor(() => diagnostics().some(d => d.code === 'E4800'), 'native signature check');
+  const nativeHelp = await commands.executeCommand('vscode.executeHoverProvider', doc.uri, new vscode.Position(0, 2));
+  assert.ok(nativeHelp.some(h => h.contents.some(c => c.value.includes('--trust'))));
   await replace('import players as team\nteam.hidden()');
   await waitFor(() => diagnostics().some(d => d.code === 'E4703'), 'private module declaration');
   await replace('func read():int throws { throw 1 }');

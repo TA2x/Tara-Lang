@@ -152,3 +152,14 @@ test('try and catch bind independent names and format like ordinary blocks', () 
   assert.equal(format(before, '  '), after);
   assert.equal(format(after, '  '), after);
 });
+
+test('native exports are functions and parameters stay local', () => {
+  const { exported } = require('../src/modules');
+  const source = 'public native "math" func sqrt(value:float):float throws\nnative "math" func hidden():void\n';
+  assert.deepEqual([...exported(source)], [['sqrt', 'Function']]);
+  const names = contextAt(source + 'make answer=1\n');
+  assert.equal(names.get('sqrt'), 'Function');
+  assert.equal(names.get('answer'), 'Variable');
+  assert.ok(!names.has('value'));
+  assert.equal(format(source, '  '), source.replaceAll(':', ': '));
+});

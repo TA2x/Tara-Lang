@@ -4,7 +4,8 @@ const vscode = require('vscode');
 const { imports, members } = require('./modules');
 const { builtins, contextAt, format, keywords, types } = require('./editing');
 
-const resultHelp = {
+const keywordHelp = {
+  native: ['public native "math" func sqrt(value: float): float throws', 'Declare a function supplied by a native package. TVM requires --trust for each reviewed manifest. Native code runs with your operating system permissions.'],
   throws: ['func read(): int throws', 'Returns an int on success or a String on failure. Add an error type after throws to choose another type.'],
   throw: ['throw "Invalid input"', 'Stop this function and return the error to the caller.'],
   try: ['make value = try read()', 'Use the success value and pass failures to the caller. To handle a failure here, type trycatch.'],
@@ -80,7 +81,7 @@ function activate(context) {
         const range = document.getWordRangeAtPosition(position);
         if (!range) return;
         const name = document.getText(range);
-        const entries = Object.hasOwn(resultHelp, name) ? resultHelp : builtins;
+        const entries = Object.hasOwn(keywordHelp, name) ? keywordHelp : builtins;
         if (!Object.hasOwn(entries, name)) return;
         const names = contextAt(document.getText().slice(0, document.offsetAt(range.start)));
         if (names && !names.has(name)) return new vscode.Hover(help(...entries[name]), range);

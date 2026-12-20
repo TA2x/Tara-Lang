@@ -19,7 +19,11 @@ EXPECTED = b"Square root = 9\nSquare root requires a nonnegative number\nSTRASSE
 
 
 def run(*args, error=None, expected=b""):
-    p = subprocess.run(args, capture_output=True, timeout=30)
+    with tempfile.TemporaryDirectory() as staging:
+        env = dict(os.environ, TMPDIR=staging, TMP=staging, TEMP=staging)
+        p = subprocess.run(args, capture_output=True, timeout=30, env=env)
+        if list(Path(staging).glob("tara-*")):
+            raise RuntimeError(f"Staged libraries left behind by {args}")
     if p.returncode != int(bool(error)) or p.stdout != expected or (error and error.encode() not in p.stderr):
         raise RuntimeError((args, p.returncode, p.stdout, p.stderr))
 

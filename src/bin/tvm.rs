@@ -28,5 +28,6 @@ fn start() -> Result<(), String> {
         }
     }
     let verified = verify(format::read(Path::new(&path))?)?;
-    run_with_trust(&verified, limits, &grants)
+    // SAFETY: grants come exclusively from the operator via --trust.
+    unsafe { run_with_trust(&verified, limits, &grants) }
 }

@@ -478,3 +478,81 @@ fn imported_calls_match_single_file_instructions_and_heap() {
     println!("{} allocations, {peak} peak live bytes", counts.allocations);
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn native_string_borrows_and_numeric_returns_reuse_heap_storage() {
+    use sha2::{Digest, Sha256};
+    use std::{
+        env::consts::{ARCH, DLL_SUFFIX, OS},
+        fs,
+        process::Command,
+    };
+
+    let dir = tempfile::tempdir().unwrap();
+    let file = format!("words{DLL_SUFFIX}");
+    let library = dir.path().join(&file);
+    assert!(Command::new("rustc")
+        .args([
+            "--edition=2021",
+            "--crate-type=cdylib",
+            "sdk/examples/words.rs",
+            "-o"
+        ])
+        .arg(&library)
+        .status()
+        .unwrap()
+        .success());
+    let digest = Sha256::digest(fs::read(library).unwrap());
+    let grants = [dir.path().join("words.manifest")];
+    fs::write(
+        &grants[0],
+        format!("name=words\nabi=1\nos={OS}\narch={ARCH}\nlibrary={file}\nsha256={digest:x}\n"),
+    )
+    .unwrap();
+    let measure = |rounds| {
+        fs::write(
+            dir.path().join("main.tara"),
+            format!(
+                r#"
+            native "words" func byteCount(s: String): int
+            make textValue = "{}"
+            make count = 0
+            make i = 0
+            while (i < {rounds}) {{
+                count += byteCount(textValue)
+                i += 1
+            }}
+            show(count == {})
+        "#,
+                "π".repeat(4096),
+                8192 * rounds
+            ),
+        )
+        .unwrap();
+        assert!(Command::new(env!("CARGO_BIN_EXE_Tara"))
+            .current_dir(dir.path())
+            .args(["build", "main.tara"])
+            .status()
+            .unwrap()
+            .success());
+        let m = verify(read(&dir.path().join("main.tbc")).unwrap()).unwrap();
+        let mut out = Vec::with_capacity(32);
+        HEAP.with(|meter| meter.set(Some((0, 0))));
+        COUNTS.with(|meter| meter.set(Some(Counts::default())));
+        // SAFETY: only the bundled words adapter compiled above is approved.
+        let result = unsafe { tara::execute_with_trust(&m, Limits::default(), &mut out, &grants) };
+        let counts = COUNTS.with(|meter| meter.take().unwrap());
+        let (live, peak) = HEAP.with(|meter| meter.take().unwrap());
+        result.unwrap();
+        assert_eq!(out, b"true\n");
+        (counts.allocations, live, peak)
+    };
+    measure(1); // Warm up allocator and platform loader initialization.
+    let short = measure(1);
+    let long = measure(100_000);
+    println!(
+        "native calls (allocations, remaining bytes, peak bytes) 1 = {short:?}, 100000 = {long:?}"
+    );
+    assert_eq!(short, long);
+    assert_eq!(long.1, 0);
+}

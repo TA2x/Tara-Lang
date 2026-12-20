@@ -90,8 +90,9 @@ impl Bindings {
             };
             let package = name(m, op.b)?;
             if !staged.contains_key(package) {
-                let artifact = approved.remove(package).ok_or_else(||
-                    format!("native package '{package}' requires explicit trust. Review its code and manifest before using --trust <manifest>"))?;
+                let artifact = approved.remove(package).ok_or_else(|| {
+                    format!("native package '{package}' requires explicit trust. Review its code and manifest before using --trust <manifest>")
+                })?;
                 staged.insert(package, artifact.stage()?);
             }
             imports.push((index, package, name(m, op.c)?));

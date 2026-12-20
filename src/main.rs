@@ -45,13 +45,18 @@ fn main() {
         args.truncate(3);
     }
 
+    // SAFETY: only the operator can grant trust via explicit --trust paths.
+    // Source, imports and bytecode cannot supply these manifests.
+    let run = |program: &tara::Verified| unsafe {
+        tara::run_with_trust(program, tara::Limits::default(), &grants)
+    };
     if let [command, path] = &args[1..] {
         if path.ends_with(".tbc") && matches!(command.as_str(), "run" | "verify" | "disassemble") {
             let result = tara::format::read(Path::new(path))
                 .and_then(tara::verify)
                 .and_then(|verified| {
                     if command == "run" {
-                        tara::run_with_trust(&verified, tara::Limits::default(), &grants)
+                        run(&verified)
                     } else if command == "disassemble" {
                         let mut out = std::io::BufWriter::new(std::io::stdout().lock());
                         tara::disassemble(&verified, &mut out).map_err(|e| e.to_string())
@@ -152,9 +157,7 @@ fn main() {
         drop(checked);
         drop(program);
         drop(sources);
-        if let Err(err) = result
-            .and_then(|module| tara::run_with_trust(&module, tara::Limits::default(), &grants))
-        {
+        if let Err(err) = result.and_then(|module| run(&module)) {
             eprintln!("{path}: TVM: {err}");
             process::exit(1);
         }

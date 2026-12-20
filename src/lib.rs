@@ -8,17 +8,22 @@ mod vm;
 pub use vm::{execute, execute_with_trust, Limits};
 
 pub fn run(program: &Verified, limits: Limits) -> Result<(), String> {
-    run_with_trust(program, limits, &[])
+    // SAFETY: no code can be loaded without a grant.
+    unsafe { run_with_trust(program, limits, &[]) }
 }
 
-pub fn run_with_trust(
+/// Run with explicitly trusted native manifests and write to stdout.
+///
+/// # Safety
+/// Each manifest must satisfy the safety contract of [execute_with_trust].
+pub unsafe fn run_with_trust(
     program: &Verified,
     limits: Limits,
     grants: &[std::path::PathBuf],
 ) -> Result<(), String> {
     use std::io::{self, Write};
     let mut out = io::BufWriter::new(io::stdout().lock());
-    let result = execute_with_trust(program, limits, &mut out, grants);
+    let result = unsafe { execute_with_trust(program, limits, &mut out, grants) };
     out.flush().map_err(|e| e.to_string())?;
     result
 }

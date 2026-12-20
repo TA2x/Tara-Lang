@@ -130,12 +130,18 @@ fn boolean(v: &Value) -> bool {
 }
 
 pub fn execute(program: &Verified, limits: Limits, out: &mut impl Write) -> Result<(), String> {
-    execute_with_trust(program, limits, out, &[])
+    // SAFETY: an empty grant list denies all native packages.
+    unsafe { execute_with_trust(program, limits, out, &[]) }
 }
 
 /// Explicitly allow only the given trusted native package manifests.
 /// Adapters and their dependencies run with all host process privileges.
-pub fn execute_with_trust(
+///
+/// # Safety
+/// The caller must trust the manifests, loader environment and dependencies.
+/// All approved libraries must be safe to load and unload, obey ABI v1 for
+/// every verified input, and never retain pointers or unwind through TVM.
+pub unsafe fn execute_with_trust(
     program: &Verified,
     mut limits: Limits,
     out: &mut impl Write,

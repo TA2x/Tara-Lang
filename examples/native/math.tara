@@ -1,0 +1,1 @@
+public native "math" func sqrt(value: float): float throws

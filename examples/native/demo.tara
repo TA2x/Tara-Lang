@@ -1,0 +1,19 @@
+import math
+from words import uppercase, byteCount
+
+func printRoot(value: float): void {
+    try math.sqrt(value) as root {
+        show("Square root = ", root)
+    } catch message {
+        show(message)
+    }
+}
+
+printRoot(81.0)
+printRoot(-1.0)
+
+try uppercase("Straße") as label {
+    show(label, " uses ", byteCount(label), " bytes")
+} catch message {
+    show(message)
+}

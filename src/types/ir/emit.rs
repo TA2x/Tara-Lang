@@ -613,6 +613,11 @@ fn function<'a>(
                         }
                         Op::Fixed(n) => (Code::Const, pool.intern(Key::Fixed(*n))?, 0),
                         Op::Cast(_, src) => (Code::Cast, layout.regs[*src], 0),
+                        Op::Native(package, name) => (
+                            Code::Native,
+                            pool.intern(Key::Str(package))?,
+                            pool.intern(Key::Str(name))?,
+                        ),
                         Op::Constant(lit) => (Code::Const, pool.constant(lit)?, 0),
                         Op::Closure(_) | Op::Access(_) => continue,
                         Op::Take(p, _) => (Code::Take, layout.local(plan, f.root, *p)?, 0),
@@ -716,7 +721,7 @@ pub fn bytecode(
 ) -> Result<tara::Verified, String> {
     let module = compile(plan)?;
     let verified = translate(plan, &module, sources)?;
-    if sources.0.len() > 1 {
+    if sources.0.len() > 1 || plan.definitions.iter().any(|def| def.native.is_some()) {
         super::link::trim(verified)
     } else {
         Ok(verified)

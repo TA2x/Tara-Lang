@@ -61,6 +61,10 @@ pub(super) fn trim(verified: Verified) -> Result<Verified, String> {
                         enqueue(target);
                     }
                 }
+                Code::Native => {
+                    constants.mark(op.b);
+                    constants.mark(op.c);
+                }
                 Code::Const => {
                     constants.mark(op.b);
                 }
@@ -89,6 +93,10 @@ pub(super) fn trim(verified: Verified) -> Result<Verified, String> {
         match op.code {
             Code::Call | Code::Invoke => functions.remap(&mut op.b),
             Code::Dispatch => dispatch.remap(&mut op.b),
+            Code::Native => {
+                constants.remap(&mut op.b);
+                constants.remap(&mut op.c);
+            }
             Code::Const => constants.remap(&mut op.b),
             _ => {}
         }

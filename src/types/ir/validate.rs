@@ -179,6 +179,18 @@ fn function(plan: &Checked<'_>, module: &Module<'_>, f: &Function<'_>) -> Result
                 }
                 Instruction::Let(r, op) => {
                     let expected = match op {
+                        Op::Native(package, name) => {
+                            let def = f
+                                .definition
+                                .map(|i| plan.definitions[i])
+                                .ok_or("native operation in entry")?;
+                            if def.native != Some(*package)
+                                || def.name.rsplit("::").next() != Some(*name)
+                            {
+                                return Err("native target mismatch".into());
+                            }
+                            f.result
+                        }
                         Op::Pack(tag, src) => {
                             let ty = f.registers[*r];
                             let Ty::Sum(id, _) = ty else {

@@ -259,6 +259,74 @@ impl<'src> Parser<'src> {
         Ok(program)
     }
 
+    fn native_declaration(&mut self, span: Span, public: bool) -> Result<Stmt, Diagnostic> {
+        use TypeAnnotation::*;
+        let supported = |ty| match ty {
+            Int | Float | Bool | Char | Str => true,
+            Fixed(kind) => tara::native::scalar(kind),
+            _ => false,
+        };
+        self.advance();
+        let TokenKind::StringLit(package) = self.advance().kind else {
+            unreachable!()
+        };
+        self.expect(TokenKind::Func)?;
+        let name = self.expect_ident()?;
+        let invalid = |message| Diagnostic::new("E4800", span, message);
+        if !tara::native::identifier(&package) || !tara::native::identifier(&name) {
+            return Err(invalid("use a simple ASCII identifier of up to 128 characters for each native package and function"));
+        }
+        if self.check(&TokenKind::Less) {
+            return Err(invalid("native functions need concrete types"));
+        }
+        let (params, result) = self.plain_signature(None)?;
+        if params.len() > tara::native::abi::MAX_ARGS {
+            return Err(invalid("native functions take at most 16 parameters"));
+        }
+        for p in &params {
+            if !p.annotation.is_some_and(supported) {
+                return Err(Diagnostic::new(
+                    "E4800",
+                    p.span,
+                    "give each native parameter a number type up to 64 bits, bool, char or String",
+                ));
+            }
+        }
+        let Some(mut output) = result.filter(|&ty| ty == Void || supported(ty)) else {
+            return Err(invalid(
+                "specify a native return type such as int, float, String or void",
+            ));
+        };
+        if self.word("throws") {
+            self.advance();
+            if self.check(&TokenKind::TypeString) {
+                self.advance();
+            } else if self.peek_is_type() {
+                return Err(invalid(
+                    "native functions use String errors. Write throws on its own",
+                ));
+            }
+            output = self.sum_annotation(true, output, Str)?;
+        }
+        if self.check(&TokenKind::LeftBrace) {
+            return Err(invalid(
+                "native declarations have no body. Put the implementation in the adapter",
+            ));
+        }
+        Ok(Stmt::new(
+            span,
+            StmtKind::FuncDef {
+                native: Some(package.into()),
+                generics: Box::default(),
+                public,
+                name,
+                return_type: Some(output),
+                params,
+                body: vec![],
+            },
+        ))
+    }
+
     fn unit(&mut self, program: &mut Program, library: bool) -> Result<(), Diagnostic> {
         while !self.at_end() {
             if self.check(&TokenKind::Semicolon) {
@@ -296,7 +364,9 @@ impl<'src> Parser<'src> {
                 }
                 continue;
             }
-            if (public || library)
+            let native = self.word("native") && matches!(self.next_kind(), TokenKind::StringLit(_));
+            if !native
+                && (public || library)
                 && !matches!(self.peek_kind(), TokenKind::Func | TokenKind::Const)
             {
                 return Err(Diagnostic::new(
@@ -305,7 +375,11 @@ impl<'src> Parser<'src> {
                     "expected 'func', 'const', 'struct', 'enum', 'class' or 'trait' at module scope",
                 ));
             }
-            let mut stmt = self.parse_stmt()?;
+            let mut stmt = if native {
+                self.native_declaration(span, public)?
+            } else {
+                self.parse_stmt()?
+            };
             if public {
                 stmt.span = span;
             }

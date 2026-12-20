@@ -324,6 +324,7 @@ struct Scope {
 
 #[derive(Clone, Copy)]
 struct Definition<'a> {
+    native: Option<&'a str>,
     public: bool,
     name: &'a str,
     span: Span,
@@ -626,7 +627,7 @@ impl<'a> Checked<'a> {
         self.instances.insert(key, ctx.function);
         let falls_through = self.statements(ctx, def.body)?;
         self.active_types = outer_types;
-        if falls_through {
+        if falls_through && def.native.is_none() {
             self.return_type(ctx, Ty::Nil, def.span)?;
         }
         let result = self.results[ctx.function].unwrap_or(Ty::Nil);
@@ -912,6 +913,7 @@ impl<'a> Checked<'a> {
                     .is_some_and(|c| !matches!(c.kind, ExprKind::Boolean(true))));
             }
             StmtKind::FuncDef {
+                native,
                 generics,
                 public,
                 name,
@@ -930,7 +932,9 @@ impl<'a> Checked<'a> {
                     self.methods.insert((receiver, method), id);
                 }
                 self.scopes[ctx.scope].slots.push(Ty::Function(id));
+                self.collections |= native.is_some();
                 self.definitions.push(Definition {
+                    native: native.as_deref(),
                     generics,
                     public: *public,
                     name,

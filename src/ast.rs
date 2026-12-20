@@ -308,6 +308,7 @@ pub enum StmtKind {
     },
 
     FuncDef {
+        native: Option<Rc<str>>,
         generics: Box<[TypeParameter]>,
         public: bool,
         name: Rc<str>,

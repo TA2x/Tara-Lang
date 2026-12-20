@@ -317,6 +317,7 @@ impl<'src> Parser<'src> {
                     vec![]
                 };
                 StmtKind::FuncDef {
+                    native: None,
                     generics: Box::default(),
                     public,
                     name,
@@ -717,6 +718,7 @@ impl<'src> Parser<'src> {
             self.function_body(true, name, None)?
         } else {
             StmtKind::FuncDef {
+                native: None,
                 generics: Box::default(),
                 public: true,
                 name,
@@ -878,6 +880,7 @@ impl<'src> Parser<'src> {
         }
         let body = self.function_block(style)?;
         Ok(StmtKind::FuncDef {
+            native: None,
             generics: std::mem::replace(&mut self.generics, outer_types).into_boxed_slice(),
             public,
             name,
@@ -1000,6 +1003,15 @@ impl<'src> Parser<'src> {
         &mut self,
         legacy_type: Option<TypeAnnotation>,
     ) -> Result<(Vec<Parameter>, Option<TypeAnnotation>, Returns), Diagnostic> {
+        let (params, return_type) = self.plain_signature(legacy_type)?;
+        let (result, style) = self.result_signature(return_type)?;
+        Ok((params, result, style))
+    }
+
+    fn plain_signature(
+        &mut self,
+        legacy_type: Option<TypeAnnotation>,
+    ) -> Result<(Vec<Parameter>, Option<TypeAnnotation>), Diagnostic> {
         self.expect(TokenKind::LeftParen)?;
         let mut params: Vec<Parameter> = Vec::new();
         if !self.check(&TokenKind::RightParen) {
@@ -1027,8 +1039,7 @@ impl<'src> Parser<'src> {
         } else {
             legacy_type
         };
-        let (result, style) = self.result_signature(return_type)?;
-        Ok((params, result, style))
+        Ok((params, return_type))
     }
 
     fn parse_parameter(&mut self) -> Result<Parameter, Diagnostic> {

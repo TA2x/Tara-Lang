@@ -2318,3 +2318,91 @@ fn readable_results_keep_existing_identifier_uses() {
     success(&out);
     assert_eq!(out.stdout, b"6\n");
 }
+
+#[test]
+fn native_declarations_use_module_aliases_and_require_runtime_trust() {
+    let case = Case::new(
+        r#"
+        from math import square as squared, ping
+        show("before")
+        try squared(9) as answer { show(answer) } catch problem { show(problem) }
+        ping()
+    "#,
+    );
+    fs::write(
+        case.0.join("math.tara"),
+        r#"
+        public native "unused" func unused(): int
+        public native "numbers" func square(n: int32): int32 throws
+        public native "numbers" func ping(): void
+    "#,
+    )
+    .unwrap();
+    success(&case.invoke(TARA, &["check", "input.tara"]));
+    let ir = case.invoke(TARA, &["ir", "input.tara"]);
+    success(&ir);
+    assert!(String::from_utf8_lossy(&ir.stdout).contains("native numbers.square"));
+    let path = case.build();
+    let module = verify(format::read(&path).unwrap()).unwrap();
+    assert_eq!(module.module().minor(), 8);
+    let dump = case.invoke(TARA, &["disassemble", "input.tbc"]);
+    success(&dump);
+    let text = String::from_utf8_lossy(&dump.stdout);
+    assert_eq!(text.matches("Native ").count(), 2);
+    assert!(!text.contains("unused"));
+    for out in [
+        case.invoke(TARA, &["input.tara"]),
+        case.invoke(TARA, &["run", "input.tara"]),
+        case.invoke(TARA, &["run", "input.tbc"]),
+        case.invoke(TVM, &["input.tbc"]),
+    ] {
+        failure(&out, "native package 'numbers' requires explicit trust");
+        assert!(out.stdout.is_empty());
+    }
+    for mode in ["check", "build", "ir"] {
+        failure(
+            &case.invoke(TARA, &[mode, "input.tara", "--trust", "app.manifest"]),
+            "Usage",
+        );
+    }
+}
+
+#[test]
+fn native_is_contextual_and_unused_wrappers_are_removed() {
+    for code in [
+        "func native(x:int): int { return x } show(native(7))",
+        "native \"unused\" func ping(): void show(7)",
+        "make native=7 show(native)",
+    ] {
+        let case = Case::new(code);
+        assert!(
+            verify(format::read(&case.build()).unwrap())
+                .unwrap()
+                .module()
+                .minor()
+                < 8
+        );
+        let result = case.compare();
+        success(&result);
+        assert_eq!(result.stdout, b"7\n");
+    }
+}
+
+#[test]
+fn native_declarations_check_even_unused_signatures() {
+    for declaration in [
+        "native \"../pkg\" func f(): int",
+        "native \"a.dll\" func f(): int",
+        "native \"pkg\" func f(a): int",
+        "native \"pkg\" func f(a: int)",
+        "native \"pkg\" func f(a: int128): int",
+        "native \"pkg\" func f(a: Array<int>): void",
+        "native \"pkg\" func f(): Text",
+        "native \"pkg\" func f(): void throws int",
+        "native \"pkg\" func f(): int { return 1 }",
+        "native \"pkg\" func f<T>(x:T): T",
+        "native \"pkg\" func f(a:int,b:int,c:int,d:int,e:int,f:int,g:int,h:int,i:int,j:int,k:int,l:int,m:int,n:int,o:int,p:int,q:int):void",
+    ] {
+        failure(&Case::new(declaration).invoke(TARA,&["check","input.tara"]),"E4800");
+    }
+}

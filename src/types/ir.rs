@@ -40,6 +40,7 @@ enum Instruction<'a> {
 }
 
 enum Op<'a> {
+    Native(&'a str, &'a str),
     Pack(u16, Option<Reg>),
     IsCase(Reg, u16),
     Unpack(Reg, u16),
@@ -152,6 +153,14 @@ impl<'p, 'a> Builder<'p, 'a> {
             at: 0,
             instance: index,
         };
+        if let Some(def) = definition.map(|i| plan.definitions[i]) {
+            if let Some(package) = def.native {
+                let name = def.name.rsplit("::").next().unwrap();
+                let r = builder.emit(Op::Native(package, name), builder.function.result);
+                builder.finish(End::Return(Some(r)));
+                return Ok(builder.function);
+            }
+        }
         builder.statements(root, body, count)?;
         if builder.open() {
             builder.finish(End::Return(None));

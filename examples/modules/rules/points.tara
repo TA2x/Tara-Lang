@@ -4,7 +4,7 @@ func valid(wins: int32): bool {
     return wins >= 0
 }
 
-public func total(wins: int32): Result<int32> {
-    if (!valid(wins)) { return Err("Wins cannot be negative") }
-    return Ok(wins * winPoints)
+public func total(wins: int32): int32 throws {
+    if (!valid(wins)) { throw "Wins cannot be negative" }
+    return wins * winPoints
 }

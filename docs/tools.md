@@ -44,7 +44,7 @@ to standard error and exit 1. Program output goes to standard output.
 - Passing or returning functions, printing or comparing function values
   and accessing a variable captured from an outer function or script
   require the interpreter. See [interpreter-only functions](functions.md#interpreter-only-functions).
-- Using collection built-ins, structs, classes, traits, enums, `Option`, `Result` or `match` selects TVM for the entire project, even
+- Using collection built-ins, structs, classes, traits, enums, `Option`, `Result`, `throws` or `match` selects TVM for the entire project, even
   with direct execution. Pass outer data explicitly to functions.
 - A scalar program can pass `check` and still depend on interpreter
   features. Use `build` to confirm it can be shipped as bytecode.
@@ -213,7 +213,8 @@ output visible.
 | `E4502` | The type fails a constraint. Check the numeric family, base class or explicitly implemented traits |
 | `E4600` | Check the case payload, including whether it needs a value. Keep views and nested payload enums out of variants |
 | `E4601` | Give `None` or `Err` a success type through a binding or function signature |
-| `E4602` | Use `?` inside a function returning the same family with the same error type, or use `match` |
+| `E4602` | Pass the same error type with `try` or handle it with `catch`. Use `?` to pass on `None` in an `Option` function |
+| `E4603` | Check the `throws` signature and the success or error value. A `try … as` block needs a following `catch` |
 | `E4700` | Move imports to the start of the file |
 | `E4701` | Check the path, spelling, UTF-8 encoding and project directory |
 | `E4702` | Break an import cycle or reduce the import depth or file count |

@@ -352,7 +352,10 @@ ownership and tagged constants. Plain enums keep their string representation.
 reads only the tag. `Unpack` requires a nonempty case and a compatible
 destination. The VM traps on a different active tag, including in a
 structurally valid file. Unpacking an owned sum consumes its source.
-The compiler lowers `?` to a tag test and an early return. It forwards
+The `throws` signature uses the same result layout. `return` and
+`throw` pack successes and failures. A local `try … catch` uses the
+same control flow as `match`. The compiler lowers `try` in an expression
+and `?` to a tag test and an early return. It forwards
 the original failure when the return layout matches.
 
 The tag and scalar payload fit in one VM slot. Fixed-width values

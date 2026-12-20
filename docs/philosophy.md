@@ -55,17 +55,18 @@ graphics.draw(player)
 
 Start with small, ordinary calls such as `file.read("notes.txt")` and
 `json.read("settings.json")`. Provide streaming and buffer-oriented APIs for
-large inputs. [Option, Result and `?`](results.md) now cover missing values and
-recoverable errors. Use `match` for local recovery. The `try` and `catch`
-syntax below is a possible future addition.
+large inputs. [Checked errors](results.md) keep the successful path
+simple. A caller can handle an error with `catch` or use `try` in an
+expression to pass it on. This example shows how a future file library
+could use the current syntax.
 
 ```text
 import file
 
-try {
-    show(file.read("notes.txt"))
-} catch FileNotFound {
-    show("No notes yet")
+try file.read("notes.txt") as notes {
+    show(notes)
+} catch message {
+    show(message)
 }
 ```
 

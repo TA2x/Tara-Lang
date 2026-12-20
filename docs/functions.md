@@ -113,8 +113,13 @@ for a complete example and the rules for choosing a specialization.
 
 ## Returning a result
 
-All return paths in a given specialization must agree. Reaching the end of
-a function produces `nil`. A bare `return` also produces `nil`. An explicit
+Use `: int throws` when a function returns a number or reports an error.
+Write `return value` on success and `throw "message"` on failure. A
+`void throws` function succeeds on a bare return or at the end of its
+body. See [checked errors](results.md) for examples and typed errors.
+
+All return paths in a given specialization must agree. In an ordinary function, reaching the end
+produces `nil`. A bare `return` also produces `nil`. An explicit
 `void` result allows only `nil`. It is useful for functions that print
 something or update state.
 

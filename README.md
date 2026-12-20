@@ -188,10 +188,10 @@ source files into a single portable program.
 ```
 
 [Follow a battery reading](examples/results.tara) from a sensor to the
-display. Use `Option<int>` for a reading that may be missing and
-`Result<int>` to report an invalid percentage. A single `?` passes a
-failure to the caller. The [error handling guide](docs/results.md)
-shows how to define your own variants and handle each case with `match`.
+display. Use `Option<int>` for a reading that may be missing. A function
+declared with `: int throws` returns the percentage or reports an invalid
+reading. [Handle the error](docs/results.md) with `try` and `catch`, or
+pass it to the caller with `make level = try percentage(value)`.
 
 Use `larger(12, 18)` for inferred integers or `larger<int32>(12, 18)`
 to choose the width. The [generics example](examples/generics.tara)
@@ -228,7 +228,7 @@ for upcoming work on native libraries and packages.
 | Type parameters, constraints and specialization | [Generics](docs/generics.md) |
 | Inheritance, abstract classes, virtual methods and traits | [Share behavior](docs/inheritance.md) |
 | Local files, imports and visibility | [Modules](docs/modules.md) · [Example](examples/modules/) |
-| Missing values, errors and payloads | [Option, Result and `?`](docs/results.md) |
+| Missing values, errors and payloads | [Checked errors, Result and Option](docs/results.md) |
 | Structs, methods, enums and pattern matching | [Model a player](docs/records.md) |
 | Typed arrays, UTF-8 text, moves, and borrowing | [Collections and ownership](docs/collections.md) · [Example](examples/collections.tara) |
 | A complete program with a step-by-step explanation | [Build a score report](docs/README.md#build-a-score-report) |

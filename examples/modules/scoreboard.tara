@@ -2,9 +2,10 @@ import rules.points as points
 from players import Player as Competitor
 
 func report(player: Competitor): void {
-    match player.score() {
-        Ok(n) => { show(player.name, " scored ", n) }
-        Err(message) => { show(message) }
+    try player.score() as pointsEarned {
+        show(player.name, " scored ", pointsEarned)
+    } catch message {
+        show(message)
     }
 }
 

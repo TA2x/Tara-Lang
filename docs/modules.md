@@ -40,9 +40,9 @@ func valid(wins: int32): bool {
     return wins >= 0
 }
 
-public func total(wins: int32): Result<int32> {
-    if (!valid(wins)) { return Err("Wins cannot be negative") }
-    return Ok(wins * winPoints)
+public func total(wins: int32): int32 throws {
+    if (!valid(wins)) { throw "Wins cannot be negative" }
+    return wins * winPoints
 }
 ```
 
@@ -60,15 +60,15 @@ public struct Player {
     name: String
     wins: int32
 
-    func score(): Result<int32> {
-        return total(wins)
+    func score(): int32 throws {
+        return try total(wins)
     }
 }
 ```
 
 `from rules.points import total` brings just `total` into scope.
-The method returns the [Result](results.md) unchanged, leaving the
-choice of error message display to the entry file.
+The method uses [`try`](results.md) to pass any error from `total` to
+the caller. The entry file chooses how to display the message.
 
 ### Print the report in `scoreboard.tara`
 
@@ -77,9 +77,10 @@ import rules.points as points
 from players import Player as Competitor
 
 func report(player: Competitor): void {
-    match player.score() {
-        Ok(n) => { show(player.name, " scored ", n) }
-        Err(message) => { show(message) }
+    try player.score() as pointsEarned {
+        show(player.name, " scored ", pointsEarned)
+    } catch message {
+        show(message)
     }
 }
 

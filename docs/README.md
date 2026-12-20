@@ -15,7 +15,7 @@ portable bytecode when you want to share it.
 | Share an object and control access | [Classes and weak references](classes.md) |
 | Share behavior across classes | [Inheritance and traits](inheritance.md) |
 | Split a project into files | [Modules, aliases and public declarations](modules.md) |
-| Handle a missing value or report an error | [Enum payloads, Option, Result and `?`](results.md) |
+| Handle a missing value or report an error | [Checked errors, Result and Option](results.md) |
 | Model values and handle every case | [Structs, methods, enums and match](records.md) |
 | Store, edit and share data efficiently | [Arrays, text and ownership](collections.md) |
 | Check a file, ship bytecode or fix an error | [Tools and diagnostics](tools.md) |

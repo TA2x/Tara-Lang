@@ -44,7 +44,7 @@ Rows run from tightest to loosest binding. Parentheses override grouping.
 | --- | --- | --- |
 | `name(...)`, `name.member`, `name.method(...)`, `(...)` | Call, constructor, member access or grouped expression | Innermost first |
 | `expr?` | Unwrap success or return a failure | Postfix |
-| `-`, `!` | Numeric negation, Boolean negation | Right |
+| `try`, `-`, `!` | Propagate a checked error, numeric negation, Boolean negation | Right |
 | `*`, `/`, `%` | Multiply, divide, remainder | Left |
 | `+`, `-` | Add numbers or join strings, subtract numbers | Left |
 | `==`, `!=`, `<`, `<=`, `>`, `>=` | Equality and numeric ordering | Left |
@@ -106,22 +106,25 @@ record      = "struct" name "{" {name ":" type ["," | ";"]} {function} "}" ;
 class       = ["abstract"] "class" name [":" name {"," name}] "{" {field} [initializer] {method} "}" ;
 initializer = ["public"] "init" "(" [typed {"," typed}] ")" block ;
 trait       = "trait" name "{" {["public"] signature [block | ";"]} "}" ;
-signature   = "func" name "(" [typed {"," typed}] ")" ":" (type | "void") ;
+signature   = "func" name "(" [typed {"," typed}] ")" ":" result ;
 field       = ["public" | "private"] name ":" type ["," | ";"] ;
 typed       = name ":" type ;
-method      = ["public" | "private"] "func" name [generics] "(" [param {"," param}] ")" [":" (type | "void")] block
+method      = ["public" | "private"] "func" name [generics] "(" [param {"," param}] ")" [":" result] block
             | ["public"] ("virtual" | "override") signature block
             | ["public"] "abstract" signature [";"] ;
 enumeration = "enum" name "{" variant {variant} "}" ;
 variant     = name ["(" payload ")"] ["," | ";"] ;
 block       = "{" {statement | ";"} "}" ;
+result      = type | "void" | (payload | "void") "throws" [payload] ;
 statement   = declaration | "show" "(" [arguments] ")" | "return" [expr]
             | "if" "(" expr ")" block ["else" block]
             | "while" "(" expr ")" block
             | "for" "(" [declaration | expr] ";" [expr] ";" [expr] ")" block
             | "match" expr "{" arm {arm} "}"
+            | "throw" expr
+            | "try" named ["as" binding block] "catch" [binding] block
             | function | expr ;
-function    = ["public"] "func" name [generics] "(" [param {"," param}] ")" [":" (type | "void")] block ;
+function    = ["public"] "func" name [generics] "(" [param {"," param}] ")" [":" result] block ;
 generics    = "<" typeParam {"," typeParam} ">" ;
 typeParam   = name [":" name {"+" name}] ;
 typeArgs    = "<" type {"," type} ">" ;
@@ -143,9 +146,10 @@ conjunction = comparison {("and" | "&&") comparison} ;
 comparison  = sum {("==" | "!=" | "<" | "<=" | ">" | ">=") sum} ;
 sum         = product {("+" | "-") product} ;
 product     = unary {("*" | "/" | "%") unary} ;
-unary       = ("-" | "!") unary | primary ["?"] ;
+unary       = ("-" | "!") unary | "try" named | primary ["?"] ;
 primary     = integer | float | string | character | numeric "(" expr ")" | "true" | "false" | "nil"
-            | name ["." name] [[typeArgs] "(" [arguments] ")"] | "(" expr ")" ;
+            | named | "(" expr ")" ;
+named       = name ["." name] [[typeArgs] "(" [arguments] ")"] ;
 ```
 
 - `public` exports a function, literal constant, struct, class, trait or enum.
@@ -170,6 +174,11 @@ primary     = integer | float | string | character | numeric "(" expr ")" | "tru
 - `return` is legal only inside a function. A bare return ends at `;`
   or the closing brace. A member access needs a named receiver.
   See [structs, classes, enums and match](records.md) for field and pattern restrictions.
+- `throws` after a success type defaults to `String` errors. In this
+  form use `return` for success, `throw` for a failure and `try` to
+  propagate a compatible failure. `try call() as value { ... } catch e { ... }`
+  handles a result locally. The success and error names are block-local.
+  These words are contextual. See [checked errors](results.md).
 - `Option` and `Result` name built-in types. `Some`, `None`, `Ok` and `Err`
   have special meaning in expressions and patterns. `Result<T>` defaults
   to `String` errors. Payloads exclude other payload enums, functions and

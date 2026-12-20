@@ -55,7 +55,7 @@
     },
     { "include": "#type" },
     { "name": "storage.type.tara", "match": "\\b(?:make|const|public|private|abstract|virtual|override|super|init|func|class|trait|struct|enum)\\b" },
-    { "name": "keyword.control.tara", "match": "\\b(?:if|else|for|while|match|return|import|from|as)\\b" },
+    { "name": "keyword.control.tara", "match": "\\b(?:if|else|for|while|match|return|throws|throw|try|catch|import|from|as)\\b" },
     { "name": "constant.language.tara", "match": "\\b(?:true|false|nil|None)\\b" },
     { "name": "constant.numeric.tara", "match": "\\b[0-9]+(?:\\.[0-9]+)?\\b" },
     { "name": "keyword.operator.logical.tara", "match": "\\b(?:and|or)\\b|&&|\\|\\||!(?!=)" },

@@ -4,6 +4,13 @@ const vscode = require('vscode');
 const { imports, members } = require('./modules');
 const { builtins, contextAt, format, keywords, types } = require('./editing');
 
+const resultHelp = {
+  throws: ['func read(): int throws', 'Returns an int on success or a String on failure. Add an error type after throws to choose another type.'],
+  throw: ['throw "Invalid input"', 'Stop this function and return the error to the caller.'],
+  try: ['make value = try read()', 'Use the success value and pass failures to the caller. To handle a failure here, type trycatch.'],
+  catch: ['try read() as value { show(value) } catch message { show(message) }', 'Run this block only if the call fails. The error name is local to this block.'],
+};
+
 function help(signature, explanation) {
   return new vscode.MarkdownString().appendCodeblock(signature, 'tara').appendText(explanation);
 }
@@ -73,9 +80,10 @@ function activate(context) {
         const range = document.getWordRangeAtPosition(position);
         if (!range) return;
         const name = document.getText(range);
-        if (!Object.hasOwn(builtins, name)) return;
+        const entries = Object.hasOwn(resultHelp, name) ? resultHelp : builtins;
+        if (!Object.hasOwn(entries, name)) return;
         const names = contextAt(document.getText().slice(0, document.offsetAt(range.start)));
-        if (names && !names.has(name)) return new vscode.Hover(help(...builtins[name]), range);
+        if (names && !names.has(name)) return new vscode.Hover(help(...entries[name]), range);
       },
     }),
     vscode.languages.registerDocumentFormattingEditProvider('tara', {

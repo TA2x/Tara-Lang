@@ -98,3 +98,10 @@ test('payload syntax follows the current token palette', () => {
   assert.equal(tokens['?'], 'Operators');
   for (const name of ['Ok', 'Err', 'Some']) assert.equal(tokens[name], 'Built-ins');
 });
+
+test('checked errors use the existing foreground colors', () => {
+  const roles = Object.fromEntries(colors('throws Problem { throw Problem.Bad } try read() as n {} catch reason {}'));
+  for (const word of ['try', 'as', 'catch', 'throws', 'throw']) assert.equal(roles[word], 'Keywords');
+  assert.equal(roles.reason, 'Names');
+  assert.equal(colors('throws Problem')[1][1], 'Types');
+});

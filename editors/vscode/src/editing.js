@@ -23,7 +23,7 @@ const builtins = {
   push: ['push(owner, value) → nil', 'Append a matching element to an array or an immutable string to owned text.'],
 };
 const types = new Set('int int8 int16 int32 int64 int128 uint8 uint16 uint32 uint64 uint128 byte float float32 float64 bool char String Text void'.split(' '));
-const keywords = [...'import from as make const public private abstract virtual override trait super func class init struct enum match self if else for while return and or true false nil None'.split(' '), ...types];
+const keywords = [...'import from as make const public private abstract virtual override trait super func class init struct enum match self if else for while return throws throw try catch and or true false nil None'.split(' '), ...types];
 const identifier = /^[A-Za-z_][A-Za-z_0-9]*$/;
 const token = /[a-zA-Z_][a-zA-Z_0-9]*|\d+(?:\.\d+)?|&&|\|\||=>|[-+*/%]=|[=!<>]=?|\S/y;
 
@@ -131,6 +131,9 @@ function contextAt(prefix, receiver) {
           bind(inner, 'self', inner);
         }
         if (last === '=>' && pattern) inner.set(pattern, 'Variable');
+        if (['as', 'catch'].includes(beforeLast) && identifier.test(last) && last !== '_') {
+          inner.set(last, 'Variable');
+        }
         scopes.push(inner);
         header = undefined;
       } else if (t === '}') {
@@ -251,7 +254,7 @@ function spaced(tokens) {
       }
     }
     const prefixMinus = t === '-' && (!previous || binary.test(previous) ||
-      ['(', '{', '}', ',', ';', 'match', 'return', '!', '-', 'and', 'or'].includes(previous));
+      ['(', '{', '}', ',', ';', 'match', 'return', 'throw', '!', '-', 'and', 'or'].includes(previous));
     const tight = angles.has(i) || angles.has(i - 1) || !previous || ['(', '!', '.'].includes(previous) || t === '.' || unary ||
       [')', ',', ';', ':', '?'].includes(t) || (previous === '{' && t === '}') ||
       (t === '(' && identifier.test(previous) && !['if', 'match', 'while', 'for', 'return', 'and', 'or'].includes(previous));

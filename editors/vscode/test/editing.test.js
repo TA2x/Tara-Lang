@@ -138,3 +138,17 @@ test('module aliases and public API completion stay separate from class members'
   assert.equal(format('from a.b import One as First,Two\nshow(ops.id<mod.One>(x))','  '),
     'from a.b import One as First, Two\nshow(ops.id<mod.One>(x))');
 });
+
+test('try and catch bind independent names and format like ordinary blocks', () => {
+  const prefix = 'try read() as value {';
+  const failure = prefix + ' show(value) } catch reason {';
+  assert.equal(contextAt(prefix).get('value'), 'Variable');
+  assert.equal(contextAt(failure).get('reason'), 'Variable');
+  assert.ok(!contextAt(failure).has('value'));
+  assert.ok(!contextAt(failure + '}').has('reason'));
+  assert.ok(!contextAt('try save() catch {').has('catch'));
+  const before = 'func read():int throws{\nthrow -1\n}\ntry read() as n{\nshow(n)\n}catch problem{\nshow(problem)\n}';
+  const after = 'func read(): int throws {\n  throw -1\n}\ntry read() as n {\n  show(n)\n} catch problem {\n  show(problem)\n}';
+  assert.equal(format(before, '  '), after);
+  assert.equal(format(after, '  '), after);
+});

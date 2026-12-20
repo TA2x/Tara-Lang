@@ -7,7 +7,7 @@ for live error messages, ownership checks, execution and bytecode builds.
 
 ## Install
 
-1. Get `tara-language-0.9.0.vsix` from a successful
+1. Get `tara-language-0.9.1.vsix` from a successful
    [Tara for VS Code build](https://github.com/TA2x/Tara-Lang/actions/workflows/vscode.yml).
    Download the `tara-language-vsix` artifact and extract the ZIP. You can
    also [build the extension locally](#build-and-test).
@@ -115,6 +115,12 @@ and reads modules up to 2 MiB in trusted workspaces. See the
 [module guide](https://github.com/TA2x/Tara-Lang/blob/integration/tara-0.13/docs/modules.md).
 
 ### Options and errors
+
+Type `trycatch` to name both the success value and the error. Type
+`tryvoid` when you only need to handle failure. Inside a function
+declared with `throws`, write `make value = try read()` to pass the
+error to the caller. Hover over `throws`, `throw`, `try` or `catch`
+for examples. Both block names stay local to their own block.
 
 Complete `Option` or `Result` after a type colon. Type `matchoption` or
 `matchresult` for both arms of a match. Payload names appear in completion

@@ -7,6 +7,14 @@
     "prefix": "from",
     "body": "from ${1:player} import ${2:Player}$0"
   },
+  "Handle a call that can fail": {
+    "prefix": "trycatch",
+    "body": ["try ${1:read()} as ${2:value} {", "\t${3:show($2)}", "} catch ${4:message} {", "\t${5:show($4)}", "}$0"]
+  },
+  "Handle a failure without a success block": {
+    "prefix": "tryvoid",
+    "body": ["try ${1:save()} catch ${2:message} {", "\t${3:show($2)}", "}$0"]
+  },
   "Handle a Result": {
     "prefix": "matchresult",
     "body": ["match ${1:result} {", "\tOk(${2:value}) => { ${3:show($2)} }", "\tErr(${4:error}) => { ${5:show($4)} }", "}$0"]

@@ -99,7 +99,13 @@ async function run() {
   assert.ok(!exports.items.some(i => i.label === 'hidden'));
   await replace('import players as team\nteam.hidden()');
   await waitFor(() => diagnostics().some(d => d.code === 'E4703'), 'private module declaration');
-  const typed = 'from players import bonus\nshow(bonus(1))\n' + 'func plus(n:Result<int>):Result<int>{return Ok(n?+1)}\nmatch plus(Ok(1)){Ok(v)=>{show(v)} Err(_)=>{}}\n' + shape + square + 'func twice<T:Number>(x:T):T{return x+x}\nshow(twice<int32>(9))\n' + 'make item:Shape=Square()\nshow(item.area())\n' + meter + 'make w: Weak<Meter> = weak(m)\nshow(alive(w), m.read())\n' + player + 'damage(25)\nenum Status { Active, Out }\n' +
+  await replace('func read():int throws { throw 1 }');
+  await waitFor(() => diagnostics().some(d => d.code === 'E4001' && d.message.includes('error value')), 'checked error type');
+  const readable = 'func read():int throws {return 2}\ntry read() as answer {show(answer)} catch reason {show(reason)}\n';
+  await replace(readable);
+  const errorHelp = await commands.executeCommand('vscode.executeHoverProvider', doc.uri, new vscode.Position(0, 18));
+  assert.ok(errorHelp.length);
+  const typed = 'from players import bonus\nshow(bonus(1))\n' + readable + 'func plus(n:Result<int>):Result<int>{return Ok(n?+1)}\nmatch plus(Ok(1)){Ok(v)=>{show(v)} Err(_)=>{}}\n' + shape + square + 'func twice<T:Number>(x:T):T{return x+x}\nshow(twice<int32>(9))\n' + 'make item:Shape=Square()\nshow(item.area())\n' + meter + 'make w: Weak<Meter> = weak(m)\nshow(alive(w), m.read())\n' + player + 'damage(25)\nenum Status { Active, Out }\n' +
     'match Status.Active { Status.Active => { show(p.health) } Status.Out => {} }\n' +
     'public func showHealth(value: int32): void { show(value) }\n' +
     'make health: int32 = 100\nhealth -= 25\nshowHealth(health)\nmake bytes: Array<byte> = array(0, 255)\nshow(bytes)\n';

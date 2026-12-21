@@ -123,9 +123,20 @@ alternative ways to add the same package.
 | Command | Choice |
 | --- | --- |
 | `Tara install owner/scores` | Current commit of the default branch, even if the repository has tags |
+| `Tara install owner/scores@dev` | Track the branch named `dev`. Slashes work too, as in `@feature/parser`. |
 | `Tara install owner/scores@1.2.0` | Exact `1.2.0` or `v1.2.0` tag |
 | `Tara install owner/scores@<commit>` | Replace `<commit>` with the complete 40-character commit ID, including for an untagged project |
 | `Tara install owner/score-kit --as scores` | Use `scores` as the import name for a repository containing a hyphen |
+
+`Tara update scores` follows the branch you chose. `Tara list` shows its
+name and the installed commit. Running a script, repeating the install or
+restoring a missing snapshot keeps that commit. To switch branches, run
+`Tara install owner/scores@other-branch`. If the branch is missing, Tara
+leaves the previous installation in place.
+
+Branch names are case-sensitive. Use ASCII letters, digits, `.`, `-`, `_`
+and `/`, up to 255 bytes. Numeric release names and full commit IDs keep
+their usual meaning. Use `@branch:1.2.0` for a branch named `1.2.0`.
 
 Two people installing at different times may get different commits.
 Use an exact tag or commit to select a specific version. Exact requests
@@ -133,7 +144,7 @@ stay fixed on update. To return to tracking the default branch, uninstall
 the alias and install the bare repository name again.
 
 Only public GitHub HTTPS repositories are supported. There are no registry
-accounts, private repository credentials, named branch selectors, version
+accounts, private repository credentials, version
 ranges, build hooks or install scripts. To publish a library, push the source
 to your public repository and share its `Tara install owner/repository`
 command. The package manager never uploads your code.

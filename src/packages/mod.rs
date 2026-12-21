@@ -331,10 +331,7 @@ fn snapshot(
             && (!refresh
                 || matches!(
                     spec,
-                    Spec::Github {
-                        version: Some(_),
-                        ..
-                    }
+                    Spec::Github { version: Some(v), .. } if git::branch(v).is_none()
                 ))
     });
     if let Some(old) = old {
@@ -524,7 +521,7 @@ fn add(doc: &mut DocumentMut, root: &Path, source: &str, rename: Option<&str>) -
     Ok(())
 }
 
-const USAGE:&str="Tara install [./path | owner/repository[@version]] [--as name] [--locked] [--offline], Tara list, Tara update name, Tara uninstall name";
+const USAGE:&str="Tara install [./path | owner/repository[@branch|version|commit]] [--as name] [--locked] [--offline], Tara list, Tara update name, Tara uninstall name";
 
 #[derive(Clone, Copy)]
 enum Action<'a> {

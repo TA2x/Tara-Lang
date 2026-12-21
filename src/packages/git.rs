@@ -20,16 +20,42 @@ pub fn validate(repo: &str, request: Option<&str>) -> Result<()> {
     if !safe(owner) || !safe(name) || name.ends_with(".git") {
         return Err("expected GitHub owner/repository without a URL or .git suffix".into());
     }
-    if request.is_some_and(|r| !commit(r) && version(r).is_none()) {
-        return Err("expected a stable x.y.z version or full 40-character commit ID".into());
+    if let Some(name) = request.and_then(branch) {
+        // A single branch under refs/heads, never a Git refspec or revision expression.
+        if name.len() > 255
+            || name.starts_with('-')
+            || name == "HEAD"
+            || name.contains("..")
+            || name.ends_with('.')
+            || !name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._-/".contains(&b))
+            || name
+                .split('/')
+                .any(|part| part.is_empty() || part.starts_with('.') || part.ends_with(".lock"))
+        {
+            return Err(
+                "invalid Git branch name. Use a branch such as dev or feature/parser".into(),
+            );
+        }
     }
     Ok(())
 }
 
-pub fn commit(s: &str) -> bool {
+// Numeric tags and full commit IDs keep their existing meaning. The
+// explicit prefix also allows a branch named like a release.
+pub fn branch(request: &str) -> Option<&str> {
+    if commit(request) || version(request).is_some() {
+        None
+    } else {
+        Some(request.strip_prefix("branch:").unwrap_or(request))
+    }
+}
+
+fn commit(s: &str) -> bool {
     s.len() == 40 && s.bytes().all(|b| b.is_ascii_hexdigit())
 }
-pub fn version(s: &str) -> Option<[u64; 3]> {
+fn version(s: &str) -> Option<[u64; 3]> {
     let mut parts = s.strip_prefix('v').unwrap_or(s).split('.');
     let mut result = [0; 3];
     for n in &mut result {
@@ -47,22 +73,31 @@ pub fn version(s: &str) -> Option<[u64; 3]> {
 pub struct Revision {
     pub commit: String,
     pub tag: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
 }
 
 impl Revision {
     pub fn matches(&self, request: Option<&str>) -> bool {
         commit(&self.commit)
             && self.tag.as_ref().is_none_or(|v| version(v).is_some())
+            && self.branch.as_deref() == request.and_then(branch)
             && match request {
                 Some(id) if commit(id) => self.commit.eq_ignore_ascii_case(id),
-                Some(v) => self.tag.as_deref().and_then(version) == version(v),
+                Some(v) if version(v).is_some() => {
+                    self.tag.as_deref().and_then(version) == version(v)
+                }
+                Some(_) => self.tag.is_none(),
                 None => true,
             }
     }
     pub fn label(&self) -> String {
         format!(
             "{}@{}",
-            self.tag.as_deref().unwrap_or("commit"),
+            self.branch
+                .as_deref()
+                .or(self.tag.as_deref())
+                .unwrap_or("commit"),
             &self.commit[..12]
         )
     }
@@ -91,6 +126,7 @@ fn choose(tags: &str, request: Option<&str>, previous: Option<&Revision>) -> Res
             Revision {
                 commit: hash.into(),
                 tag: Some(tag.into()),
+                branch: None,
             },
         ) {
             if old.commit != hash {
@@ -277,17 +313,20 @@ pub fn fetch(
     let url = format!("https://github.com/{github}.git");
     let repo = Repository(tempfile::tempdir()?);
     repo.git(&["init", "--bare", "--quiet", "--template="], &[], 1024)?;
-    // Fetch HEAD in one operation. The remote selects its default branch,
-    // even if it has no tags or uses a name other than main. A restore
-    // always fetches the original commit, never a moving ref.
+    // Only a new install or explicit update follows a moving branch.
+    // Restores always fetch the recorded commit, even after a branch moves.
+    let named = request.and_then(branch);
     let revision = if let Some(rev) = pin {
         Some(rev.clone())
     } else if let Some(id) = request.filter(|id| commit(id)) {
         Some(Revision {
             commit: id.to_ascii_lowercase(),
             tag: None,
+            branch: None,
         })
-    } else if request.is_none() && previous.and_then(|p| p.tag.as_ref()).is_none() {
+    } else if named.is_some()
+        || request.is_none() && previous.and_then(|p| p.tag.as_ref()).is_none()
+    {
         None
     } else {
         // Preserve same-major updates for existing release-based projects.
@@ -297,6 +336,12 @@ pub fn fetch(
     if revision.as_ref().is_some_and(|r| !r.matches(request)) {
         return Err("invalid Git revision".into());
     }
+    let reference = named.map(|name| format!("refs/heads/{name}"));
+    let target = revision
+        .as_ref()
+        .map(|r| r.commit.as_str())
+        .or(reference.as_deref())
+        .unwrap_or("HEAD");
     repo.git(
         &[
             "fetch",
@@ -305,19 +350,24 @@ pub fn fetch(
             "--no-tags",
             "--no-recurse-submodules",
             &url,
-            revision.as_ref().map_or("HEAD", |r| r.commit.as_str()),
+            target,
         ],
         &[],
         4096,
-    )?;
+    )
+    .map_err(|e| match (named, &revision) {
+        (Some(name), None) => format!("could not fetch branch '{name}': {e}"),
+        _ => e.to_string(),
+    })?;
     let actual = repo.git(&["rev-parse", "--verify", "FETCH_HEAD^{commit}"], &[], 1024)?;
     let actual = std::str::from_utf8(&actual)?.trim();
     if !commit(actual) {
-        return Err("Git did not return a commit for the default branch".into());
+        return Err("Git did not return a commit".into());
     }
     let revision = revision.unwrap_or_else(|| Revision {
         commit: actual.to_owned(),
         tag: None,
+        branch: named.map(String::from),
     });
     if actual != revision.commit {
         return Err("Git returned a different commit".into());

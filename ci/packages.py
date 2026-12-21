@@ -94,6 +94,42 @@ exec "$REAL_GIT" -c "url.$FIXTURE.insteadOf=https://github.com/demo/points.git" 
     assert tara("run", "app.tara") == "11\n"
     tara("uninstall", "points")
     print("Tag-free install, cross-directory imports, offline reuse and default branch updates passed")
+
+    # A tag of the same name must never win over a requested branch.
+    git("checkout", "-qb", "Feature/Calc")
+    (repo / "lib.tara").write_text("public const n = 21\n")
+    git("commit", "-qam", "branch only")
+    git("branch", "1.0.0")
+    git("checkout", "-q", "trunk")
+    git("tag", "Feature/Calc")
+    tara("install", "demo/points@Feature/Calc")
+    assert "Feature/Calc@" in tara("list")
+    assert tara("app.tara") == "21\n"
+    git("tag", "-d", "Feature/Calc")
+    git("checkout", "-q", "Feature/Calc")
+    (repo / "lib.tara").write_text("public const n = 22\n")
+    git("commit", "-qam", "advance branch")
+    git("checkout", "-q", "trunk")
+    before = calls.read_bytes()
+    tara("install", "demo/points@Feature/Calc", "--offline")
+    assert tara("app.tara") == "21\n"
+    for bad in ["", "-option", "a..b", "a/.git", "bad.lock", "dev:foo", "dev//foo", "dev~1", "dev*"]:
+        tara("install", "demo/points@" + bad, failure="invalid Git branch")
+    assert before == calls.read_bytes()
+    shutil.rmtree(home / "packages/v1/blobs")
+    tara("install")
+    assert tara("app.tara") == "21\n"
+    tara("update", "points")
+    assert tara("app.tara") == "22\n"
+    tara("install", "demo/points@missing", failure="branch 'missing'")
+    assert tara("app.tara") == "22\n"
+    tara("install", "demo/points@trunk")
+    assert tara("app.tara") == "11\n"
+    tara("install", "demo/points@branch:1.0.0")
+    assert tara("app.tara") == "21\n"
+    tara("uninstall", "points")
+    git("branch", "-D", "1.0.0")
+    print("Named branches, exact restores, branch changes and explicit updates passed")
     (app / "tara.toml").write_text("[dependencies]\n")
     tara("install", "demo/points@1.0.0")
     assert first in (app / "tara.lock").read_text()

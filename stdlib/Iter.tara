@@ -1,0 +1,97 @@
+# An iterator is a zero-argument function returning Some(item) or None.
+# Each operation below requests just enough values to answer its caller.
+
+public func Range(start: int, stop: int) {
+    func Next(): Option<int> {
+        if (start >= stop) { return None }
+        make value = start
+        start += 1
+        return Some(value)
+    }
+    return Next
+}
+
+public func Map(source, transform) {
+    func Next() {
+        match source() {
+            Some(value) => { return Some(transform(value)) }
+            None => { return None }
+        }
+    }
+    return Next
+}
+
+public func Filter(source, accept) {
+    func Next() {
+        while (true) {
+            match source() {
+                Some(value) => {
+                    if (accept(value)) { return Some(value) }
+                }
+                None => { return None }
+            }
+        }
+    }
+    return Next
+}
+
+public func Take(source, count: int) {
+    func Next() {
+        if (count > 0) {
+            count -= 1
+            return source()
+        }
+        return None
+    }
+    return Next
+}
+
+public func Fold(source, initial, combine) {
+    make result = initial
+    for item in source {
+        result = combine(result, item)
+    }
+    return result
+}
+
+public func Count(source): int {
+    make count = 0
+    for item in source { count += 1 }
+    return count
+}
+
+public func Sum(source): int {
+    make total = 0
+    for item in source { total += item }
+    return total
+}
+
+public func Collect(source): Array<int> {
+    make items: Array<int> = array()
+    for item in source { push(items, item) }
+    return items
+}
+
+# The cursor owns the array. Only the shared cursor crosses the closure
+# boundary, so no borrowed slice can outlive its storage.
+class Cursor {
+    private values: Array<int>
+    private index: int
+
+    init(values: Array<int>) {
+        self.values = values
+        self.index = 0
+    }
+
+    public func Read(): Option<int> {
+        if (index >= len(values)) { return None }
+        make value = get(values, index)
+        index += 1
+        return Some(value)
+    }
+}
+
+public func From(values: Array<int>) {
+    make cursor = Cursor(values)
+    return () => cursor.Read()
+}

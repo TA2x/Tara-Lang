@@ -5,6 +5,7 @@ use crate::lexer::Lexer;
 use crate::token::{Token, TokenKind};
 use std::rc::Rc;
 
+mod iteration;
 mod lambdas;
 mod modules;
 mod results;
@@ -653,6 +654,9 @@ impl<'src> Parser<'src> {
 
     fn parse_for(&mut self) -> Result<StmtKind, Diagnostic> {
         self.expect(TokenKind::For)?;
+        if matches!(self.peek_kind(), TokenKind::Identifier(_)) {
+            return self.for_each();
+        }
         self.expect(TokenKind::LeftParen)?;
 
         let init = if matches!(self.peek_kind(), TokenKind::Make | TokenKind::Const) {

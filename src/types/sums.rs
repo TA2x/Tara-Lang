@@ -167,8 +167,13 @@ impl Checked<'_> {
         let id = match (family, hint) {
             (Family::Named(id), _) => id,
             (_, Some(Ty::Sum(id, _))) if self.sums[id as usize].family == family => id,
+            // A preceding Some(callback(...)) may depend on an inferred
+            // parameter. Defer its None arm until this instance is concrete.
             (_, Some(Ty::Unknown))
-                if !self.active_types.is_empty() && self.active_types.contains(&Ty::Unknown) =>
+                if self.active_types.contains(&Ty::Unknown)
+                    || (family == Family::Option
+                        && tag == 1
+                        && self.results[ctx.function] == Some(Ty::Unknown)) =>
             {
                 if let Some(v) = value {
                     self.expr(ctx, v)?;

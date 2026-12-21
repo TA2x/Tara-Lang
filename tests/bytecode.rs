@@ -2825,3 +2825,60 @@ fn lambda_forms_and_nested_lexical_scopes() {
         );
     }
 }
+
+#[test]
+fn pull_iterators_are_lazy_and_aliases_share_the_cursor() {
+    let c = Case::new(
+        r#"
+        import Iter
+        make calls=0
+        make evens=Iter.Filter(Iter.Range(0,1000000000), n=>{calls+=1 return n%2==0})
+        make alias=evens
+        show(Iter.Count(Iter.Take(alias,0))," ",calls)
+        make squares=Iter.Map(evens,n=>n*n)
+        show(Iter.Collect(Iter.Take(squares,3))," ",calls)
+        show(Iter.Sum(Iter.Take(alias,2))," ",calls)
+        make a=array(2,3,4)
+        make source=Iter.From(a)
+        show(Iter.Fold(source,1,(product,n)=>product*n))
+        show(Iter.Count(source))
+        for word in Iter.Map(Iter.Range(1,3), n=>"hello") {show(word)}
+        for n in Iter.Range(5,1) {show(1/0)}
+    "#,
+    );
+    let out = c.compare();
+    success(&out);
+    assert_eq!(
+        out.stdout,
+        b"0 0\n[0, 4, 16] 5\n14 9\n24\n0\nhello\nhello\n"
+    );
+}
+
+#[test]
+fn for_in_evaluates_source_once_and_checks_callbacks() {
+    let c = Case::new(
+        r#"
+        import Iter
+        make starts=0
+        func Source(){starts+=1 return Iter.Range(1,4)}
+        make total=0
+        for x in Source() {
+            for y in Iter.Range(1,3) {total+=x*y}
+        }
+        show(starts," ",total)
+    "#,
+    );
+    let out = c.compare();
+    success(&out);
+    assert_eq!(out.stdout, b"1 18\n");
+    for (source, error) in [
+        ("for n in 42 {show(n)}", "E4002"),
+        ("for n in (()=>true) {show(n)}", "E4204"),
+        ("Iter.Filter(Iter.Range(1,3),n=>n+1)", "E4001"),
+        ("Iter.Map(Iter.Range(1,3),(a,b)=>a+b)", "E4002"),
+        ("make a=array(1) make it=Iter.From(a) show(a)", "E410"),
+    ] {
+        let case = Case::new(&format!("import Iter\n{source}"));
+        failure(&case.invoke(TARA, &["check", "input.tara"]), error);
+    }
+}

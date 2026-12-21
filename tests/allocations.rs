@@ -723,3 +723,32 @@ fn installed_package_graph_memory() {
         );
     }
 }
+
+#[test]
+fn lazy_pipeline_reuses_frames_and_closure_cells() {
+    let measure = |n: i64| {
+        let dir = tempfile::tempdir().unwrap();
+        let expected = n * (n + 1);
+        std::fs::write(
+            dir.path().join("app.tara"),
+            format!(
+                r#"
+            import Iter
+            make factor=2
+            make source=Iter.Range(1, 1000000000)
+            make evens=Iter.Filter(source, x => x % 2 == 0)
+            make scaled=Iter.Map(evens, x => x * factor)
+            make total=Iter.Sum(Iter.Take(scaled,{n}))
+            if (total != {expected} * factor) {{show(1 / 0)}}
+        "#
+            ),
+        )
+        .unwrap();
+        let (_, counts, peak) = package_cost(dir.path(), false);
+        (counts.allocations, peak)
+    };
+    let short = measure(1);
+    let long = measure(10000);
+    println!("1 and 10000 lazy results (allocations, peak bytes): {short:?}, {long:?}");
+    assert_eq!(short, long);
+}

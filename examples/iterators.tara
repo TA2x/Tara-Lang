@@ -1,0 +1,8 @@
+import Iter
+
+make evens = Iter.Filter(Iter.Range(1, 1000000000), n => n % 2 == 0)
+make squares = Iter.Map(evens, n => n * n)
+for value in Iter.Take(squares, 3) {
+    show(value)
+}
+show(Iter.Fold(Iter.Range(1, 6), 1, (a, b) => a * b))

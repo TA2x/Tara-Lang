@@ -6,6 +6,7 @@ const MODULES: &[(&str, &str)] = &[
     ("Math", include_str!("../../stdlib/Math.tara")),
     ("Strings", include_str!("../../stdlib/Strings.tara")),
     ("Testing", include_str!("../../stdlib/Testing.tara")),
+    ("Iter", include_str!("../../stdlib/Iter.tara")),
     ("Collections", ""),
 ];
 

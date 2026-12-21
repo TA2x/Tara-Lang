@@ -123,7 +123,11 @@ impl Ty {
     }
 
     fn needs_drop(self) -> bool {
-        self.owned() || matches!(self, Self::Object(_) | Self::Weak(_) | Self::Sum(..))
+        self.owned()
+            || matches!(
+                self,
+                Self::Object(_) | Self::Weak(_) | Self::Sum(..) | Self::Function(_)
+            )
     }
 
     fn owned(self) -> bool {
@@ -1304,7 +1308,11 @@ impl<'a> Checked<'a> {
                     return Err(Diagnostic::new(
                         "E4002",
                         expr.span,
-                        format!("'{}' is not a function", callee.text),
+                        if callee.text.starts_with("#source") {
+                            "for-in expects an iterator. Use Iter.From for an integer array or Iter.Range for a range".into()
+                        } else {
+                            format!("'{}' is not a function", callee.text)
+                        },
                     ));
                 };
                 let def = self.definitions[id];

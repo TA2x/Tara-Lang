@@ -612,6 +612,9 @@ fn function<'a>(
                 }
             }
             match inst {
+                Instruction::Release(p) if env.erased(plan.scopes[p.scope].slots[p.slot]) => {
+                    continue
+                }
                 Instruction::Release(p) => ops.push(bc::Op {
                     code: Code::Drop,
                     a: layout.local(plan, f.root, *p)?,

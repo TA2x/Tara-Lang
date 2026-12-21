@@ -5,8 +5,9 @@
 Tara aims for Python's ease of use, Rust's speed and memory efficiency, and
 Java's portability through the Tara Virtual Machine (TVM). These are design
 goals. We measure performance on real programs before making claims.
-The [language reference](reference.md) covers what works today. The library
-and package examples below are design targets for [future releases](roadmap.md).
+The [language reference](reference.md) and [package guide](packages.md)
+cover what works today. The [roadmap](roadmap.md) tracks future features
+such as JSON support.
 
 ## Decisions for language and library authors
 

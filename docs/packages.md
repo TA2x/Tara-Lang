@@ -246,6 +246,10 @@ Each execution made five heap allocations and peaked at 1,024 live heap
 bytes. This counts TVM execution with an output sink, excluding compilation,
 verification, bytecode loading and process memory.
 
+The [Git test](../ci/packages.py) also compares the score parser from a
+disposable tagged Git repository with both local builds. All three produce
+identical bytecode.
+
 The [CLI benchmark](../ci/package_bench.py) uses local sources and a fresh
 cache per row. Cold install is one run. Other times are medians of seven
 runs including process startup. Cache bytes count file contents only.
@@ -258,6 +262,11 @@ The synthetic libraries differ from the score parser above.
 | 10 packages | 14.02 | 1.80 | 1.44 | 1.73 | 330 | 722 |
 | 100 packages | 93.62 | 3.79 | 2.73 | 3.02 | 3,390 | 6,842 |
 | Two packages sharing a third | 5.05 | 1.22 | 1.21 | 1.62 | 112 | 177 |
+
+During TVM execution, the one-file example used two allocations and peaked
+at 32 live heap bytes. The four package examples each used four allocations
+and peaked at 264 live heap bytes. They make sequential calls that reuse
+the same storage. Nested calls and larger data can use more memory.
 
 These are measurements from one Linux machine. Disk synchronization,
 filesystem caching and host load affect timings. Network time is excluded.

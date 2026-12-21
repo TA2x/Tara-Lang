@@ -36,6 +36,9 @@ def exercise(work):
     shim = tools / "git"
     shim.write_text('''#!/bin/sh
 echo git >> "$CALLS"
+case " $* " in
+  *" fetch "*) if [ "$INTERRUPT_FETCH" = yes ]; then exit 1; fi ;;
+esac
 export GIT_ALLOW_PROTOCOL=file
 exec "$REAL_GIT" -c "url.$FIXTURE.insteadOf=https://github.com/demo/points.git" "$@"
 ''')
@@ -54,6 +57,11 @@ exec "$REAL_GIT" -c "url.$FIXTURE.insteadOf=https://github.com/demo/points.git" 
 
     (app / "app.tara").write_text("import points\nshow(points.n)\n")
     first = release(1, "v1.0.0")
+    path = env["PATH"]
+    env["PATH"] = str(work / "empty")
+    tara("install", "demo/points", failure="Install Git")
+    env["PATH"] = path
+    assert not (app / "tara.toml").exists() and not (app / "tara.lock").exists()
     tara("install", "demo/points")
     assert first in (app / "tara.lock").read_text()
     assert tara("run", "app.tara") == "1\n"
@@ -68,6 +76,11 @@ exec "$REAL_GIT" -c "url.$FIXTURE.insteadOf=https://github.com/demo/points.git" 
     release(4, "2.0.0")
     tara("install")
     assert (app / "tara.lock").read_bytes() == lock
+    env["INTERRUPT_FETCH"] = "yes"
+    tara("update", "points", failure="fetch failed")
+    del env["INTERRUPT_FETCH"]
+    assert (app / "tara.lock").read_bytes() == lock
+    assert tara("run", "app.tara") == "1\n"
     assert "major" in tara("update", "points")
     assert tara("app.tara") == "3\n"
     git("tag", "-f", "1.10.0", "HEAD")
@@ -97,6 +110,35 @@ exec "$REAL_GIT" -c "url.$FIXTURE.insteadOf=https://github.com/demo/points.git" 
     tara("install", "./a")
     tara("install", "./b", failure="conflicting revisions")
     print("Git restore, updates, lock integrity, isolation and conflicts passed")
+
+    # Compare the exact same score parser with three sources for its import.
+    app = work / "scorebook"
+    example = ROOT / "examples/packages"
+    app.mkdir()
+    shutil.copy(example / "app.tara", app)
+    source = example / "libs/scores/lib.tara"
+    shutil.copy(source, app / "scores.tara")
+    tara("build", "app.tara")
+    control = (app / "app.tbc").read_bytes()
+    (app / "scores.tara").unlink()
+    shutil.copytree(example / "libs", app / "libs")
+    tara("install", "./libs/scores")
+    tara("build", "app.tara")
+    assert control == (app / "app.tbc").read_bytes()
+    tara("uninstall", "scores")
+    (repo / "tara.toml").unlink()
+    shutil.copy(source, repo / "lib.tara")
+    git("add", ".")
+    git("commit", "-qm", "score parser")
+    git("tag", "4.0.0")
+    env["TARA_HOME"] = str(work / "fresh")
+    tara("install", "demo/points@4.0.0", "--as", "scores")
+    env["PATH"] = str(work / "empty")
+    tara("install", "--locked", "--offline")
+    tara("build", "app.tara")
+    assert control == (app / "app.tbc").read_bytes()
+    assert tara("run", "app.tbc") == "85\n"
+    print(f"Local module, path and Git installs produced identical {len(control)}-byte artifacts")
 
 
 if __name__ == "__main__":

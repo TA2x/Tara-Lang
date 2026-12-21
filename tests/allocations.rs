@@ -599,28 +599,43 @@ fn collection_algorithms_reuse_one_buffer() {
     println!("1 and 1000 passes: {once:?}");
 }
 
+fn package_cost(root: &std::path::Path, install: bool) -> (Vec<u8>, Counts, usize) {
+    use std::{fs, process::Command};
+    let run = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_Tara"))
+            .args(args)
+            .env("TARA_HOME", root.join("cache"))
+            .current_dir(root)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    };
+    if install {
+        run(&["install", "--offline"]);
+    }
+    run(&["build", "app.tara"]);
+    let bytes = fs::read(root.join("app.tbc")).unwrap();
+    let program = verify(decode(&bytes).unwrap()).unwrap();
+    HEAP.with(|m| m.set(Some((0, 0))));
+    let counts = count(&program, false);
+    let (live, peak) = HEAP.with(|m| m.take().unwrap());
+    assert_eq!(live, 0);
+    (bytes, counts, peak)
+}
+
 #[test]
 fn installed_package_and_local_module_have_identical_execution_cost() {
-    use std::{fs, process::Command};
+    use std::fs;
     let dir = tempfile::tempdir().unwrap();
     let compile = |installed: bool| {
         let root = dir
             .path()
             .join(if installed { "installed" } else { "local" });
         fs::create_dir(&root).unwrap();
-        let run = |args: &[&str]| {
-            let out = Command::new(env!("CARGO_BIN_EXE_Tara"))
-                .args(args)
-                .env("TARA_HOME", dir.path().join("cache"))
-                .current_dir(&root)
-                .output()
-                .unwrap();
-            assert!(
-                out.status.success(),
-                "{}",
-                String::from_utf8_lossy(&out.stderr)
-            );
-        };
         fs::write(
             root.join("app.tara"),
             include_str!("../examples/packages/app.tara"),
@@ -630,18 +645,15 @@ fn installed_package_and_local_module_have_identical_execution_cost() {
         if installed {
             fs::create_dir(root.join("scores")).unwrap();
             fs::write(root.join("scores/lib.tara"), library).unwrap();
-            run(&["install", "./scores"]);
+            fs::write(
+                root.join("tara.toml"),
+                "[dependencies]\nscores={path=\"scores\"}\n",
+            )
+            .unwrap();
         } else {
             fs::write(root.join("scores.tara"), library).unwrap();
         }
-        run(&["build", "app.tara"]);
-        let bytes = fs::read(root.join("app.tbc")).unwrap();
-        let program = verify(decode(&bytes).unwrap()).unwrap();
-        HEAP.with(|m| m.set(Some((0, 0))));
-        let counts = count(&program, false);
-        let (live, peak) = HEAP.with(|m| m.take().unwrap());
-        assert_eq!(live, 0);
-        (bytes, counts, peak)
+        package_cost(&root, installed)
     };
     let baseline = compile(false);
     assert_eq!(baseline, compile(true));
@@ -651,4 +663,63 @@ fn installed_package_and_local_module_have_identical_execution_cost() {
         baseline.1.allocations,
         baseline.2
     );
+}
+
+// Match the graph shapes and work done by ci/package_bench.py.
+#[test]
+fn installed_package_graph_memory() {
+    use std::fs;
+    let mut baseline = None;
+    for size in [0, 1, 10, 100, 2] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let mut manifest = String::from("[dependencies]\n");
+        let mut imports = String::new();
+        let mut calls = String::new();
+        let diamond = size == 2;
+        if diamond {
+            fs::create_dir_all(root.join("libs/common")).unwrap();
+            fs::write(root.join("libs/common/lib.tara"), "public const n=1\n").unwrap();
+        }
+        for i in 0..size {
+            let name = if diamond {
+                ["left", "right"][i].to_string()
+            } else {
+                format!("p{i}")
+            };
+            let lib = root.join("libs").join(&name);
+            fs::create_dir_all(&lib).unwrap();
+            manifest.push_str(&format!("{name}={{path=\"libs/{name}\"}}\n"));
+            imports.push_str(&format!("import {name}\n"));
+            calls.push_str(&format!("show({name}.getn())\n"));
+            let source = if diamond {
+                fs::write(
+                    lib.join("tara.toml"),
+                    "[dependencies]\ncommon={path=\"../common\"}\n",
+                )
+                .unwrap();
+                "import common\npublic func getn():int{return common.n}\n".to_string()
+            } else {
+                format!("public func getn():int{{return {i}}}\n")
+            };
+            fs::write(lib.join("lib.tara"), source).unwrap();
+        }
+        if size > 0 {
+            fs::write(root.join("tara.toml"), manifest).unwrap();
+        } else {
+            calls.push_str("show(0)\n");
+        }
+        fs::write(root.join("app.tara"), imports + &calls).unwrap();
+        let (bytes, counts, peak) = package_cost(root, size > 0);
+        if size > 0 {
+            // Sequential calls should reuse the same TVM storage.
+            let cost = (counts.allocations, peak);
+            assert_eq!(*baseline.get_or_insert(cost), cost);
+        }
+        println!(
+            "{size} direct: {} TBC bytes, {} allocations, {peak} peak live heap bytes",
+            bytes.len(),
+            counts.allocations
+        );
+    }
 }

@@ -199,10 +199,10 @@ needs only TVM.
 
 ## Explore Tara 0.16.0
 
-The [standard library](docs/standard.md) ships with Tara. Import `io`,
-`file`, `math`, `strings`, `collections` or `testing` directly.
+The [standard library](docs/standard.md) ships with Tara. Import `IO`,
+`File`, `Math`, `Strings`, `Collections` or `Testing` directly.
 Start with [an interactive scorebook](docs/scorebook.md) to read, validate,
-save and test input. If you wrote code for 0.15.0 or 0.15.1, follow the
+save and test input. If you wrote code for 0.15.2 or 0.16, follow the
 [standard library migration table](docs/standard.md#updating-older-code).
 
 Run the [score example](examples/standard.tara) and its
@@ -213,13 +213,13 @@ Run the [score example](examples/standard.tara) and its
 ./target/release/Tara test examples/standard
 ```
 
-Use `try file.read("notes.txt")` in a throwing function or handle a
+Use `try File.Read("notes.txt")` in a throwing function or handle a
 failure with `catch`. The [notes example](examples/standard/notes.tara)
-reads a line with `io.input("Note: ")` and saves it with `file.append`.
+reads a line with `IO.Input("Note: ")` and saves it with `File.Append`.
 
 [Call a C or Rust library](docs/native.md) through an ordinary Tara module.
-The [native demo](examples/native/demo.tara) uses `nativemath.sqrt(81.0)` and
-`uppercase("Straße")`. It handles errors with `try` and `catch`.
+The [native demo](examples/native/demo.tara) uses `NativeMath.Sqrt(81.0)` and
+`Uppercase("Straße")`. It handles errors with `try` and `catch`.
 For external native packages, inspect the builds with `Tara libs app.tara`,
 approve reviewed code once with `Tara trust app.tara`, then use
 `Tara run app.tara`. TVM rechecks the builds before every run.

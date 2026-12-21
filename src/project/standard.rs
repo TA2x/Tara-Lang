@@ -1,21 +1,23 @@
 //! Embed the same declarations that readers and editors see in stdlib/.
 //! Only imported modules enter the project. Collections are compiler built-ins.
 const MODULES: &[(&str, &str)] = &[
-    ("io", include_str!("../../stdlib/io.tara")),
-    ("file", include_str!("../../stdlib/file.tara")),
-    ("math", include_str!("../../stdlib/math.tara")),
-    ("strings", include_str!("../../stdlib/strings.tara")),
-    ("testing", include_str!("../../stdlib/testing.tara")),
-    ("collections", ""),
+    ("IO", include_str!("../../stdlib/IO.tara")),
+    ("File", include_str!("../../stdlib/File.tara")),
+    ("Math", include_str!("../../stdlib/Math.tara")),
+    ("Strings", include_str!("../../stdlib/Strings.tara")),
+    ("Testing", include_str!("../../stdlib/Testing.tara")),
+    ("Collections", ""),
 ];
 
 pub(crate) fn is_module(module: &str) -> bool {
-    MODULES.iter().any(|&(name, _)| name == module)
+    MODULES
+        .iter()
+        .any(|&(name, _)| name.eq_ignore_ascii_case(module))
 }
 
 pub(super) fn suggestion(module: &str) -> Option<&'static str> {
     if module.eq_ignore_ascii_case("console") {
-        return Some("io");
+        return Some("IO");
     }
     MODULES
         .iter()

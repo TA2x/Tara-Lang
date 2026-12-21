@@ -63,10 +63,10 @@ struct Manifest {
 
 fn alias(name: &str) -> Result<()> {
     if name.len() > 96
-        || !name.starts_with(|c: char| c.is_ascii_lowercase())
+        || !name.starts_with(|c: char| c.is_ascii_alphabetic())
         || !name
             .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+            .all(|b| b.is_ascii_alphabetic() || b.is_ascii_digit() || b == b'_')
         || !matches!(
             crate::lexer::Lexer::new(name).next_token().kind,
             crate::token::TokenKind::Identifier(_)
@@ -88,7 +88,7 @@ fn alias(name: &str) -> Result<()> {
         || crate::project::standard::is_module(name)
     {
         return Err(format!(
-            "invalid or reserved package name '{name}'. Choose a lowercase name with --as"
+            "invalid or reserved package name '{name}'. Choose a valid name with --as"
         )
         .into());
     }
@@ -420,8 +420,7 @@ fn add(doc: &mut DocumentMut, root: &Path, source: &str, rename: Option<&str>) -
         }
         repo.split_once('/').unwrap().1
     };
-    let default_name = default_name.to_ascii_lowercase();
-    let name = rename.unwrap_or(&default_name);
+    let name = rename.unwrap_or(default_name);
     alias(name)?;
     if !doc.contains_key("dependencies") {
         doc["dependencies"] = Item::Table(Table::new())

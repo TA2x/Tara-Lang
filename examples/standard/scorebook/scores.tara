@@ -1,9 +1,0 @@
-import strings
-
-public func parse(line: String): int throws {
-    make score = try strings.parseint(line)
-    if (score < 0 or score > 100) {
-        throw "Use a score from 0 to 100"
-    }
-    return score
-}

@@ -61,17 +61,17 @@ See [arithmetic](values.md#arithmetic) for promotion, rounding and overflow.
 The [standard library reference](standard.md) lists the six bundled
 modules, their signatures, error handling and operating costs. Normal
 imports prefer local files. A `std.` prefix selects a bundled module.
-Bundled module names and members use lowercase letters. They are ordinary identifiers,
+Module names and members use PascalCase. They are ordinary identifiers,
 so you can use aliases. Built-ins keep their lowercase spellings.
 
 | Import | Public names |
 | --- | --- |
-| [`import io`](standard.md#io) | `input`, `readline`, `write` |
-| [`import file`](standard.md#file) | `read`, `write`, `append`, `exists` |
-| [`import math`](standard.md#math) | `pi`, `e`, `min`, `max`, `clamp`, `abs`, `floor`, `ceil`, `round`, `sqrt`, `pow` |
-| [`import strings`](standard.md#strings) | `trim`, `upper`, `lower`, `length`, `bytecount`, `contains`, `startswith`, `endswith`, `parseint`, `fromint` |
-| [`import collections`](standard.md#collections) | `range`, `sum`, `contains`, `reverse`, `sort` |
-| [`import testing`](standard.md#test-your-project) | `equal`, `expect`, `fail` |
+| [`import IO`](standard.md#io) | `Input`, `ReadLine`, `Write` |
+| [`import File`](standard.md#file) | `Read`, `Write`, `Append`, `Exists` |
+| [`import Math`](standard.md#math) | `Pi`, `E`, `Min`, `Max`, `Clamp`, `Abs`, `Floor`, `Ceil`, `Round`, `Sqrt`, `Pow` |
+| [`import Strings`](standard.md#strings) | `Trim`, `Upper`, `Lower`, `Length`, `ByteCount`, `Contains`, `StartsWith`, `EndsWith`, `ParseInt`, `FromInt` |
+| [`import Collections`](standard.md#collections) | `Range`, `Sum`, `Contains`, `Reverse`, `Sort` |
+| [`import Testing`](standard.md#test-your-project) | `Equal`, `Expect`, `Fail` |
 
 ## Collection operations
 

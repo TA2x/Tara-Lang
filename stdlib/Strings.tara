@@ -1,0 +1,10 @@
+public native "Strings" func Trim(value: String): String
+public native "Strings" func Upper(value: String): String
+public native "Strings" func Lower(value: String): String
+public native "Strings" func ByteCount(value: String): int
+public native "Strings" func Length(value: String): int
+public native "Strings" func Contains(value: String, part: String): bool
+public native "Strings" func StartsWith(value: String, prefix: String): bool
+public native "Strings" func EndsWith(value: String, suffix: String): bool
+public native "Strings" func ParseInt(value: String): int throws
+public native "Strings" func FromInt(value: int): String

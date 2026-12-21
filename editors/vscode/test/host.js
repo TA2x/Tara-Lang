@@ -90,14 +90,14 @@ async function run() {
   assert.ok(bounded.items.some(i => i.label === 'name' && i.kind === vscode.CompletionItemKind.Method));
   await replace('make x=Some(1)?');
   await waitFor(() => diagnostics().some(d => d.code === 'E4602'), 'invalid propagation');
-  await replace('import strings as s\nshow(s.');
+  await replace('import Strings as s\nshow(s.');
   const services = await commands.executeCommand('vscode.executeCompletionItemProvider', doc.uri,
     doc.positionAt(doc.getText().length));
-  assert.ok(services.items.some(i => i.label === 'upper' && i.kind === vscode.CompletionItemKind.Function));
-  await replace('import io\nio.');
+  assert.ok(services.items.some(i => i.label === 'Upper' && i.kind === vscode.CompletionItemKind.Function));
+  await replace('import IO\nIO.');
   const io = await commands.executeCommand('vscode.executeCompletionItemProvider', doc.uri,
     doc.positionAt(doc.getText().length));
-  for (const name of ['input', 'readline', 'write']) assert.ok(io.items.some(i => i.label === name));
+  for (const name of ['Input', 'ReadLine', 'Write']) assert.ok(io.items.some(i => i.label === name));
   const exec = require('node:util').promisify(require('node:child_process').execFile);
   const library = path.join(folder, 'libs', 'points');
   await fs.mkdir(library, { recursive: true });

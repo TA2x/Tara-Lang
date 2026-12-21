@@ -1,0 +1,7 @@
+public native "IO" func Write(value: String): void
+public native "IO" func ReadLine(): String throws
+
+public func Input(message: String): String throws {
+    Write(message)
+    return try ReadLine()
+}

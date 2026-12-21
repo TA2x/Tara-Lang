@@ -8,7 +8,7 @@ portable bytecode when you want to share it.
 | --- | --- |
 | Install Tara and run my first program | [Start here](#start-here) |
 | Build a real project with input, files and tests | [Interactive scorebook](scorebook.md) |
-| Update code using `IO.Input` or `console.prompt` | [Library migration table](standard.md#updating-older-code) |
+| Update code using `io.input` or `console.prompt` | [Library migration table](standard.md#updating-older-code) |
 | Set up completion, highlighting and tasks | [VS Code](../editors/vscode/README.md) |
 | Choose numeric widths and convert data | [Explicit types](values.md#explicit-types-and-constants) |
 | Work with numbers, strings and variables | [Values and expressions](values.md) |
@@ -32,9 +32,9 @@ portable bytecode when you want to share it.
 
 ### Library index
 
-[io](standard.md#io) · [file](standard.md#file) · [strings](standard.md#strings) ·
-[math](standard.md#math) · [collections](standard.md#collections) ·
-[testing](standard.md#test-your-project)
+[IO](standard.md#io) · [File](standard.md#file) · [Strings](standard.md#strings) ·
+[Math](standard.md#math) · [Collections](standard.md#collections) ·
+[Testing](standard.md#test-your-project)
 
 See [design principles](philosophy.md) and the [roadmap](roadmap.md) for future work.
 
@@ -65,7 +65,7 @@ git pull --ff-only
 cargo build --locked --release
 ```
 
-This guide uses `io.input` and the lowercase library names. A previously
+This guide uses `IO.Input` and the PascalCase library names. A previously
 built `target/debug` executable does not change during a release build.
 Cargo creates two programs in `target/release`. **Tara**
 reads source files and compiles them. **tvm** runs compiled files.

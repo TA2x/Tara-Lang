@@ -94,12 +94,12 @@ Tara reports `E4102` in the Problems panel because assigning `scores` to
   the active icon theme.
 
 Type `import ` to suggest the six [standard modules](https://github.com/TA2x/Tara-Lang/blob/integration/tara-0.16/docs/standard.md).
-After `import io`, type `io.` to choose `input`, `readline` or `write`.
+After `import IO`, type `IO.` to choose `Input`, `ReadLine` or `Write`.
 The [scorebook project](https://github.com/TA2x/Tara-Lang/blob/integration/tara-0.16/docs/scorebook.md)
 walks through entering numbers, saving a file and testing the result.
-Using `import strings as s` makes `s.` suggest `upper`, `trim` and
-other text operations. Type `std.math` to select the bundled math module
-even beside a local `math.tara`. Use **Tara: Run Test File** for the
+Using `import Strings as s` makes `s.` suggest `Upper`, `Trim` and
+other text operations. Type `std.Math` to select the bundled math module
+even beside a local `Math.tara`. Use **Tara: Run Test File** for the
 active test. The task runs from the directory containing that file.
 
 ### Installed packages

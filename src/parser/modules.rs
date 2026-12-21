@@ -23,7 +23,7 @@ impl Exports {
             let mut message = format!("no public declaration named '{name}' in this module");
             if self.standard {
                 let target = if name.eq_ignore_ascii_case("prompt") {
-                    "input"
+                    "Input"
                 } else {
                     name
                 };
@@ -250,13 +250,13 @@ impl<'src> Parser<'src> {
         for (id, file) in sources.0.iter().enumerate() {
             let library = id + 1 < sources.0.len();
             parser.module.exports.standard = file.standard.is_some();
-            if file.standard.as_deref() == Some("collections") {
-                for name in ["range", "sum", "contains", "sort", "reverse"] {
+            if file.standard.as_deref() == Some("Collections") {
+                for name in ["Range", "Sum", "Contains", "Sort", "Reverse"] {
                     parser
                         .module
                         .exports
                         .names
-                        .insert(name.into(), format!("#collections.{name}").into());
+                        .insert(name.into(), format!("#Collections.{name}").into());
                 }
             }
             parser.lexer = Lexer::file(file);

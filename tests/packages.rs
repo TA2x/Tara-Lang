@@ -47,8 +47,8 @@ impl App {
 #[test]
 fn package_workflow_preserves_code_and_pins() {
     let app = App::new();
-    app.put("app.tara","from scores import parse as read\ntry read(\" 85 \") as score {show(score)} catch e {show(e)}");
-    let scores = include_str!("../examples/standard/scorebook/scores.tara");
+    app.put("app.tara","from scores import Parse as read\ntry read(\" 85 \") as score {show(score)} catch e {show(e)}");
+    let scores = include_str!("../examples/standard/scorebook/Scores.tara");
     app.put("scores.tara", scores);
     app.ok(&["build", "app.tara", "-o", "before.tbc"]);
     app.put("libs/scores/lib.tara", scores);
@@ -66,7 +66,7 @@ fn package_workflow_preserves_code_and_pins() {
     assert_eq!(app.read("before.tbc"), app.read("app.tbc"));
     app.put(
         "tests/demo_test.tara",
-        "import scores\ntry scores.parse(\"1\") as v {show(v)} catch e { show(e) }",
+        "import scores\ntry scores.Parse(\"1\") as v {show(v)} catch e { show(e) }",
     );
     app.ok(&["test"]);
     app.put("libs/scores/lib.tara", "show(1)");
@@ -75,7 +75,7 @@ fn package_workflow_preserves_code_and_pins() {
     assert_eq!(app.ok(&["run", "app.tara"]), "85\n");
     app.put(
         "libs/scores/lib.tara",
-        "public func parse(s:String): int throws {return 3}",
+        "public func Parse(s:String): int throws {return 3}",
     );
     app.ok(&["update", "scores"]);
     assert_eq!(app.ok(&["app.tara"]), "3\n");
@@ -89,6 +89,7 @@ fn verifies_blobs_and_refuses_unsafe_packages() {
     app.put("lib/lib.tara", "public const x = 4");
     app.put("app.tara", "import lib\nshow(lib.x)");
     app.error(&["install", "./lib", "--as", "io"], "reserved");
+    app.error(&["install", "./lib", "--as", "IO"], "reserved");
     app.error(&["install", "../escape"], "relative");
     app.ok(&["install", "./lib"]);
     let file = fs::read_dir(app.0.path().join("home/packages/v1/blobs"))

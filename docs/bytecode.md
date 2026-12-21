@@ -412,18 +412,18 @@ fixed independently of native packages and never name a library path.
 A service wrapper follows the single-block shape of a native wrapper.
 The verifier checks the exact parameter order, result and error layout
 against the [shared service table](../src/standard.rs). Unknown IDs trap
-at verification. Service IDs are independent of source spelling.
-For example, `io.input` is a Tara function that calls services 20 and 21.
+at verification. Service IDs are independent of the 0.15.1 source rename.
+For example, `IO.Input` is a Tara function that calls services 20 and 21.
 
 | IDs | Module | Operations in ID order |
 | --- | --- | --- |
-| 1–6 | `math` | `_sqrt`, `_pow`, `floor`, `ceil`, `round`, `abs` |
-| 10–19 | `strings` | `trim`, `upper`, `lower`, `bytecount`, `length`, `contains`, `startswith`, `endswith`, `parseint`, `fromint` |
-| 20–21 | `io` | `write`, `readline` |
-| 30–33 | `file` | `read`, `write`, `append`, `exists` |
-| 40 | `testing` | `expect` |
+| 1–6 | `Math` | `_sqrt`, `_pow`, `Floor`, `Ceil`, `Round`, `Abs` |
+| 10–19 | `Strings` | `Trim`, `Upper`, `Lower`, `ByteCount`, `Length`, `Contains`, `StartsWith`, `EndsWith`, `ParseInt`, `FromInt` |
+| 20–21 | `IO` | `Write`, `ReadLine` |
+| 30–33 | `File` | `Read`, `Write`, `Append`, `Exists` |
+| 40 | `Testing` | `Expect` |
 
-The public `math.sqrt` and `math.pow` wrappers convert numeric arguments
+The public `Math.Sqrt` and `Math.Pow` wrappers convert numeric arguments
 before calling their private services. Checked failures use the TBC 1.7
 `[success, Str]` layout. The CLI enables host input and files. Embedding
 functions keep them disabled. String processing and file I/O charge

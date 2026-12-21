@@ -10,18 +10,18 @@ const kinds = new Map(Object.entries({
 }));
 
 const standard = {
-  math: 'sqrt pow abs floor ceil round min max clamp pi e',
-  strings: 'trim upper lower length bytecount contains startswith endswith parseint fromint',
-  io: 'write readline input',
-  file: 'exists read write append',
-  collections: 'range sum contains reverse sort',
-  testing: 'expect equal fail',
+  Math: 'Sqrt Pow Abs Floor Ceil Round Min Max Clamp Pi E',
+  Strings: 'Trim Upper Lower Length ByteCount Contains StartsWith EndsWith ParseInt FromInt',
+  IO: 'Write ReadLine Input',
+  File: 'Exists Read Write Append',
+  Collections: 'Range Sum Contains Reverse Sort',
+  Testing: 'Expect Equal Fail',
 };
 
 function standardMembers(name) {
   if (!Object.hasOwn(standard, name)) return new Map();
   return new Map(standard[name].split(' ').map(word =>
-    [word, ['pi', 'e'].includes(word) ? 'Constant' : 'Function']));
+    [word, ['Pi', 'E'].includes(word) ? 'Constant' : 'Function']));
 }
 
 function exported(source) {

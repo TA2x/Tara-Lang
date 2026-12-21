@@ -2,41 +2,41 @@
 
 # Inside Tara's standard library
 
-Start with [io.tara](io.tara). The first two lines declare functions
+Start with [IO.tara](IO.tara). The first two lines declare functions
 implemented by the Tara Virtual Machine (TVM). The third function has a
 body written in Tara.
 
 ```text
-public native "io" func write(value: String): void
-public native "io" func readline(): String throws
+public native "IO" func Write(value: String): void
+public native "IO" func ReadLine(): String throws
 
-public func input(message: String): String throws {
-    write(message)
-    return try readline()
+public func Input(message: String): String throws {
+    Write(message)
+    return try ReadLine()
 }
 ```
 
 `public` makes each name available to callers. The word `native` tells the
 compiler that the implementation lives outside Tara. Inside this bundled
-module, `"io"` identifies a group of built-in TVM services. The compiler
+module, `"IO"` identifies a group of built-in TVM services. The compiler
 knows the parameter and return types from these declarations.
 
 In 0.15.1 the compiler generated the first two lines in memory before
 parsing the file. Opening the file alone hid those declarations. Since
 0.15.2 the compiler embeds this file directly, including its declarations.
 
-## Follow a call to io.input
+## Follow a call to IO.Input
 
-1. Your program imports `io`. The [loader](../src/project.rs) first
-   looks for a local `io.tara`. With no local match, it takes the source
+1. Your program imports `IO`. The [loader](../src/project.rs) first
+   looks for a local `IO.tara`. With no local match, it takes the source
    embedded by [the compiler](../src/project/standard.rs).
-   Use `import std.io as io` to request the bundled module explicitly.
+   Use `import std.IO as IO` to request the bundled module explicitly.
 2. The [parser](../src/parser/modules.rs) marks native declarations from
-   bundled modules as standard services. `input` and `write` share the
-   same module, so `input` can call `write(message)` directly.
+   bundled modules as standard services. `Input` and `Write` share the
+   same module, so `Input` can call `Write(message)` directly.
 3. The [bytecode emitter](../src/types/ir/emit.rs) looks up each service
-   in the [service table](../src/standard.rs). `io.write` has ID 20 and
-   `io.readline` has ID 21. The [verifier](../src/verify.rs) checks the
+   in the [service table](../src/standard.rs). `IO.Write` has ID 20 and
+   `IO.ReadLine` has ID 21. The [verifier](../src/verify.rs) checks the
    wrapper's parameters and result against that table before execution.
 4. The [VM](../src/vm.rs) dispatches each `Service` instruction to
    [the Rust implementation](../src/vm/standard.rs). Look for `Write =>`.
@@ -44,24 +44,24 @@ parsing the file. Opening the file alone hid those declarations. Since
    The CLI directs this output to standard output. No newline is added.
 5. The `ReadLine` branch flushes the output so the prompt is visible,
    then calls [the UTF-8 line reader](../src/vm/standard/files.rs).
-   `return try readline()` returns the line on success and forwards a
+   `return try ReadLine()` returns the line on success and forwards a
    checked error such as `End of input` to the caller.
 
-A user file containing `native "io"` still declares an **external** package.
+A user file containing `native "IO"` still declares an **external** package.
 Only the compiler's bundled sources receive the built-in service binding.
-Use `import io` in programs. See [native packages](../docs/native.md) for
+Use `import IO` in programs. See [native packages](../docs/native.md) for
 external bindings and trust requirements.
 
 ## Find an implementation
 
 | Module | Source | What to look for |
 | --- | --- | --- |
-| [io](io.tara) | [TVM services](../src/vm/standard.rs) and [line reader](../src/vm/standard/files.rs) | `input` is a Tara function. `write` and `readline` are services. |
-| [file](file.tara) | [File operations](../src/vm/standard/files.rs) | Path checks, UTF-8 reads, temporary writes and appends. |
-| [strings](strings.tara) | [TVM services](../src/vm/standard.rs) | Search for `Trim`, `ByteCount` or `ParseInt`. Rust enum names use Rust conventions. |
-| [math](math.tara) | [TVM services](../src/vm/standard.rs) | Constants and generic functions live in Tara. `sqrt` and `pow` convert their arguments and call private services. |
-| [testing](testing.tara) | [TVM services](../src/vm/standard.rs) and [test runner](../src/test_runner.rs) | `equal` and `fail` call `expect`. The runner discovers test files and reports results. |
-| [collections](../docs/standard.md#collections) | [Built-in names](../src/parser/modules.rs), [range creation](../src/vm/buffer.rs) and [array algorithms](../src/vm/buffer/algorithms.rs) | `range`, `sum`, `contains`, `reverse` and `sort` compile to dedicated instructions. There is no `collections.tara` file. |
+| [IO](IO.tara) | [TVM services](../src/vm/standard.rs) and [line reader](../src/vm/standard/files.rs) | `Input` is a Tara function. `Write` and `ReadLine` are services. |
+| [File](File.tara) | [File operations](../src/vm/standard/files.rs) | Path checks, UTF-8 reads, temporary writes and appends. |
+| [Strings](Strings.tara) | [TVM services](../src/vm/standard.rs) | Search for `Trim`, `ByteCount` or `ParseInt`. Rust enum names use Rust conventions. |
+| [Math](Math.tara) | [TVM services](../src/vm/standard.rs) | Constants and generic functions live in Tara. `Sqrt` and `Pow` convert their arguments and call private services. |
+| [Testing](Testing.tara) | [TVM services](../src/vm/standard.rs) and [test runner](../src/test_runner.rs) | `Equal` and `Fail` call `Expect`. The runner discovers test files and reports results. |
+| [Collections](../docs/standard.md#collections) | [Built-in names](../src/parser/modules.rs), [range creation](../src/vm/buffer.rs) and [array algorithms](../src/vm/buffer/algorithms.rs) | `Range`, `Sum`, `Contains`, `Reverse` and `Sort` compile to dedicated instructions. There is no `Collections.tara` file. |
 
 ## Inspect the generated bytecode
 
@@ -77,11 +77,11 @@ cargo run --locked --release -- disassemble target/notes.tbc
 Look for these lines. Register numbers depend on the compiled function.
 
 ```text
-0000  Service r1, io.write
-0000  Service r0, io.readline
+0000  Service r1, IO.Write
+0000  Service r0, IO.ReadLine
 ```
 
-`io.input` itself compiles as a regular Tara function. Only the calls
+`IO.Input` itself compiles as a regular Tara function. Only the calls
 into TVM need service IDs. The [bytecode reference](../docs/bytecode.md#tbc-19-extension)
 lists the complete mapping.
 

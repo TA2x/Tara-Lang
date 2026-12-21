@@ -4,7 +4,7 @@
 
 Tara 0.16 includes a package manager in the `Tara` executable. Use it to
 share libraries between projects and pin their source. A script using
-`io`, `math` or any other [standard module](standard.md) still needs
+`IO`, `Math` or any other [standard module](standard.md) still needs
 only the compiler and the script.
 
 ## Run the example offline
@@ -38,10 +38,10 @@ names. The app can use any filename. A package exposes its API in `lib.tara`.
 **libs/scores/lib.tara**
 
 ```text
-import strings
+import Strings
 
-public func parse(line: String): int throws {
-    make score = try strings.parseint(line)
+public func Parse(line: String): int throws {
+    make score = try Strings.ParseInt(line)
     if (score < 0 or score > 100) {
         throw "Use a score from 0 to 100"
     }
@@ -54,7 +54,7 @@ public func parse(line: String): int throws {
 ```text
 import scores
 
-try scores.parse(" 85 ") as score {
+try scores.Parse(" 85 ") as score {
     show(score)
 } catch message {
     show(message)
@@ -161,8 +161,8 @@ cache, source files or project metadata.
   editor queries start beside the entry file. They use the nearest
   `tara.toml` up to the repository boundary. The first install creates a
   project in the current directory when none exists.
-- An alias starts with a lowercase ASCII letter and contains up to 96
-  lowercase letters, digits and underscores. Use `--as` to avoid reserved
+- An alias starts with an ASCII letter and contains up to 96
+  letters, digits and underscores. Aliases preserve case, so `--as Scores` allows `import Scores`. Use `--as` to avoid reserved
   names, standard modules and conflicting files. A library in `./scores`
   can itself use the name `scores`.
 - `import scores as s` and `from scores import parse as read` work just
@@ -181,7 +181,7 @@ cache, source files or project metadata.
   to use one revision per origin. Add a transitive package directly to
   import it in the app.
 - Test files see the enclosing project's packages and their own local
-  entry directories. `file.read` and other file operations still use
+  entry directories. `File.Read` and other file operations still use
   the process working directory.
 
 ## Storage, verification and native code

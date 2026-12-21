@@ -43,26 +43,26 @@ these four forms. [Installed packages](packages.md) use the same forms. No manda
 hierarchy. For example, `utils.graphics` can refer to `utils/graphics.tara`.
 
 ```text
-import math
-from math import sqrt, pi
+import Math
+from Math import Sqrt, Pi
 import utils.graphics as graphics
 from player import Player as Character
 
-try sqrt(144) as root { show(root) } catch message { show(message) }
+try Sqrt(144) as root { show(root) } catch message { show(message) }
 make player = Character(100)
 graphics.draw(player)
 ```
 
-Start with small, ordinary calls such as `file.read("notes.txt")` and
-`json.read("settings.json")`. Provide streaming and buffer-oriented APIs for
+Start with small, ordinary calls such as `File.Read("notes.txt")` and
+`JSON.Read("settings.json")`. Provide streaming and buffer-oriented APIs for
 large inputs. [Checked errors](results.md) keep the successful path
 simple. A caller can handle an error with `catch` or use `try` in an
 expression to pass it on. This example uses the built-in file library.
 
 ```text
-import file
+import File
 
-try file.read("notes.txt") as notes {
+try File.Read("notes.txt") as notes {
     show(notes)
 } catch message {
     show(message)

@@ -1,7 +1,7 @@
-import strings
+import Strings
 
-public func parse(line: String): int throws {
-    make score = try strings.parseint(line)
+public func Parse(line: String): int throws {
+    make score = try Strings.ParseInt(line)
     if (score < 0 or score > 100) {
         throw "Use a score from 0 to 100"
     }

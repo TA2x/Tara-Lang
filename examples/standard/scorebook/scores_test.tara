@@ -1,11 +1,11 @@
-import scores
-from testing import equal, fail
+import Scores
+from Testing import Equal, Fail
 
 func checkScore(line: String, expected: int): void {
-    try scores.parse(line) as score {
-        equal(score, expected)
+    try Scores.Parse(line) as score {
+        Equal(score, expected)
     } catch message {
-        fail(message)
+        Fail(message)
     }
 }
 
@@ -13,8 +13,8 @@ checkScore("0", 0)
 checkScore(" 85 ", 85)
 checkScore("100", 100)
 
-try scores.parse("101") as score {
-    fail("Accepted a score above 100")
+try Scores.Parse("101") as score {
+    Fail("Accepted a score above 100")
 } catch message {
-    equal(message, "Use a score from 0 to 100")
+    Equal(message, "Use a score from 0 to 100")
 }

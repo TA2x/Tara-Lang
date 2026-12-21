@@ -91,7 +91,7 @@ checks local builds and remembers approvals outside the repository.
 
 ### 0.15.2 · Standard library names
 
-The library uses lowercase names throughout, including `io.input` and
+This release used lowercase names throughout, including `io.input` and
 `file.read`. See [how the library works](../stdlib/README.md) for the Tara
 declarations and their TVM implementations. The [migration table](standard.md#updating-older-code) lists
 each rename. The [scorebook tutorial](scorebook.md) combines terminal

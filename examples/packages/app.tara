@@ -1,6 +1,6 @@
 import scores
 
-try scores.parse(" 85 ") as score {
+try scores.Parse(" 85 ") as score {
     show(score)
 } catch message {
     show(message)

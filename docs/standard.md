@@ -3,12 +3,12 @@
 # Tara standard library
 
 Save this as `hello.tara` and run `Tara run hello.tara` with
-[Tara 0.16.0](README.md#start-here). Enter a name and press Enter.
+[Tara 0.17.0](README.md#start-here). Enter a name and press Enter.
 
 ```text
-import io
+import IO
 
-try io.input("Your name: ") as name {
+try IO.Input("Your name: ") as name {
     show("Hello, ", name, "!")
 } catch message {
     show(message)
@@ -20,19 +20,19 @@ Your name: Taha
 Hello, Taha!
 ```
 
-The terminal echoes `Taha`. `io.input` returns the answer as a `String`.
+The terminal echoes `Taha`. `IO.Input` returns the answer as a `String`.
 The success block names it `name`. If the terminal closes first, `catch`
 receives `End of input` instead. To save validated input, follow the
 [scorebook tutorial](scorebook.md).
 
 | Task | Module | Try |
 | --- | --- | --- |
-| Ask a question or write without a newline | [io](#io) | `io.input("Name: ")` |
-| Read or save UTF-8 files | [file](#file) | `file.read("notes.txt")` |
-| Make and process arrays | [collections](#collections) | `collections.range(1, 6)` |
-| Convert or search text | [strings](#strings) | `strings.trim(" Hello ")` |
-| Compare, round or calculate | [math](#math) | `math.clamp(120, 0, 100)` |
-| Test a program | [testing](#test-your-project) | `testing.equal(actual, expected)` |
+| Ask a question or write without a newline | [IO](#io) | `IO.Input("Name: ")` |
+| Read or save UTF-8 files | [File](#file) | `File.Read("notes.txt")` |
+| Make and process arrays | [Collections](#collections) | `Collections.Range(1, 6)` |
+| Convert or search text | [Strings](#strings) | `Strings.Trim(" Hello ")` |
+| Compare, round or calculate | [Math](#math) | `Math.Clamp(120, 0, 100)` |
+| Test a program | [Testing](#test-your-project) | `Testing.Equal(actual, expected)` |
 
 [Updating older code](#updating-older-code) · [Limits](#limits-and-failures) ·
 [Performance measurements](#reproduce-the-measurements)
@@ -41,17 +41,17 @@ receives `End of input` instead. To save validated input, follow the
 
 All six modules ship with Tara. They need no download, manifest, trust
 approval or separate runtime library. Write imports first. Names are
-case-sensitive. Use `import math` to call `math.clamp` or
-`from math import clamp` to call `clamp` directly.
+case-sensitive. Use `import Math` to call `Math.Clamp` or
+`from Math import Clamp` to call `Clamp` directly.
 
 ```tara
-from strings import trim, upper
-from collections import range, sum
-import math
+from Strings import Trim, Upper
+from Collections import Range, Sum
+import Math
 
-make scores = range(1, 6)
-show(upper(trim(" team ")), " scored ", sum(scores))
-show(math.clamp(110, 0, 100))
+make scores = Range(1, 6)
+show(Upper(Trim(" team ")), " scored ", Sum(scores))
+show(Math.Clamp(110, 0, 100))
 ```
 
 ```text
@@ -59,26 +59,26 @@ TEAM scored 15
 100
 ```
 
-Choose a short name with `as`. A file named `math.tara` in the entry
-directory takes priority over the bundled `math`. This also matters for
-`Math.tara` on a case-insensitive filesystem. Use the lowercase `std.`
+Choose a short name with `as`. A file named `Math.tara` in the entry
+directory takes priority over the bundled `Math`. This also matters for
+`math.tara` on a case-insensitive filesystem. Use the lowercase `std.`
 prefix to request a bundled module explicitly.
 
 ```tara
-import std.math as m
-from std.strings import upper as capitalize
-import io as terminal
+import std.Math as M
+from std.Strings import Upper as Capitalize
+import IO as Terminal
 
-terminal.write(capitalize("limit") + " = ")
-show(m.max(12, 8))
+Terminal.Write(Capitalize("limit") + " = ")
+show(M.Max(12, 8))
 ```
 
 ```text
 LIMIT = 12
 ```
 
-You can also write `from io import input as ask`. Two functions named
-`contains` can coexist as `strings.contains` and `collections.contains`.
+You can also write `from IO import Input as Ask`. Two functions named
+`Contains` can coexist as `Strings.Contains` and `Collections.Contains`.
 Only imported names are in scope. Imports in another file stay there.
 Read [modules](modules.md) for dotted paths, visibility and name conflicts.
 
@@ -89,26 +89,23 @@ Use `try call() as value { … } catch message { … }` to handle it. Inside
 a throwing function, `make value = try call()` passes errors to the caller.
 See [checked errors](results.md) for matching a stored result.
 
-## io
-
-See [inside the standard library](../stdlib/README.md) to trace `io.input`
-from the Tara source to the TVM code that writes the prompt and reads a line.
+## IO
 
 | Signature | Behavior |
 | --- | --- |
-| `io.input(message: String): String throws` | Write the prompt verbatim, then call `readline`. Include any trailing space yourself. |
-| `io.readline(): String throws` | Flush pending output and read one UTF-8 line from standard input. |
-| `io.write(value: String): void` | Write one string to standard output with no automatic newline or flush. Use `"\n"` for a line ending. |
+| `IO.Input(message: String): String throws` | Write the prompt verbatim, then call `ReadLine`. Include any trailing space yourself. |
+| `IO.ReadLine(): String throws` | Flush pending output and read one UTF-8 line from standard input. |
+| `IO.Write(value: String): void` | Write one string to standard output with no automatic newline or flush. Use `"\n"` for a line ending. |
 
 Use the built-in `show` for multiple values or a trailing newline.
-`io.write` takes one `String`. Use `strings.fromint` to format an integer.
+`IO.Write` takes one `String`. Use `Strings.FromInt` to format an integer.
 
 ```tara
-import io
-import strings
+import IO
+import Strings
 
-io.write("Score: ")
-io.write(strings.fromint(42))
+IO.Write("Score: ")
+IO.Write(Strings.FromInt(42))
 show(" points")
 ```
 
@@ -116,10 +113,10 @@ show(" points")
 Score: 42 points
 ```
 
-`io.readline()` is useful for piped input because it adds no prompt.
+`IO.ReadLine()` is useful for piped input because it adds no prompt.
 A final line without a newline is accepted. LF and CRLF are stripped.
 Spaces, tabs and a lone final carriage return are preserved.
-A blank line returns `""`. Use `strings.trim` if whitespace is irrelevant.
+A blank line returns `""`. Use `Strings.Trim` if whitespace is irrelevant.
 
 | Input | Outcome |
 | --- | --- |
@@ -130,7 +127,7 @@ A blank line returns `""`. Use `strings.trim` if whitespace is irrelevant.
 These input errors are catchable. A failed output operation can stop
 execution. A prompt is ordinary visible text and input is not masked.
 
-## file
+## File
 
 Run the [notes example](../examples/standard/notes.tara) with
 `Tara run examples/standard/notes.tara`. It appends one line to
@@ -138,15 +135,15 @@ Run the [notes example](../examples/standard/notes.tara) with
 Use a scratch directory if you already have a file with that name.
 
 ```text
-import io
-import file
-from strings import trim
+import IO
+import File
+from Strings import Trim
 
 func saveNote(): void throws {
-    make note = try io.input("Note: ")
-    try file.append("notes.txt", trim(note) + "\n")
-    make notes = try file.read("notes.txt")
-    io.write(notes)
+    make note = try IO.Input("Note: ")
+    try File.Append("notes.txt", Trim(note) + "\n")
+    make notes = try File.Read("notes.txt")
+    IO.Write(notes)
 }
 
 try saveNote() catch message {
@@ -159,21 +156,21 @@ line handles any failure in one place. See [checked errors](results.md).
 
 | Signature | Behavior |
 | --- | --- |
-| `file.read(path: String): String throws` | Read the entire file as UTF-8, keeping whitespace and line endings. An empty file returns `""`. |
-| `file.write(path: String, value: String): void throws` | Write a temporary file in the destination directory, then replace or create the destination. Existing contents are replaced, including when `value` is empty. |
-| `file.append(path: String, value: String): void throws` | Append exactly the supplied bytes, creating a missing file. A failed append can leave partial output. |
-| `file.exists(path: String): bool` | Check whether the path resolves to a regular file. Missing files, rejected paths and metadata errors return `false`. A subsequent read can still fail. |
+| `File.Read(path: String): String throws` | Read the entire file as UTF-8, keeping whitespace and line endings. An empty file returns `""`. |
+| `File.Write(path: String, value: String): void throws` | Write a temporary file in the destination directory, then replace or create the destination. Existing contents are replaced, including when `value` is empty. |
+| `File.Append(path: String, value: String): void throws` | Append exactly the supplied bytes, creating a missing file. A failed append can leave partial output. |
+| `File.Exists(path: String): bool` | Check whether the path resolves to a regular file. Missing files, rejected paths and metadata errors return `false`. A subsequent read can still fail. |
 
 Run the following in a scratch directory. It **replaces** `tara-example.txt`.
 
 ```tara
-import file
+import File
 
 func save(): void throws {
-    try file.write("tara-example.txt", "one")
-    try file.append("tara-example.txt", " + two")
-    show(file.exists("tara-example.txt"))
-    show(try file.read("tara-example.txt"))
+    try File.Write("tara-example.txt", "one")
+    try File.Append("tara-example.txt", " + two")
+    show(File.Exists("tara-example.txt"))
+    show(try File.Read("tara-example.txt"))
 }
 
 try save() catch message { show(message) }
@@ -198,22 +195,22 @@ one + two
   Another process can change a path during an operation. Use OS isolation
   for untrusted code. Checking, building and verifying do not run the program.
 
-## collections
+## Collections
 
-Use a named array or view. `sum` and `contains` leave ownership with you.
-`sort` and `reverse` change the original elements. A mutable view restricts
+Use a named array or view. `Sum` and `Contains` leave ownership with you.
+`Sort` and `Reverse` change the original elements. A mutable view restricts
 the change to one range. A shared view prevents mutation while it is live.
 
 ```tara
-import collections as c
+import Collections as c
 
 make scores: Array<int32> = array(8, 6, 1, 4, 9)
 make middle = view_mut(scores, 1, 4)
-c.sort(middle)
+c.Sort(middle)
 show(scores)
-show(c.sum(scores))
-show(c.contains(scores, 6))
-c.reverse(scores)
+show(c.Sum(scores))
+show(c.Contains(scores, 6))
+c.Reverse(scores)
 show(scores)
 ```
 
@@ -231,19 +228,19 @@ last use of `middle` is over, the example can access `scores` again.
 
 | Call and result | Constraints and cost |
 | --- | --- |
-| `collections.range(stop: int): Array<int>` | Starts at zero. `range(3)` gives `[0, 1, 2]`. |
-| `collections.range(start: int, stop: int): Array<int>` | Consecutive integers up to the exclusive stop. Empty if start ≥ stop. Allocates one 8-byte element per value. |
-| `collections.sum(values): T` | One pass over numeric elements. Preserves width. Empty input gives zero. Integer overflow stops execution at the offending addition. |
-| `collections.contains(values, item: T): bool` | Linear search for a matching element, stopping at the first match. The item must have the element type. |
-| `collections.reverse(values): void` | Reverse the selected range in place in linear time. |
-| `collections.sort(values): void` | Sort ascending in place. Unstable, worst-case O(n log n). Floats use total order. Booleans place `false` first. |
+| `Collections.Range(stop: int): Array<int>` | Starts at zero. `Range(3)` gives `[0, 1, 2]`. |
+| `Collections.Range(start: int, stop: int): Array<int>` | Consecutive integers up to the exclusive stop. Empty if start ≥ stop. Allocates one 8-byte element per value. |
+| `Collections.Sum(values): T` | One pass over numeric elements. Preserves width. Empty input gives zero. Integer overflow stops execution at the offending addition. |
+| `Collections.Contains(values, item: T): bool` | Linear search for a matching element, stopping at the first match. The item must have the element type. |
+| `Collections.Reverse(values): void` | Reverse the selected range in place in linear time. |
+| `Collections.Sort(values): void` | Sort ascending in place. Unstable, worst-case O(n log n). Floats use total order. Booleans place `false` first. |
 
 ```tara
-from collections import range, sum
+from Collections import Range, Sum
 
-make empty = range(-2)
-make offsets = range(-2, 3)
-show(empty, " total ", sum(empty))
+make empty = Range(-2)
+make offsets = Range(-2, 3)
+show(empty, " total ", Sum(empty))
 show(offsets)
 ```
 
@@ -253,27 +250,27 @@ show(offsets)
 ```
 
 ```tara
-import collections
+import Collections
 make bytes: Array<byte> = array(255, 1)
-show(collections.sum(bytes))
+show(Collections.Sum(bytes))
 ```
 
 **Runtime error** `overflow`. The number 256 cannot fit in one byte.
 
 To add many bytes into a wider result, choose a wider input or convert
-each value in a loop. `sum` does not silently widen `uint8`.
+each value in a loop. `Sum` does not silently widen `uint8`.
 See [packed arrays and ownership](collections.md) for storage, cloning
 and the lifetime of a view.
 
-## strings
+## Strings
 
 ```tara
-import strings as s
+import Strings as s
 
-show(s.length("π"), " character, ", s.bytecount("π"), " bytes")
-show(s.upper("Straße"))
-try s.parseint(" 42 ") as score {
-    show("Total " + s.fromint(score + 1))
+show(s.Length("π"), " character, ", s.ByteCount("π"), " bytes")
+show(s.Upper("Straße"))
+try s.ParseInt(" 42 ") as score {
+    show("Total " + s.FromInt(score + 1))
 } catch message {
     show(message)
 }
@@ -287,29 +284,29 @@ Total 43
 
 | Signature | Behavior |
 | --- | --- |
-| `strings.trim(value: String): String` | Remove surrounding Unicode whitespace. Internal spaces stay intact. |
-| `strings.upper(value: String): String` | Convert to uppercase with Unicode rules. A single character can expand into several. |
-| `strings.lower(value: String): String` | Convert to lowercase with Unicode rules. |
-| `strings.bytecount(value: String): int` | Return the stored UTF-8 byte length in constant time. |
-| `strings.length(value: String): int` | Count Unicode scalar values in one pass. A displayed character may contain several scalars. |
-| `strings.contains(value: String, part: String): bool` | Find an exact substring anywhere in the value. |
-| `strings.startswith(value: String, prefix: String): bool` | Check the beginning of the value. |
-| `strings.endswith(value: String, suffix: String): bool` | Check the end of the value. |
-| `strings.parseint(value: String): int throws` | Trim, then parse decimal digits with an optional leading `+` or `-`. Accepts −9,223,372,036,854,775,808 through 9,223,372,036,854,775,807. |
-| `strings.fromint(value: int): String` | Format a signed 64-bit integer in decimal without padding. |
+| `Strings.Trim(value: String): String` | Remove surrounding Unicode whitespace. Internal spaces stay intact. |
+| `Strings.Upper(value: String): String` | Convert to uppercase with Unicode rules. A single character can expand into several. |
+| `Strings.Lower(value: String): String` | Convert to lowercase with Unicode rules. |
+| `Strings.ByteCount(value: String): int` | Return the stored UTF-8 byte length in constant time. |
+| `Strings.Length(value: String): int` | Count Unicode scalar values in one pass. A displayed character may contain several scalars. |
+| `Strings.Contains(value: String, part: String): bool` | Find an exact substring anywhere in the value. |
+| `Strings.StartsWith(value: String, prefix: String): bool` | Check the beginning of the value. |
+| `Strings.EndsWith(value: String, suffix: String): bool` | Check the end of the value. |
+| `Strings.ParseInt(value: String): int throws` | Trim, then parse decimal digits with an optional leading `+` or `-`. Accepts −9,223,372,036,854,775,808 through 9,223,372,036,854,775,807. |
+| `Strings.FromInt(value: int): String` | Format a signed 64-bit integer in decimal without padding. |
 
 The three search functions are case-sensitive and accept an empty search
 string. They do no Unicode normalization. For an ASCII filename, you can
 normalize the case first.
 
 ```tara
-import strings as s
+import Strings as S
 
-make path = s.lower(s.trim("  Logs/May.TXT "))
+make path = S.Lower(S.Trim("  Logs/May.TXT "))
 show(path)
-show(s.startswith(path, "logs/"), " ", s.endswith(path, ".txt"))
-show(s.contains(path, "May"))
-try s.parseint("1_000") as value { show(value) } catch error { show(error) }
+show(S.StartsWith(path, "logs/"), " ", S.EndsWith(path, ".txt"))
+show(S.Contains(path, "May"))
+try S.ParseInt("1_000") as value { show(value) } catch error { show(error) }
 ```
 
 ```text
@@ -324,14 +321,14 @@ prefix or out-of-range integer also produces this error. `String` is
 immutable. Trimming unchanged strings and converting unchanged ASCII
 case reuse the input storage. For repeated edits, see [owned Text](collections.md#utf-8-text).
 
-## math
+## Math
 
 ```tara
-from math import sqrt, pow
+from Math import Sqrt, Pow
 
-try sqrt(144) as root { show(root) } catch message { show(message) }
-try pow(2, 8) as value { show(value) } catch message { show(message) }
-try sqrt(-1) as value { show(value) } catch message { show(message) }
+try Sqrt(144) as root { show(root) } catch message { show(message) }
+try Pow(2, 8) as value { show(value) } catch message { show(message) }
+try Sqrt(-1) as value { show(value) } catch message { show(message) }
 ```
 
 ```text
@@ -346,25 +343,25 @@ an integer variable passed to a function that takes `float`.
 
 | Signature or constant | Behavior |
 | --- | --- |
-| `math.pi: float` | π, initialized from `3.141592653589793`. |
-| `math.e: float` | Euler's number, initialized from `2.718281828459045`. |
-| `math.min<T: Number>(a: T, b: T): T` | Return `a` if `a < b`, else `b`. |
-| `math.max<T: Number>(a: T, b: T): T` | Return `a` if `a > b`, else `b`. |
-| `math.clamp<T: Number>(value: T, low: T, high: T): T` | Limit to the inclusive interval using `min(max(value, low), high)`. Supply `low <= high`. Reversed bounds return `high` for ordinary finite inputs. |
-| `math.abs(value: float): float` | Absolute value. |
-| `math.floor(value: float): float` | Round down toward negative infinity. |
-| `math.ceil(value: float): float` | Round up toward positive infinity. |
-| `math.round(value: float): float` | Round to nearest, with ties away from zero. |
-| `math.sqrt<T: Number>(value: T): float throws` | Square root. A negative input gives `Square root requires a nonnegative number`. |
-| `math.pow<T: Number, U: Number>(base: T, exponent: U): float throws` | Raise the base to the exponent. A non-finite result gives `Power has no finite real result`. |
+| `Math.Pi: float` | π, initialized from `3.141592653589793`. |
+| `Math.E: float` | Euler's number, initialized from `2.718281828459045`. |
+| `Math.Min<T: Number>(a: T, b: T): T` | Return `a` if `a < b`, else `b`. |
+| `Math.Max<T: Number>(a: T, b: T): T` | Return `a` if `a > b`, else `b`. |
+| `Math.Clamp<T: Number>(value: T, low: T, high: T): T` | Limit to the inclusive interval using `Min(Max(value, low), high)`. Supply `low <= high`. Reversed bounds return `high` for ordinary finite inputs. |
+| `Math.Abs(value: float): float` | Absolute value. |
+| `Math.Floor(value: float): float` | Round down toward negative infinity. |
+| `Math.Ceil(value: float): float` | Round up toward positive infinity. |
+| `Math.Round(value: float): float` | Round to nearest, with ties away from zero. |
+| `Math.Sqrt<T: Number>(value: T): float throws` | Square root. A negative input gives `Square root requires a nonnegative number`. |
+| `Math.Pow<T: Number, U: Number>(base: T, exponent: U): float throws` | Raise the base to the exponent. A non-finite result gives `Power has no finite real result`. |
 
 ```tara
-import math as m
+import Math as M
 
-show(m.min(3, 8), " ", m.max(3, 8), " ", m.clamp(12, 0, 10))
-show(m.abs(-2.5), " ", m.floor(-2.5), " ", m.ceil(-2.5), " ", m.round(-2.5))
-show(m.pi > 3.14, " ", m.e < 2.72)
-try m.pow(-1, 0.5) as value { show(value) } catch message { show(message) }
+show(M.Min(3, 8), " ", M.Max(3, 8), " ", M.Clamp(12, 0, 10))
+show(M.Abs(-2.5), " ", M.Floor(-2.5), " ", M.Ceil(-2.5), " ", M.Round(-2.5))
+show(M.Pi > 3.14, " ", M.E < 2.72)
+try M.Pow(-1, 0.5) as value { show(value) } catch message { show(message) }
 ```
 
 ```text
@@ -374,9 +371,9 @@ true true
 Power has no finite real result
 ```
 
-`sqrt` and `pow` convert arguments to `float64`. Large integers can
+`Sqrt` and `Pow` convert arguments to `float64`. Large integers can
 lose precision. The last digits of floating-point calculations can vary
-by platform. Use a tolerance such as `math.abs(actual - expected) < 0.000001`
+by platform. Use a tolerance such as `Math.Abs(actual - expected) < 0.000001`
 in tests where this matters.
 
 ## Test your project
@@ -384,13 +381,13 @@ in tests where this matters.
 Place a file named `scores_test.tara` beside the module it imports.
 
 ```tara
-from testing import equal, expect
-from collections import range, reverse, sum
+from Testing import Equal, Expect
+from Collections import Range, Reverse, Sum
 
-make scores = range(1, 6)
-equal(sum(scores), 15)
-reverse(scores)
-expect(get(scores, 0) == 5, "The highest score should come first")
+make scores = Range(1, 6)
+Equal(Sum(scores), 15)
+Reverse(scores)
+Expect(get(scores, 0) == 5, "The highest score should come first")
 show("Scores passed")
 ```
 
@@ -405,18 +402,18 @@ directly in the selected directory and its `tests` subdirectory.
 
 | Signature | Behavior |
 | --- | --- |
-| `testing.equal<T>(actual: T, expected: T): void` | Require two values of the same comparable type to be equal. A mismatch prints both values and fails with `values differ`. |
-| `testing.expect(condition: bool, message: String): void` | Pass for `true`. Fail with the supplied message for `false`. |
-| `testing.fail(message: String): void` | Always fail. Useful for an unexpected branch in a test. |
+| `Testing.Equal<T>(actual: T, expected: T): void` | Require two values of the same comparable type to be equal. A mismatch prints both values and fails with `values differ`. |
+| `Testing.Expect(condition: bool, message: String): void` | Pass for `true`. Fail with the supplied message for `false`. |
+| `Testing.Fail(message: String): void` | Always fail. Useful for an unexpected branch in a test. |
 
 ```tara
-import testing
-import strings
+import Testing
+import Strings
 
-try strings.parseint("oops") as number {
-    testing.fail("Bad input was accepted")
+try Strings.ParseInt("oops") as number {
+    Testing.Fail("Bad input was accepted")
 } catch message {
-    testing.equal(message, "Expected a signed 64-bit integer")
+    Testing.Equal(message, "Expected a signed 64-bit integer")
 }
 show("Invalid input was rejected")
 ```
@@ -426,8 +423,8 @@ Invalid input was rejected
 ```
 
 ```tara
-import testing
-testing.expect(false, "Missing record")
+import Testing
+Testing.Expect(false, "Missing record")
 ```
 
 **Runtime error** `assertion failed: Missing record`. The first failure
@@ -449,7 +446,7 @@ directory as its import root. See [a complete test suite](scorebook.md#test-both
 | A function produces a `Result` instead of the expected value | Handle the success and error with `try … catch`. To pass the error on, declare `throws` and use `try` in an expression. |
 | `E4100` or `E4102` during a sort | Pass a named array or writable view. Finish using any overlapping shared view before mutation. |
 | `host input and file access are disabled` | The Rust embedding API disables these operations. Use the CLI for a trusted interactive program. |
-| `output limit exceeded` | The default 16 MiB budget includes `show`, `io.write`, prompts and file writes. Reduce output, including repeated file writes. |
+| `output limit exceeded` | The default 16 MiB budget includes `show`, `IO.Write`, prompts and file writes. Reduce output, including repeated file writes. |
 | `string limit exceeded` | New strings, including file input and errors, share a cumulative 64 MiB budget. Avoid repeated concatenation or reading the same file in a loop. |
 | `instruction limit exceeded` | Check loop termination and input sizes. See [TVM limits](bytecode.md#validation-and-limits) for fuel charges. |
 
@@ -459,37 +456,35 @@ exhaustion, overflow and failed assertions can stop execution. See
 
 ## Updating older code
 
-In 0.15.2 all standard module names, functions and constants are lowercase.
-Change `IO.Input` or `console.prompt` to `io.input`. For every other
-0.15.1 standard name, lowercase the **whole** identifier. Keep the word
-boundaries as they are, without adding underscores.
+Tara 0.17 restores PascalCase for standard library names. If you used 0.15.2 or 0.16, replace `io.input` with `IO.Input`, `io.readline` with `IO.ReadLine` and `strings.parseint` with `Strings.ParseInt`. The table also covers 0.15.0 names. Update import
+paths, selective imports, qualified calls and references to imported
+constants. In each row, the old and new members are listed in the same order.
 
-| Module in 0.15.1 | Import now | Public members |
-| --- | --- | --- |
-| `IO` | `import io` | `input`, `readline`, `write` |
-| `File` | `import file` | `read`, `write`, `append`, `exists` |
-| `Math` | `import math` | `pi`, `e`, `min`, `max`, `clamp`, `abs`, `floor`, `ceil`, `round`, `sqrt`, `pow` |
-| `Strings` | `import strings` | `trim`, `upper`, `lower`, `bytecount`, `length`, `contains`, `startswith`, `endswith`, `parseint`, `fromint` |
-| `Collections` | `import collections` | `range`, `sum`, `contains`, `reverse`, `sort` |
-| `Testing` | `import testing` | `equal`, `expect`, `fail` |
+| Old module | New module | Old members | New members |
+| --- | --- | --- | --- |
+| `console` | `IO` | `prompt`, `readLine`, `write` | `Input`, `ReadLine`, `Write` |
+| `file` | `File` | `read`, `write`, `append`, `exists` | `Read`, `Write`, `Append`, `Exists` |
+| `math` | `Math` | `pi`, `e`, `min`, `max`, `clamp`, `abs`, `floor`, `ceil`, `round`, `sqrt`, `pow` | `Pi`, `E`, `Min`, `Max`, `Clamp`, `Abs`, `Floor`, `Ceil`, `Round`, `Sqrt`, `Pow` |
+| `strings` | `Strings` | `trim`, `upper`, `lower`, `byteCount`, `length`, `contains`, `startsWith`, `endsWith`, `parseInt`, `fromInt` | `Trim`, `Upper`, `Lower`, `ByteCount`, `Length`, `Contains`, `StartsWith`, `EndsWith`, `ParseInt`, `FromInt` |
+| `collections` | `Collections` | `range`, `sum`, `contains`, `reverse`, `sort` | `Range`, `Sum`, `Contains`, `Reverse`, `Sort` |
+| `testing` | `Testing` | `equal`, `expect`, `fail` | `Equal`, `Expect`, `Fail` |
 
-- Update imports and calls together. `import std.Math as m` becomes
-  `import std.math as m` and `m.Sqrt(4)` becomes `m.sqrt(4)`.
-- Multiword names change too. For example, `IO.ReadLine` becomes
-  `io.readline` and `Strings.ParseInt` becomes `strings.parseint`.
-  Use `from io import input as prompt` to keep older calls to `prompt(...)`.
-- Types such as `String` and `Array<int>`, built-ins such as `show` and
-  `len`, and user-defined names are unchanged. A local `math.tara` still
-  wins over `import math`. Use `import std.math as math` to select the
-  bundled version.
-- The [native demo](native.md) exposes `nativemath.sqrt`, `words.uppercase`
-  and `words.bytecount`. Keep external package names and ABI symbols
-  exactly as the adapter defines them.
-- Rebuild the compiler, select it in [VS Code](../editors/vscode/README.md)
-  with extension 0.12.0 and run `Tara check app.tara`. Run `Tara test`
-  if the project has tests. Rebuild edited sources with `Tara build app.tara`.
-  The [TBC 1.9](bytecode.md#tbc-19-extension) service IDs are unchanged.
-  Previously compiled programs still run on the new TVM.
+- Change `import console` and `console.prompt("Name: ")` to `import IO` and
+  `IO.Input("Name: ")`. A shorter migration for a selective import is
+  `from IO import Input as prompt`. Existing calls to `prompt(...)` then work.
+- Keep `std.` lowercase. For example, `import std.math as m` becomes
+  `import std.Math as m` and `m.sqrt(4)` becomes `m.Sqrt(4)`.
+- Built-ins such as `show`, `len`, `array`, `get`, `view` and `view_mut`
+  keep their names. Your local modules, variables and aliases are yours to
+  name. Avoid a blind search and replace across a project.
+- The [native demo](native.md) exposes `NativeMath.Sqrt`,
+  `Words.Uppercase` and `Words.ByteCount`. Keep the original package,
+  manifest and ABI symbol names in native declarations.
+- Build the updated compiler, select it in [VS Code](../editors/vscode/README.md)
+  with extension 0.13.0, then run `Tara check app.tara` and `Tara test`
+  if the project has tests. Rebuild changed sources with `Tara build app.tara`.
+  [TBC 1.9](bytecode.md#tbc-19-extension) uses the same service IDs.
+  Existing compiled programs can run on the new TVM without a source edit.
 
 ## Reproduce the measurements
 
@@ -505,6 +500,6 @@ payload and 8,416 peak live heap bytes inside TVM execution. The test
 excludes compilation and bytecode loading. All measured storage was released.
 
 A separate seven-run median for constructing and summing a million
-integers was 5.21 ms with `sum` and 125.77 ms with a Tara loop using
+integers was 5.21 ms with `Sum` and 125.77 ms with a Tara loop using
 `get`. Both included process startup, bytecode verification and range
 construction. The benchmark checks both results. Times vary by machine.

@@ -1,7 +1,0 @@
-public native "io" func write(value: String): void
-public native "io" func readline(): String throws
-
-public func input(message: String): String throws {
-    write(message)
-    return try readline()
-}

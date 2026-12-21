@@ -1,0 +1,4 @@
+public func Input(message: String): String throws {
+    Write(message)
+    return try ReadLine()
+}

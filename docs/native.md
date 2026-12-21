@@ -7,19 +7,19 @@ imports a square root function written in C and Unicode operations written
 in Rust. Your Tara code sees functions with types and checked errors.
 
 ```text
-import math
-from words import uppercase, byteCount
+import NativeMath
+from Words import Uppercase, ByteCount
 
-try math.sqrt(81.0) as root {
+try NativeMath.Sqrt(81.0) as root {
     show(root)
 } catch message {
     show(message)
 }
 ```
 
-`math` and `words` are local example modules. For ordinary math or Unicode
+`NativeMath` and [`Words`](../examples/native/Words.tara) are local example modules. For ordinary math or Unicode
 operations use the [standard library](standard.md) with no native setup.
-Use `std.math` to select the standard module beside this local example. Copy their `.tara` files
+To use these adapters, copy their `.tara` files
 beside the entry file to use them in another project. The compiler needs
 only those declarations. Running the program also requires each adapter
 built for the machine running TVM.
@@ -32,7 +32,7 @@ declarations beside `app.tara`. No registry or build script runs on import.
 
 ```text
 app.tara
-words.tara
+Words.tara
 native/
   words.manifest
   words.so
@@ -123,14 +123,20 @@ STRASSE uses 7 bytes
 
 ## Declare a function
 
-The entire [math module](../examples/native/math.tara) is one line.
+The [NativeMath module](../examples/native/NativeMath.tara) keeps the C function private
+and exports a Tara function named `Sqrt`.
 
 ```text
-public native "math" func sqrt(value: float): float throws
+native "math" func sqrt(value: float): float throws
+
+public func Sqrt(value: float): float throws {
+    return try sqrt(value)
+}
 ```
 
-- `public` lets other modules import `sqrt`. Omit it to hide a helper
-  behind ordinary Tara functions.
+- `public` lets other modules import `Sqrt`. The native declaration uses
+  the exact symbol `sqrt` defined by the adapter. Use `public native` for
+  a direct export if the native symbol already has the name you want.
 - `native "math"` names the trusted package. The name is independent of
   the Tara filename and stays the same if a caller imports an alias.
 - Write the complete signature with no body. Use up to 16 typed parameters.

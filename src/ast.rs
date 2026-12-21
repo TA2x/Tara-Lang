@@ -172,11 +172,11 @@ pub enum Builtin {
 impl Builtin {
     pub fn named(name: &str) -> Option<Self> {
         Some(match name {
-            "#collections.range" => Self::Range,
-            "#collections.sum" => Self::Sum,
-            "#collections.contains" => Self::Contains,
-            "#collections.sort" => Self::Sort,
-            "#collections.reverse" => Self::Reverse,
+            "#Collections.Range" => Self::Range,
+            "#Collections.Sum" => Self::Sum,
+            "#Collections.Contains" => Self::Contains,
+            "#Collections.Sort" => Self::Sort,
+            "#Collections.Reverse" => Self::Reverse,
             "weak" => Self::Weak,
             "alive" => Self::Alive,
             "upgrade" => Self::Upgrade,

@@ -14,12 +14,23 @@ fn spelling(k: Kind) -> &'static str {
     }
 }
 
+pub(super) fn suggestion(module: &str) -> Option<&'static str> {
+    if module.eq_ignore_ascii_case("console") {
+        return Some("IO");
+    }
+    Service::ALL
+        .iter()
+        .map(|service| service.signature().module)
+        .chain(["Collections"])
+        .find(|candidate| candidate.eq_ignore_ascii_case(module))
+}
+
 pub(super) fn source(module: &str) -> Option<String> {
     let extra = match module {
-        "math" => include_str!("../../stdlib/math.tara"),
-        "strings" | "file" | "collections" => "",
-        "testing" => include_str!("../../stdlib/testing.tara"),
-        "console" => include_str!("../../stdlib/console.tara"),
+        "Math" => include_str!("../../stdlib/Math.tara"),
+        "Strings" | "File" | "Collections" => "",
+        "Testing" => include_str!("../../stdlib/Testing.tara"),
+        "IO" => include_str!("../../stdlib/IO.tara"),
         _ => return None,
     };
     let mut source = String::new();

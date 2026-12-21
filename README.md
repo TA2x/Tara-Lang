@@ -76,7 +76,7 @@ first build. Run these commands in PowerShell or a Linux
 or macOS terminal.
 
 ```sh
-git clone --branch integration/tara-0.15 https://github.com/TA2x/Tara-Lang.git
+git clone --branch master https://github.com/TA2x/Tara-Lang.git
 cd Tara-Lang
 cargo build --locked --release
 cargo run --locked --release -- examples/demo.tara
@@ -177,8 +177,8 @@ editor’s Run or Build button to try the complete score report.
 
 ## Explore Tara 0.15
 
-The [standard library](docs/standard.md) ships with Tara. Import `math`,
-`strings`, `collections`, `console`, `file` or `testing` directly.
+The [standard library](docs/standard.md) ships with Tara. Import `IO`,
+`File`, `Math`, `Strings`, `Collections` or `Testing` directly.
 Run the [score example](examples/standard.tara) and its
 [tests](examples/standard/scores_test.tara) with no package setup.
 
@@ -187,13 +187,13 @@ Run the [score example](examples/standard.tara) and its
 ./target/release/Tara test examples/standard
 ```
 
-Use `try file.read("notes.txt")` in a throwing function or handle a
+Use `try File.Read("notes.txt")` in a throwing function or handle a
 failure with `catch`. The [notes example](examples/standard/notes.tara)
-reads a line from the terminal and saves it.
+uses `IO.Input("Note: ")` to read a line from the terminal and saves it.
 
 [Call a C or Rust library](docs/native.md) through an ordinary Tara module.
-The [native demo](examples/native/demo.tara) uses `math.sqrt(81.0)` and
-`uppercase("Straße")`. It handles errors with `try` and `catch`.
+The [native demo](examples/native/demo.tara) uses `NativeMath.Sqrt(81.0)` and
+`Uppercase("Straße")`. It handles errors with `try` and `catch`.
 For external native packages, inspect the builds with `Tara libs app.tara`,
 approve reviewed code once with `Tara trust app.tara`, then use
 `Tara run app.tara`. TVM rechecks the builds before every run.

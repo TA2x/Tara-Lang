@@ -133,7 +133,21 @@ impl Loader {
                     continue;
                 }
             }
-            let target = file.canonicalize().map_err(missing)?;
+            let target = file.canonicalize().map_err(|error| {
+                if error.kind() == std::io::ErrorKind::NotFound {
+                    if let Some(name) = standard::suggestion(explicit.unwrap_or(&import.path)) {
+                        let prefix = if explicit.is_some() { "std." } else { "" };
+                        return fail(
+                            "E4701",
+                            format!(
+                                "cannot load '{}'. Use '{prefix}{name}' for the standard module",
+                                import.path
+                            ),
+                        );
+                    }
+                }
+                missing(error)
+            })?;
             if !target.starts_with(&self.root) || !target.is_file() {
                 return Err(fail(
                     "E4701",

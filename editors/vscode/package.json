@@ -2,7 +2,7 @@
   "name": "tara-language",
   "displayName": "Tara Language",
   "description": "Tara 0.15 syntax highlighting, code completion, formatting, compiler diagnostics, and Run and Build actions.",
-  "version": "0.11.0",
+  "version": "0.11.1",
   "publisher": "TA2x",
   "license": "GPL-3.0-only",
   "repository": {

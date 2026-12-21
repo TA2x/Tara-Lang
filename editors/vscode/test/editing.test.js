@@ -169,8 +169,8 @@ test('standard completions respect aliases and local files', async () => {
   const path = require('node:path');
   const file = path.resolve(__dirname, '../../../examples/native/demo.tara');
   assert.equal(Object.keys(standard).length, 6);
-  assert.equal((await members(file, 'math')).has('pi'), false);
-  assert.equal((await members(file, 'std.math')).get('pi'), 'Constant');
-  assert.equal((await members(file, 'strings')).get('length'), 'Function');
-  assert.equal((await members(file, 'collections')).get('sum'), 'Function');
+  assert.equal((await members(file, 'NativeMath')).get('Sqrt'), 'Function');
+  assert.equal((await members(file, 'std.Math')).get('Pi'), 'Constant');
+  assert.equal((await members(file, 'Strings')).get('Length'), 'Function');
+  assert.equal((await members(file, 'Collections')).get('Sum'), 'Function');
 });

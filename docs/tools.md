@@ -272,7 +272,7 @@ or recursive call that never stops.
 | Symptom | Action |
 | --- | --- |
 | PowerShell cannot find `Tara.exe` | Use `.\target\release\Tara.exe` from the repository root after a release build |
-| Usage only lists `check` and `ir` | Run `git switch integration/tara-0.15`, then `git pull --ff-only` and `cargo build --locked --release`. Use the new binary in `target/release` |
+| Usage only lists `check` and `ir` | Run `git switch master`, then `git pull --ff-only` and `cargo build --locked --release`. Use the new binary in `target/release` |
 | Cargo cannot find `Cargo.toml` | Change into the `Tara-Lang` repository directory |
 | Native package requires explicit trust | [Review and approve the build](native.md#review-once-and-run) before running |
 | Unsupported TBC version | Rebuild the receiver's `tvm` from the compiler's source revision |

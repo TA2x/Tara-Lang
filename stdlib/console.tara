@@ -1,4 +1,0 @@
-public func prompt(message: String): String throws {
-    write(message)
-    return try readLine()
-}

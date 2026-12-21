@@ -1,0 +1,10 @@
+native "words" func byteCount(value: String): int
+native "words" func uppercase(value: String): String throws
+
+public func ByteCount(value: String): int {
+    return byteCount(value)
+}
+
+public func Uppercase(value: String): String throws {
+    return try uppercase(value)
+}

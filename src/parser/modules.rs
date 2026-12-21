@@ -13,17 +13,29 @@ use crate::ast::Bindings;
 
 #[derive(Default)]
 struct Exports {
+    standard: bool,
     names: Names,
     types: HashSet<Rc<str>>,
 }
 impl Exports {
     fn member(&self, name: &str, span: Span) -> Result<Rc<str>, Diagnostic> {
         self.names.get(name).cloned().ok_or_else(|| {
-            Diagnostic::new(
-                "E4703",
-                span,
-                format!("no public declaration named '{name}' in this module"),
-            )
+            let mut message = format!("no public declaration named '{name}' in this module");
+            if self.standard {
+                let target = if name.eq_ignore_ascii_case("prompt") {
+                    "Input"
+                } else {
+                    name
+                };
+                if let Some(found) = self
+                    .names
+                    .keys()
+                    .find(|key| key.eq_ignore_ascii_case(target))
+                {
+                    message.push_str(&format!(". Use '{found}'"));
+                }
+            }
+            Diagnostic::new("E4703", span, message)
         })
     }
 }
@@ -37,7 +49,6 @@ struct Tree {
 #[derive(Default)]
 pub(super) struct Namespace {
     prefix: String,
-    standard: bool,
     imports: Tree,
     types: Names,
     values: Bindings,
@@ -231,14 +242,14 @@ impl<'src> Parser<'src> {
         let mut exports = Vec::new();
         for (id, file) in sources.0.iter().enumerate() {
             let library = id + 1 < sources.0.len();
-            parser.module.standard = file.standard.is_some();
-            if file.standard.as_deref() == Some("collections") {
-                for name in ["range", "sum", "contains", "sort", "reverse"] {
+            parser.module.exports.standard = file.standard.is_some();
+            if file.standard.as_deref() == Some("Collections") {
+                for name in ["Range", "Sum", "Contains", "Sort", "Reverse"] {
                     parser
                         .module
                         .exports
                         .names
-                        .insert(name.into(), format!("#collections.{name}").into());
+                        .insert(name.into(), format!("#Collections.{name}").into());
                 }
             }
             parser.lexer = Lexer::file(file);
@@ -327,7 +338,7 @@ impl<'src> Parser<'src> {
         Ok(Stmt::new(
             span,
             StmtKind::FuncDef {
-                native: Some(if self.module.standard {
+                native: Some(if self.module.exports.standard {
                     format!("@{package}").into()
                 } else {
                     package.into()

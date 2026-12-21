@@ -1,12 +1,12 @@
-import console
-import file
-from strings import trim
+import IO
+import File
+from Strings import Trim
 
 func saveNote(): void throws {
-    make note = try console.prompt("Note: ")
-    try file.append("notes.txt", trim(note) + "\n")
-    make notes = try file.read("notes.txt")
-    console.write(notes)
+    make note = try IO.Input("Note: ")
+    try File.Append("notes.txt", Trim(note) + "\n")
+    make notes = try File.Read("notes.txt")
+    IO.Write(notes)
 }
 
 try saveNote() catch message {

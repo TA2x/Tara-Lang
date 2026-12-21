@@ -1,0 +1,10 @@
+public func Equal<T>(actual: T, expected: T): void {
+    if (actual != expected) {
+        show("Expected ", expected, ", got ", actual)
+        Expect(false, "values differ")
+    }
+}
+
+public func Fail(message: String): void {
+    Expect(false, message)
+}

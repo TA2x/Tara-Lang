@@ -2411,17 +2411,17 @@ fn native_declarations_check_even_unused_signatures() {
 fn standard_math_and_strings_are_portable_and_link_only_used_services() {
     let case = Case::new(
         r#"
-        import math
-        from std.math import sqrt as root, pow, clamp
-        import strings as s
-        show(clamp(25, 0, 10), " ", math.min(8, 5), " ", math.max(2, 3))
+        import Math
+        from std.Math import Sqrt as root, Pow, Clamp
+        import Strings as s
+        show(Clamp(25, 0, 10), " ", Math.Min(8, 5), " ", Math.Max(2, 3))
         try root(144) as x { show(x) } catch e { show(e) }
-        try pow(2, 8) as x { show(x) } catch e { show(e) }
+        try Pow(2, 8) as x { show(x) } catch e { show(e) }
         try root(-1) as x { show(x) } catch e { show(e) }
-        show(s.upper(s.trim(" Straße ")), " ", s.byteCount("π"), " ", s.length("π"))
-        show(s.startsWith("abc","a"), s.endsWith("abc","c"), s.contains("abc","b"))
-        try s.parseInt(" 42 ") as n {show(s.fromInt(n+1))} catch e {show(e)}
-        try s.parseInt("99999999999999999999") as n {show(n)} catch e {show(e)}
+        show(s.Upper(s.Trim(" Straße ")), " ", s.ByteCount("π"), " ", s.Length("π"))
+        show(s.StartsWith("abc","a"), s.EndsWith("abc","c"), s.Contains("abc","b"))
+        try s.ParseInt(" 42 ") as n {show(s.FromInt(n+1))} catch e {show(e)}
+        try s.ParseInt("99999999999999999999") as n {show(n)} catch e {show(e)}
     "#,
     );
     let bytes = fs::read(case.build()).unwrap();
@@ -2433,7 +2433,7 @@ fn standard_math_and_strings_are_portable_and_link_only_used_services() {
     success(&dump);
     let text = String::from_utf8_lossy(&dump.stdout);
     assert!(
-        text.contains("Service") && !text.contains("strings.lower") && !text.contains("Native")
+        text.contains("Service") && !text.contains("Strings.Lower") && !text.contains("Native")
     );
     for (b, c) in [(65535, 0), (1, 1), (13, 0)] {
         let mut module = format::decode(&bytes).unwrap();
@@ -2454,13 +2454,46 @@ fn standard_math_and_strings_are_portable_and_link_only_used_services() {
 }
 
 #[test]
+fn standard_names_suggest_migrations_without_reserving_local_names() {
+    for (source, hint) in [
+        ("import console", "Use 'IO'"),
+        ("import std.math", "Use 'std.Math'"),
+        ("import IO as term\nterm.prompt(\"Name\")", "Use 'Input'"),
+        ("from Strings import byteCount", "Use 'ByteCount'"),
+        ("from Collections import sum", "Use 'Sum'"),
+    ] {
+        failure(
+            &Case::new(source).invoke(TARA, &["check", "input.tara"]),
+            hint,
+        );
+    }
+    let case = Case::new(
+        r#"
+        import console
+        import std.IO as Terminal
+        from IO import Input as Ask
+        Terminal.Write(console.prompt())
+        if (false) { try Ask("?") as answer {show(answer)} catch e {show(e)} }
+    "#,
+    );
+    fs::write(
+        case.0.join("console.tara"),
+        r#"public func prompt(): String { return "local" }"#,
+    )
+    .unwrap();
+    let out = case.compare();
+    success(&out);
+    assert_eq!(out.stdout, b"local");
+}
+
+#[test]
 fn standard_imports_preserve_local_modules_and_resource_limits() {
-    let case = Case::new("import math\nfrom std.math import pi\nshow(math.pi, pi>3.0)");
-    fs::write(case.0.join("math.tara"), "public const pi=7").unwrap();
+    let case = Case::new("import Math\nfrom std.Math import Pi\nshow(Math.Pi, Pi>3.0)");
+    fs::write(case.0.join("Math.tara"), "public const Pi=7").unwrap();
     let out = case.compare();
     success(&out);
     assert_eq!(out.stdout, b"7true\n");
-    let case = Case::new("from strings import upper\nshow(upper(\"ßß\"))");
+    let case = Case::new("from Strings import Upper\nshow(Upper(\"ßß\"))");
     let m = verify(format::read(&case.build()).unwrap()).unwrap();
     let limits = Limits {
         string_bytes: 3,
@@ -2470,7 +2503,7 @@ fn standard_imports_preserve_local_modules_and_resource_limits() {
         .unwrap_err()
         .contains("string limit"));
     failure(
-        &Case::new("from math import _sqrt").invoke(TARA, &["check", "input.tara"]),
+        &Case::new("from Math import _sqrt").invoke(TARA, &["check", "input.tara"]),
         "E4703",
     );
 }
@@ -2479,11 +2512,11 @@ fn standard_imports_preserve_local_modules_and_resource_limits() {
 fn file_io_is_checked_atomic_and_cli_only() {
     let case = Case::new(
         r#"
-        import file
+        import File
         func update():void throws {
-            try file.write("log.txt","π")
-            try file.append("log.txt","!")
-            show(file.exists("log.txt"),try file.read("log.txt"))
+            try File.Write("log.txt","π")
+            try File.Append("log.txt","!")
+            show(File.Exists("log.txt"),try File.Read("log.txt"))
         }
         try update() catch message {show(message)}
     "#,
@@ -2503,11 +2536,11 @@ fn file_io_is_checked_atomic_and_cli_only() {
     }
     let bad = Case::new(
         r#"
-        import file
-        try file.read("missing.txt") as data {show(data)} catch e {show("missing")}
-        try file.read("bad.txt") as data {show(data)} catch e {show(e)}
-        try file.write("../escape.txt","changed") catch e {show("refused")}
-        try file.read("large.txt") as data {show(data)} catch e {show(e)}
+        import File
+        try File.Read("missing.txt") as data {show(data)} catch e {show("missing")}
+        try File.Read("bad.txt") as data {show(data)} catch e {show(e)}
+        try File.Write("../escape.txt","changed") catch e {show("refused")}
+        try File.Read("large.txt") as data {show(data)} catch e {show(e)}
     "#,
     );
     fs::write(bad.0.join("bad.txt"), [255]).unwrap();
@@ -2524,14 +2557,14 @@ fn file_io_is_checked_atomic_and_cli_only() {
 }
 
 #[test]
-fn console_preserves_blank_lines_and_handles_invalid_input_and_eof() {
+fn io_preserves_blank_lines_and_handles_invalid_input_and_eof() {
     use std::{io::Write, process::Stdio};
     let case = Case::new(
         r#"
-        import console
+        import IO
         make i=0
         while(i<5) {
-            try console.prompt("> ") as line {show(line)} catch e {show(e)}
+            try IO.Input("> ") as line {show(line)} catch e {show(e)}
             i+=1
         }
     "#,
@@ -2565,14 +2598,14 @@ fn collection_algorithms_preserve_width_borrows_and_mutate_only_the_view() {
         };
         let case = Case::new(&format!(
             r#"
-            import collections as c
-            from collections import sum as total
+            import Collections as c
+            from Collections import Sum as total
             make a:Array<{ty}>=array({values})
             make v=view_mut(a,1,4)
-            c.sort(v)
+            c.Sort(v)
             make n:{ty}=total(v)
-            show(n,c.contains(v,{needle}))
-            c.reverse(v)
+            show(n,c.Contains(v,{needle}))
+            c.Reverse(v)
             show(a)
             make part=view(a,1,3)
             show(total(part))
@@ -2584,18 +2617,18 @@ fn collection_algorithms_preserve_width_borrows_and_mutate_only_the_view() {
     }
     let case = Case::new(
         r#"
-        from collections import reverse, contains, sort, sum, range
+        from Collections import Reverse, Contains, Sort, Sum, Range
         make a: Array<int8>=array(-2,1,-8)
-        sort(a)
+        Sort(a)
         show(a)
         make b=array(true,false,true)
-        sort(b)
+        Sort(b)
         show(b)
         make c=array('π','a','z')
-        sort(c)
-        show(contains(c,'a'),get(c,2))
-        make d=range(-3)
-        show(sum(d),d)
+        Sort(c)
+        show(Contains(c,'a'),get(c,2))
+        make d=Range(-3)
+        show(Sum(d),d)
     "#,
     );
     let out = case.compare();
@@ -2609,18 +2642,18 @@ fn collection_algorithms_preserve_width_borrows_and_mutate_only_the_view() {
 #[test]
 fn collection_operations_enforce_types_loans_and_budgets() {
     for (code, reason) in [
-        ("make a=array(1) make v=view(a) c.reverse(v)", "E4100"),
-        ("make a=array(1) make v=view(a) c.sort(a) show(v)", "E4102"),
-        ("make a=array(false) show(c.sum(a))", "E4100"),
-        ("make a=array(1) show(c.contains(a,true))", "E4100"),
+        ("make a=array(1) make v=view(a) c.Reverse(v)", "E4100"),
+        ("make a=array(1) make v=view(a) c.Sort(a) show(v)", "E4102"),
+        ("make a=array(false) show(c.Sum(a))", "E4100"),
+        ("make a=array(1) show(c.Contains(a,true))", "E4100"),
     ] {
-        let case = Case::new(&format!("import collections as c\n{code}"));
+        let case = Case::new(&format!("import Collections as c\n{code}"));
         failure(&case.invoke(TARA, &["check", "input.tara"]), reason);
     }
     let case =
-        Case::new("from collections import sum\nmake a:Array<byte>=array(255,1) show(sum(a))");
+        Case::new("from Collections import Sum\nmake a:Array<byte>=array(255,1) show(Sum(a))");
     failure(&case.compare(), "overflow");
-    let case = Case::new("from collections import range, sort\nmake a=range(1000) sort(a)");
+    let case = Case::new("from Collections import Range, Sort\nmake a=Range(1000) Sort(a)");
     let m = verify(format::read(&case.build()).unwrap()).unwrap();
     for (fuel, buffer_bytes, reason) in
         [(2000, 8000, "instruction limit"), (100000, 7999, "buffer")]
@@ -2641,23 +2674,23 @@ fn collection_operations_enforce_types_loans_and_budgets() {
 
 #[test]
 fn test_command_discovers_suites_and_reports_all_failures() {
-    let case = Case::new("from testing import equal\nequal(2,2)");
+    let case = Case::new("from Testing import Equal\nEqual(2,2)");
     failure(&case.invoke(TARA, &["test"]), "no tests");
     success(&case.invoke(TARA, &["test", "input.tara"]));
     fs::create_dir(case.0.join("tests")).unwrap();
     fs::write(
         case.0.join("a_test.tara"),
-        "import testing\ntesting.equal(2+2,5)",
+        "import Testing\nTesting.Equal(2+2,5)",
     )
     .unwrap();
     fs::write(
         case.0.join("test_b.tara"),
-        "import testing\ntesting.expect(false,\"expected name\")",
+        "import Testing\nTesting.Expect(false,\"expected name\")",
     )
     .unwrap();
     fs::write(
         case.0.join("tests/c_test.tara"),
-        "from testing import equal\nequal(\"abc\",\"abc\")",
+        "from Testing import Equal\nEqual(\"abc\",\"abc\")",
     )
     .unwrap();
     fs::write(case.0.join("tests/d_test.tara"), "show(unknown)").unwrap();
@@ -2671,7 +2704,7 @@ fn test_command_discovers_suites_and_reports_all_failures() {
     assert!(stdout.find("a_test.tara").unwrap() < stdout.find("test_b.tara").unwrap());
     assert!(!stdout.contains("input.tara"));
     failure(
-        &Case::new("import testing\ntesting.equal(true,3)").invoke(TARA, &["check", "input.tara"]),
+        &Case::new("import Testing\nTesting.Equal(true,3)").invoke(TARA, &["check", "input.tara"]),
         "E4",
     );
 }

@@ -3,6 +3,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from subprocess import run, PIPE
 import os
+import json
 import shutil
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -211,6 +212,69 @@ exec "$REAL_GIT" -c "url.$FIXTURE.insteadOf=https://github.com/demo/points.git" 
     assert control == (app / "app.tbc").read_bytes()
     assert tara("run", "app.tbc") == "85\n"
     print(f"Local module, path and Git installs produced identical {len(control)}-byte artifacts")
+
+
+    # Different folders in the same repository can be independent libraries.
+    # Only the chosen folder's manifest, helper modules and entry are visible.
+    app = work / "folders"
+    app.mkdir()
+    env["PATH"] = path
+    env["TARA_HOME"] = str(work / "folder-home")
+    libs = repo / "libs"
+    for folder in ("Calc", "Data", "Empty"):
+        (libs / folder).mkdir(parents=True)
+    (repo / "tara.toml").write_text("invalid parent manifest")
+    (libs / "Empty/helper.tara").write_text("public const n = 42\n")
+    (libs / "Data/lib.tara").write_text("public const n = 3\n")
+    (libs / "Calc/lib.tara").write_text(
+        "import Data\nimport Helper\npublic func Total(): int {return Data.n + Helper.n}\n")
+    (libs / "Calc/Helper.tara").write_text("public const n = 4\n")
+    (libs / "Calc/tara.toml").write_text(
+        '[dependencies]\nData={github="demo/points/libs/Data"}\n')
+    git("add", ".")
+    git("commit", "-qm", "multiple packages")
+    git("tag", "5.0.0")
+    git("checkout", "-qb", "dev/parser")
+    (libs / "Calc/Helper.tara").write_text("public const n = 8\n")
+    git("commit", "-qam", "change just one library")
+    branch_commit = git("rev-parse", "HEAD")
+    git("checkout", "-q", "trunk")
+    before = calls.read_bytes()
+    for bad in ["", "/Calc", "../Calc", "libs/./Calc", ".Git/config", "Calc:lib", "libs/Calc/"]:
+        tara("install", "demo/points/" + bad, failure="invalid package folder")
+    assert before == calls.read_bytes()
+    tara("install", "Demo/Points/libs/Calc@dev/parser")
+    (app / "app.tara").write_text("import Calc\nshow(Calc.Total())\n")
+    assert tara("app.tara") == "11\n"
+    assert json.loads(tara("packages", "app.tara", "Calc")) == {"Total": "Function"}
+    assert json.loads(tara("packages", "app.tara")) == {"Calc": "Module"}
+    tara("install", "demo/points/libs/Data", "--as", "Numbers")
+    (app / "app.tara").write_text("import Calc\nimport Numbers\nshow(Calc.Total() + Numbers.n)\n")
+    assert tara("app.tara") == "14\n"
+    assert "github:demo/points/libs/Calc" in tara("list")
+    tara("install", "demo/points/libs/calc", failure="cannot read package folder")
+    tara("install", "demo/points/libs/Empty", failure="libs/Empty/lib.tara")
+    tara("install", "demo/points/libs/Calc@5.0.0")
+    assert tara("app.tara") == "10\n"
+    tara("install", "demo/points/libs/Calc@" + branch_commit)
+    assert tara("app.tara") == "14\n"
+    assert sorted(p.name for p in app.iterdir()) == ["app.tara"]
+
+    (app / "tara.toml").touch()
+    (app / "app.tara").write_text("import Calc\nshow(Calc.Total())\n")
+    tara("install", "demo/points/libs/Calc@dev/parser")
+    lock = json.loads((app / "tara.lock").read_text())
+    calc = lock["packages"]["github:demo/points/libs/Calc"]
+    assert sorted(calc["files"]) == ["Helper.tara", "lib.tara", "tara.toml"]
+    assert calc["revision"]["branch"] == "dev/parser"
+    assert calc["revision"]["commit"] == branch_commit
+    env["TARA_HOME"] = str(work / "new-folder-home")
+    tara("install", "--locked")
+    before = calls.read_bytes()
+    tara("install", "--locked", "--offline")
+    assert tara("app.tara") == "11\n"
+    assert calls.read_bytes() == before
+    print("Subfolder imports, private helpers, separate packages, tags, commits and project restores passed")
 
 
 if __name__ == "__main__":

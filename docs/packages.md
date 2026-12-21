@@ -23,8 +23,8 @@ printed by the installer, including its capitalization.
 
 Tara reads the public repository's default branch, checks the library and
 installs it for your user account. It creates **no files in your project**.
-The author only needs a `lib.tara` at the repository root with public
-declarations. No release, tag, manifest or lockfile is required.
+The author only needs a `lib.tara` with public declarations at the
+repository root or in the [selected folder](#choose-a-branch-or-folder). No release, tag, manifest or lockfile is required.
 
 - `Tara list` shows what is installed and which commit you have.
 - `Tara update LibraryTara` checks the latest default branch and replaces
@@ -124,15 +124,53 @@ alternative ways to add the same package.
 | --- | --- |
 | `Tara install owner/scores` | Current commit of the default branch, even if the repository has tags |
 | `Tara install owner/scores@dev` | Track the branch named `dev`. Slashes work too, as in `@feature/parser`. |
+| `Tara install owner/tools/libs/Scores` | Use `libs/Scores/lib.tara` on the default branch and import `Scores`. |
+| `Tara install owner/tools/libs/Scores@dev` | Use that same folder on `dev`. |
 | `Tara install owner/scores@1.2.0` | Exact `1.2.0` or `v1.2.0` tag |
 | `Tara install owner/scores@<commit>` | Replace `<commit>` with the complete 40-character commit ID, including for an untagged project |
 | `Tara install owner/score-kit --as scores` | Use `scores` as the import name for a repository containing a hyphen |
 
-`Tara update scores` follows the branch you chose. `Tara list` shows its
+## Choose a branch or folder
+
+Put the folder **before** `@` and the branch **after** it. For example,
+`owner/tools/libs/Scores@feature/parser` means the `libs/Scores` folder
+on the `feature/parser` branch of `owner/tools`. Omit the folder to use
+the repository root. Omit `@feature/parser` to use the default branch.
+
+Try this example outside a manifest project. It uses the
+[score parser](../examples/packages/libs/scores/lib.tara) from Tara itself.
+The alias `ScoreParser` lets you keep the local `scores` example installed.
+
+```sh
+Tara install TA2x/Tara-Lang/examples/packages/libs/scores@integration/tara-0.17 --as ScoreParser
+```
+
+Save this as `app.tara` and run `Tara app.tara` to print `85`.
+
+```text
+import ScoreParser
+
+try ScoreParser.Parse("85") as value {
+    show(value)
+} catch message {
+    show(message)
+}
+```
+
+The last folder name becomes the import name unless you supply `--as`.
+Use `/` on every platform. Match the case of each folder and avoid empty
+components, `.`, `..` and `.git`. The selected folder needs its own `lib.tara`.
+Tara resolves helpers and an optional `tara.toml` relative to that folder.
+Sibling libraries and the parent manifest stay outside the package.
+Different folders of one repository can be installed together, each with
+its own branch, release tag or commit. A folder can use one revision per
+installation. An alias only changes the import name.
+
+`Tara update ScoreParser` follows the branch you chose. `Tara list` shows its
 name and the installed commit. Running a script, repeating the install or
-restoring a missing snapshot keeps that commit. To switch branches, run
-`Tara install owner/scores@other-branch`. If the branch is missing, Tara
-leaves the previous installation in place.
+restoring a missing snapshot keeps that commit. To switch branches, repeat
+the install command with the new branch after `@` and the same alias. If the
+branch is missing, Tara leaves the previous installation in place.
 
 Branch names are case-sensitive. Use ASCII letters, digits, `.`, `-`, `_`
 and `/`, up to 255 bytes. Numeric release names and full commit IDs keep
@@ -141,11 +179,11 @@ their usual meaning. Use `@branch:1.2.0` for a branch named `1.2.0`.
 Two people installing at different times may get different commits.
 Use an exact tag or commit to select a specific version. Exact requests
 stay fixed on update. To return to tracking the default branch, uninstall
-the alias and install the bare repository name again.
+the alias and install the same repository and folder without `@`.
 
 Only public GitHub HTTPS repositories are supported. There are no registry
-accounts, private repository credentials, version
-ranges, build hooks or install scripts. To publish a library, push the source
+accounts, private repository credentials, version ranges, build hooks
+or install scripts. To publish a library, push the source
 to your public repository and share its `Tara install owner/repository`
 command. The package manager never uploads your code.
 
@@ -167,6 +205,14 @@ repository. Run `Tara install` after editing. Tara writes `tara.lock` with
 the dependency graph, exact commits and SHA-256 digests. Review and commit
 both files and any local package sources. Teammates can run
 `Tara install --locked`. User installs stay separate from these projects.
+
+A manifest can also select a folder and branch. The `github` field includes
+the folder, and `version` accepts the same selector you would place after `@`.
+
+```toml
+[dependencies]
+ScoreParser = { github = "TA2x/Tara-Lang/examples/packages/libs/scores", version = "integration/tara-0.17" }
+```
 
 New unversioned entries follow the default branch on update. Existing
 locks that selected a numeric release without an explicit version keep
@@ -244,8 +290,10 @@ journal stores the previous pair during replacement. After interruption,
 retry the package command using the same home. If you edited the files
 manually in the meantime, Tara stops and reports the journal path for review.
 
-Git fetches use a temporary bare repository, read tracked objects directly
-and reject symlinks and submodules. A snapshot includes `.tara` sources
+Git fetches use a temporary bare repository and read tracked objects directly.
+Selecting a folder limits what Tara installs and checks. The shallow Git
+transfer can still include other files from that commit. Tara rejects
+symlinks and submodules inside the selected tree. A snapshot includes `.tara` sources
 and the package-root manifest. Local discovery skips `.git`, `target` and
 `.tara` directories. Use portable filenames. The main limits are 256 KiB
 per manifest, 4 MiB per source file, index or lock, 32 MiB per package, 1,024
@@ -269,6 +317,8 @@ review the builds and only then use `Tara trust app.tara`. See the
 | `E4701`, unknown module | Check the spelling, entry directory and direct aliases in `Tara list`. Install from a source you know. |
 | `E4703`, missing export | Check `public` in `lib.tara` and refresh an edited local snapshot. |
 | Package name conflicts | Pick a new alias with `--as`. Avoid a local module of the same name. |
+| Cannot fetch a branch | Check the branch name and capitalization. Everything after `@` belongs to the branch, including slashes. |
+| Cannot read a package folder or missing `lib.tara` | Check that the selected branch contains `folder/lib.tara`. Pass the directory path, omitting the filename. |
 | Missing tag | Omit `@version` to install from the default branch. Check that the repository is public. |
 | Works in a terminal but not the editor | Select the same 0.17 compiler in VS Code and ensure both processes use the same `TARA_HOME`. |
 

@@ -385,3 +385,45 @@ fn uninstall_preserves_shared_dependencies_without_reading_sources() {
     app.ok(&["uninstall", "Shared"]);
     assert!(app.ok(&["list"]).contains("No packages"));
 }
+
+#[test]
+fn github_folder_and_branch_are_checked_before_network_access() {
+    let app = App::new();
+    for source in [
+        "Owner/Tools/Kit@dev",
+        "Owner/Tools/Kit@feature/parser",
+        "Owner/Tools/Kit@branch:1.2.3",
+        "Owner/Tools/Kit@v1.2.3",
+        "Owner/Tools/Kit@0123456789012345678901234567890123456789",
+    ] {
+        app.error(
+            &["install", source, "--offline"],
+            "github:owner/tools/Kit: unavailable offline",
+        );
+    }
+    app.error(&["install", "demo/points/sub-dir@dev", "--offline"], "--as");
+    for path in ["..", ".git", "a//b", "a/./b", "outer/../inner", "dir\\lib"] {
+        app.error(
+            &["install", &format!("demo/points/{path}@dev"), "--offline"],
+            "invalid package folder",
+        );
+    }
+    for branch in [
+        "",
+        "HEAD",
+        "-d",
+        "dev:main",
+        "/dev",
+        "f/.hidden",
+        "dev..next",
+        "a@{1}",
+        "a.lock",
+    ] {
+        app.error(
+            &["install", &format!("demo/points/Kit@{branch}"), "--offline"],
+            "invalid Git branch",
+        );
+    }
+    assert!(!app.0.path().join("tara.toml").exists());
+    assert!(!app.0.path().join("tara.lock").exists());
+}

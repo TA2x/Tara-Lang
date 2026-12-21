@@ -1,4 +1,4 @@
-# The Tara 0.17.1 language guide
+# The Tara 0.17.2 language guide
 
 Tara runs a UTF-8 entry file from top to bottom. You can start with
 one line, add types to functions where they help, and compile a program to

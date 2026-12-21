@@ -12,7 +12,7 @@ The tables below abbreviate the paths to the two programs.
 
 `cargo build` without `--release` writes separate binaries to
 `target/debug`. Rebuild the version you actually invoke after switching
-branches. The [installation instructions](README.md#start-here) target 0.17.1.
+branches. The [installation instructions](README.md#start-here) target 0.17.2.
 
 ## Choose an execution mode
 
@@ -30,6 +30,8 @@ branches. The [installation instructions](README.md#start-here) target 0.17.1.
 | `Tara run app.tbc` | Load, verify and execute the compiled file |
 | `Tara install ./libs/scores` | Validate a [local package](packages.md) and pin its source |
 | `Tara install owner/repository` | Install the default branch for your user or the current manifest project |
+| `Tara install owner/repository@dev` | Track the `dev` branch and refresh it with `Tara update repository` |
+| `Tara install owner/repository/libs/Kit@dev` | Install [one folder from a branch](packages.md#choose-a-branch-or-folder) as `Kit` |
 | `Tara install owner/repository@1.2.0` | Install a public GitHub release |
 | `Tara install --locked --offline` | Restore pinned sources without network access |
 | `Tara list` | Inspect package sources and cache health |

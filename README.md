@@ -186,8 +186,17 @@ Tara install TA2x/LibraryTara
 Use `import LibraryTara` in a script, then call `LibraryTara.Add(2, 3)`.
 Tara checks the repository's default branch and saves a copy for your
 user account. No tags, project manifest or lockfile are required.
-Run `Tara update LibraryTara` to get newer code. Projects with `tara.toml`
-keep their own dependencies. See the [package guide](docs/packages.md).
+Run `Tara update LibraryTara` to get newer code.
+
+You can also pick a branch, a folder, or both. For example, install this
+repository's score parser directly and use `import scores`.
+
+```sh
+Tara install TA2x/Tara-Lang/examples/packages/libs/scores@integration/tara-0.17
+```
+
+Projects with `tara.toml` keep their own dependencies. See the
+[package guide](docs/packages.md#choose-a-branch-or-folder) for details.
 
 Try the [included project](examples/packages/) after the release build.
 These commands work in PowerShell and Unix shells from the repository root.
@@ -204,7 +213,7 @@ The app prints `85`. Running and building stay offline. A pure Tara
 package compiles into the caller's bytecode, so the receiving machine
 needs only TVM.
 
-## Explore Tara 0.17.1
+## Explore Tara 0.17.2
 
 The [standard library](docs/standard.md) ships with Tara. Import `IO`,
 `File`, `Math`, `Strings`, `Collections`, `Iter` or `Testing` directly.
@@ -312,7 +321,7 @@ for upcoming work on concurrency and asynchronous programming.
 | Keywords, grammar, built-ins, and operation costs | [Language reference](docs/reference.md) |
 | Bytecode layout, verification, and execution limits | [TVM bytecode reference](docs/bytecode.md) |
 
-Tara 0.17.1 runs scripts and multi-file projects. Borrowed views stay within the function that creates them. TVM supports [closures and higher-order functions](docs/functions.md#first-class-functions-and-closures). See
+Tara 0.17.2 runs scripts and multi-file projects. Borrowed views stay within the function that creates them. TVM supports [closures and higher-order functions](docs/functions.md#first-class-functions-and-closures). See
 [which programs compile to TVM](docs/tools.md#which-programs-can-i-compile)
 and the [current language limits](docs/reference.md#scope-of-this-version).
 

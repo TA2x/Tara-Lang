@@ -44,7 +44,7 @@ impl Spec {
                 dir.extend(path.split('/'));
                 format!("path:{}", dir.display())
             }
-            Self::Github { github, .. } => format!("github:{}", github.to_ascii_lowercase()),
+            Self::Github { github, .. } => format!("github:{}", git::canonical(github)),
         }
     }
     fn validate(&self, user: bool) -> Result<()> {
@@ -465,9 +465,9 @@ fn parse_source(root: &Path, source: &str, rename: Option<&str>) -> Result<(Stri
             .map_or((source, None), |(repo, v)| (repo, Some(v)));
         git::validate(repo, version)?;
         (
-            repo.split_once('/').unwrap().1,
+            repo.rsplit('/').next().unwrap(),
             Spec::Github {
-                github: repo.to_ascii_lowercase(),
+                github: git::canonical(repo),
                 version: version.map(String::from),
             },
         )
@@ -503,11 +503,16 @@ fn add(doc: &mut DocumentMut, root: &Path, source: &str, rename: Option<&str>) -
         let old = existing
             .as_table_like()
             .ok_or("expected dependency table")?;
-        if !["github", "path"].iter().any(|key| {
-            old.get(key)
+        let same_source = match old.get("github").and_then(Item::as_str) {
+            Some(source) => {
+                item.get("github").and_then(Value::as_str) == Some(git::canonical(source).as_str())
+            }
+            None => old
+                .get("path")
                 .and_then(Item::as_str)
-                .is_some_and(|v| item.get(key).and_then(Value::as_str) == Some(v))
-        }) {
+                .is_some_and(|v| item.get("path").and_then(Value::as_str) == Some(v)),
+        };
+        if !same_source {
             return Err(format!(
                 "'{name}' already refers to a different source. Use --as or uninstall first"
             )
@@ -521,7 +526,7 @@ fn add(doc: &mut DocumentMut, root: &Path, source: &str, rename: Option<&str>) -
     Ok(())
 }
 
-const USAGE:&str="Tara install [./path | owner/repository[@branch|version|commit]] [--as name] [--locked] [--offline], Tara list, Tara update name, Tara uninstall name";
+const USAGE:&str="Tara install [./path | owner/repository[/folder][@branch|version|commit]] [--as name] [--locked] [--offline], Tara list, Tara update name, Tara uninstall name";
 
 #[derive(Clone, Copy)]
 enum Action<'a> {

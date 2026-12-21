@@ -118,6 +118,12 @@ to consume a sequence. Standard library names use PascalCase again, including
 user. A [library](packages.md) can be a single `lib.tara` file. New scripts
 need no project files. Existing manifest projects remain isolated.
 
+## 0.17.2 · GitHub branches and library folders
+
+[Choose a branch or folder](packages.md#choose-a-branch-or-folder) with
+`Tara install owner/repository/libs/Kit@dev`. Multiple libraries can share
+one repository and update independently.
+
 ## 0.18 onward · Libraries and production readiness
 
 | Milestone | Focus |

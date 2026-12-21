@@ -5,7 +5,27 @@ use std::io::{Read, Seek, Write};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-pub fn validate(repo: &str, request: Option<&str>) -> Result<()> {
+// GitHub owner and repository names are case-insensitive. Git tree
+// paths are case-sensitive, including on Windows.
+fn split_source(source: &str) -> (&str, Option<&str>) {
+    match source.match_indices('/').nth(1) {
+        Some((i, _)) => (&source[..i], Some(&source[i + 1..])),
+        None => (source, None),
+    }
+}
+
+pub fn canonical(source: &str) -> String {
+    let (repo, folder) = split_source(source);
+    let mut result = repo.to_ascii_lowercase();
+    if let Some(path) = folder {
+        result.push('/');
+        result.push_str(path);
+    }
+    result
+}
+
+pub fn validate(source: &str, request: Option<&str>) -> Result<()> {
+    let (repo, folder) = split_source(source);
     let (owner, name) = repo
         .split_once('/')
         .ok_or("expected GitHub owner/repository")?;
@@ -17,8 +37,13 @@ pub fn validate(repo: &str, request: Option<&str>) -> Result<()> {
             && s.bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
     };
-    if !safe(owner) || !safe(name) || name.ends_with(".git") {
+    if !safe(owner) || !safe(name) || name.to_ascii_lowercase().ends_with(".git") {
         return Err("expected GitHub owner/repository without a URL or .git suffix".into());
+    }
+    if folder.is_some_and(|path| !portable_source(path)) {
+        return Err(
+            "invalid package folder. Use a relative path such as owner/repo/libs/Scores".into(),
+        );
     }
     if let Some(name) = request.and_then(branch) {
         // A single branch under refs/heads, never a Git refspec or revision expression.
@@ -245,8 +270,25 @@ impl Repository {
         Ok(bytes)
     }
 
-    fn files(&self, cache: &Path, revision: &Revision) -> Result<store::Snapshot> {
-        let listing = self.git(&["ls-tree", "-rlz", &revision.commit], &[], 4 * 1024 * 1024)?;
+    fn files(
+        &self,
+        cache: &Path,
+        revision: &Revision,
+        folder: Option<&str>,
+    ) -> Result<store::Snapshot> {
+        // List only the selected tree, with paths relative to it. Neither
+        // sibling sources nor the parent manifest enter this snapshot.
+        let tree = folder.map(|path| format!("{}:{path}", revision.commit));
+        let target = tree.as_deref().unwrap_or(&revision.commit);
+        let listing = self
+            .git(&["ls-tree", "-rlz", target], &[], 4 * 1024 * 1024)
+            .map_err(|e| match folder {
+                Some(path) => format!(
+                    "cannot read package folder '{path}' at {}: {e}",
+                    revision.label()
+                ),
+                None => e.to_string(),
+            })?;
         let mut files = Vec::new();
         let mut input = String::new();
         let mut total = 0;
@@ -272,6 +314,15 @@ impl Repository {
             total += size;
             input.push_str(id);
             input.push('\n');
+        }
+        if !files.iter().any(|(name, _, _)| *name == "lib.tara") {
+            let entry =
+                folder.map_or_else(|| "lib.tara".to_owned(), |path| format!("{path}/lib.tara"));
+            return Err(format!(
+                "package needs a lib.tara entry. Missing '{entry}' at {}",
+                revision.label()
+            )
+            .into());
         }
         let bytes = self.git(
             &["cat-file", "--batch"],
@@ -310,7 +361,8 @@ pub fn fetch(
     previous: Option<&Revision>,
 ) -> Result<(store::Snapshot, Revision)> {
     validate(github, request)?;
-    let url = format!("https://github.com/{github}.git");
+    let (repository, folder) = split_source(github);
+    let url = format!("https://github.com/{repository}.git");
     let repo = Repository(tempfile::tempdir()?);
     repo.git(&["init", "--bare", "--quiet", "--template="], &[], 1024)?;
     // Only a new install or explicit update follows a moving branch.
@@ -372,5 +424,5 @@ pub fn fetch(
     if actual != revision.commit {
         return Err("Git returned a different commit".into());
     }
-    Ok((repo.files(cache, &revision)?, revision))
+    Ok((repo.files(cache, &revision, folder)?, revision))
 }

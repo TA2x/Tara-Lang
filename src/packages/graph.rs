@@ -55,6 +55,9 @@ impl Lock {
                 .packages
                 .get(&id)
                 .ok_or("incomplete tara.lock. Run Tara install")?;
+            if !spec.matches(pkg) {
+                return Err(format!("tara.lock does not satisfy {name} ({id})").into());
+            }
             let below = match heights.get(&id) {
                 Some(Some(n)) => *n,
                 Some(None) => return Err(format!("dependency cycle in tara.lock at {id}").into()),
@@ -79,6 +82,8 @@ struct Resolver<'a> {
     cache: &'a Path,
     previous: Option<&'a Lock>,
     refresh: Option<String>,
+    offline: bool,
+    paths: BTreeMap<String, String>,
     chain: Vec<String>,
     packages: BTreeMap<String, Package>,
     files: usize,
@@ -87,7 +92,15 @@ struct Resolver<'a> {
 impl Resolver<'_> {
     fn visit(&mut self, spec: &Spec) -> Result<()> {
         let id = spec.origin();
-        if self.packages.contains_key(&id) {
+        if let Some(p) = self.packages.get(&id) {
+            if !spec.matches(p) {
+                return Err(format!(
+                    "conflicting revisions for {id}: {} and {} -> {id}. Align both requirements",
+                    self.paths[&id],
+                    self.chain.join(" -> ")
+                )
+                .into());
+            }
             return Ok(());
         }
         if self.chain.contains(&id) {
@@ -97,12 +110,17 @@ impl Resolver<'_> {
             return Err("dependency chain exceeds 64 levels".into());
         }
         self.chain.push(id.clone());
-        let old = self
-            .previous
-            .and_then(|lock| lock.packages.get(&id))
-            .filter(|_| self.refresh.as_ref() != Some(&id));
-        let pkg = snapshot(self.root, spec, self.cache, old)
-            .map_err(|e| format!("{}: {e}", self.chain.join(" -> ")))?;
+        self.paths.insert(id.clone(), self.chain.join(" -> "));
+        let previous = self.previous.and_then(|l| l.packages.get(&id));
+        let pkg = snapshot(
+            self.root,
+            spec,
+            self.cache,
+            previous,
+            self.refresh.as_ref() == Some(&id),
+            self.offline,
+        )
+        .map_err(|e| format!("{}: {e}", self.chain.join(" -> ")))?;
         self.files += pkg.files.len();
         if self.files > store::MAX_TREES {
             return Err("more than 1024 package files".into());
@@ -112,7 +130,13 @@ impl Resolver<'_> {
         }
         if self.refresh.as_ref() == Some(&id) {
             if let Some(before) = self.previous.and_then(|l| l.packages.get(&id)) {
-                println!("{id}: {} -> {}", &before.digest[..12], &pkg.digest[..12]);
+                let display = |p: &Package| {
+                    p.revision
+                        .as_ref()
+                        .map(|r| r.label())
+                        .unwrap_or_else(|| p.digest[..12].into())
+                };
+                println!("{id}: {} -> {}", display(before), display(&pkg));
             }
         }
         self.chain.pop();
@@ -127,12 +151,15 @@ pub(super) fn resolve(
     cache: PathBuf,
     previous: Option<&Lock>,
     update: Option<&str>,
+    offline: bool,
 ) -> Result<Project> {
     let mut graph = Resolver {
         root,
         cache: &cache,
         previous,
         refresh: update.map(|name| deps[name].origin()),
+        offline,
+        paths: BTreeMap::new(),
         chain: Vec::new(),
         packages: BTreeMap::new(),
         files: 0,

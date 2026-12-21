@@ -19,6 +19,7 @@ jobs:
       - run: cargo +stable test --locked --release
       - run: cargo +stable build --locked --release
       - run: ./target/release/Tara test examples/standard
+      - run: python ci/packages.py
       - run: python ci/portable.py build
       - run: python ci/native.py build
       - run: python ci/standard.py build

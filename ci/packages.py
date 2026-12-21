@@ -1,0 +1,104 @@
+"""Exercise the release CLI using disposable Git repositories and no GitHub credentials."""
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from subprocess import run, PIPE
+import os
+import shutil
+
+ROOT = Path(__file__).resolve().parents[1]
+TARA = ROOT / "target/release/Tara"
+GIT = shutil.which("git")
+
+
+def exercise(work):
+    app = work / "app"
+    repo = work / "remote"
+    tools = work / "tools"
+    home = work / "home"
+    for directory in [app, repo, tools]:
+        directory.mkdir()
+
+    def git(*args):
+        return run([GIT, "-c", "user.name=Tara CI", "-c", "user.email=test@example.invalid",
+                    *args], cwd=repo, check=True, stdout=PIPE, text=True).stdout.strip()
+
+    git("init", "-q")
+
+    def release(number, tag):
+        (repo / "lib.tara").write_text(f"public const n = {number}\n")
+        git("add", ".")
+        git("commit", "-qm", tag)
+        git("tag", "-a", tag, "-m", "release")
+        return git("rev-parse", "HEAD")
+
+    # Only the test double redirects the exact GitHub URL. Production Git
+    # ignores user configuration and accepts HTTPS only.
+    shim = tools / "git"
+    shim.write_text('''#!/bin/sh
+echo git >> "$CALLS"
+export GIT_ALLOW_PROTOCOL=file
+exec "$REAL_GIT" -c "url.$FIXTURE.insteadOf=https://github.com/demo/points.git" "$@"
+''')
+    shim.chmod(0o700)
+    calls = work / "calls"
+    env = dict(os.environ, TARA_HOME=str(home), PATH=str(tools) + os.pathsep + os.environ["PATH"],
+               REAL_GIT=GIT, FIXTURE=repo.as_uri(), CALLS=str(calls))
+
+    def tara(*args, failure=None):
+        result = run([TARA, *args], env=env, cwd=app, stdout=PIPE, stderr=PIPE, text=True, timeout=30)
+        if failure is None:
+            assert result.returncode == 0, (args, result.stderr)
+        else:
+            assert result.returncode == 1 and failure in result.stderr, (args, result.stderr)
+        return result.stdout
+
+    (app / "app.tara").write_text("import points\nshow(points.n)\n")
+    first = release(1, "v1.0.0")
+    tara("install", "demo/points")
+    assert first in (app / "tara.lock").read_text()
+    assert tara("run", "app.tara") == "1\n"
+    before = calls.read_bytes()
+    lock = (app / "tara.lock").read_bytes()
+    tara("install", "--locked", "--offline")
+    tara("check", "app.tara")
+    tara("build", "app.tara")
+    assert before == calls.read_bytes()
+    release(2, "1.2.0")
+    release(3, "1.10.0")
+    release(4, "2.0.0")
+    tara("install")
+    assert (app / "tara.lock").read_bytes() == lock
+    assert "major" in tara("update", "points")
+    assert tara("app.tara") == "3\n"
+    git("tag", "-f", "1.10.0", "HEAD")
+    tara("update", "points", failure="tag moved")
+    shutil.rmtree(home / "packages/v1/blobs")
+    before = calls.read_bytes()
+    tara("install", "--locked", "--offline", failure="offline")
+    assert before == calls.read_bytes()
+    tara("install", "--locked")
+    assert tara("app.tara") == "3\n"
+    tara("install", "demo/points@2.0.0")
+    assert tara("app.tara") == "4\n"
+    tara("install", "demo/points@" + first)
+    assert tara("app.tara") == "1\n"
+    (repo / "tara.toml").write_text('[dependencies]\nx={path="host"}\n')
+    release(5, "3.0.0")
+    tara("install", "demo/points@3.0.0", failure="host paths")
+    assert tara("app.tara") == "1\n"
+    # Two local packages impose incompatible pins on the same Git origin.
+    tara("uninstall", "points")
+    for name, version in [("a", "1.2.0"), ("b", "2.0.0")]:
+        lib = app / name
+        lib.mkdir()
+        (lib / "lib.tara").write_text("import points\n")
+        (lib / "tara.toml").write_text(
+            '[dependencies]\npoints={github="demo/points",version="' + version + '"}\n')
+    tara("install", "./a")
+    tara("install", "./b", failure="conflicting revisions")
+    print("Git restore, updates, lock integrity, isolation and conflicts passed")
+
+
+if __name__ == "__main__":
+    with TemporaryDirectory() as directory:
+        exercise(Path(directory))

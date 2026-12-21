@@ -1,5 +1,6 @@
 //! Compiler-side package management. Only explicit package commands can write
 //! metadata or populate the cache. TVM never needs this module.
+mod git;
 mod graph;
 mod store;
 mod transaction;
@@ -15,19 +16,41 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 type Dependencies = BTreeMap<String, Spec>;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-struct Spec {
-    path: String,
+#[serde(untagged, deny_unknown_fields)]
+enum Spec {
+    Local {
+        path: String,
+    },
+    Github {
+        github: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        version: Option<String>,
+    },
 }
 impl Spec {
     fn origin(&self) -> String {
-        format!("path:{}", self.path)
+        match self {
+            Self::Local { path } => format!("path:{path}"),
+            Self::Github { github, .. } => format!("github:{}", github.to_ascii_lowercase()),
+        }
     }
     fn validate(&self) -> Result<()> {
-        if !store::portable(&self.path) {
-            return Err("expected a relative package path inside the project".into());
+        match self {
+            Self::Local { path } if !store::portable(path) => {
+                Err("expected a relative package path inside the project".into())
+            }
+            Self::Local { .. } => Ok(()),
+            Self::Github { github, version } => git::validate(github, version.as_deref()),
         }
-        Ok(())
+    }
+    fn matches(&self, pkg: &Package) -> bool {
+        match self {
+            Self::Local { .. } => pkg.revision.is_none(),
+            Self::Github { version, .. } => pkg
+                .revision
+                .as_ref()
+                .is_some_and(|r| r.matches(version.as_deref())),
+        }
     }
 }
 
@@ -73,10 +96,10 @@ fn alias(name: &str) -> Result<()> {
 }
 
 fn dependencies(text: &str) -> Result<Dependencies> {
-    scoped_dependencies(text, "")
+    scoped_dependencies(text, Some(""))
 }
 
-fn scoped_dependencies(text: &str, base: &str) -> Result<Dependencies> {
+fn scoped_dependencies(text: &str, base: Option<&str>) -> Result<Dependencies> {
     if text.len() > store::MANIFEST {
         return Err("tara.toml exceeds 256 KiB".into());
     }
@@ -84,11 +107,16 @@ fn scoped_dependencies(text: &str, base: &str) -> Result<Dependencies> {
         toml_edit::de::from_str(text).map_err(|e| format!("tara.toml: {e}"))?;
     for (name, spec) in &mut manifest.dependencies {
         alias(name)?;
+        let Spec::Local { path } = spec else {
+            spec.validate()?;
+            continue;
+        };
         let mut parts = base
+            .ok_or("GitHub packages cannot depend on host paths")?
             .split('/')
             .filter(|part| !part.is_empty())
             .collect::<Vec<_>>();
-        for part in spec.path.split('/') {
+        for part in path.split('/') {
             match part {
                 "." => {}
                 ".." => {
@@ -100,7 +128,7 @@ fn scoped_dependencies(text: &str, base: &str) -> Result<Dependencies> {
                 _ => return Err("invalid relative package path".into()),
             }
         }
-        spec.path = parts.join("/");
+        *path = parts.join("/");
         spec.validate()?
     }
     Ok(manifest.dependencies)
@@ -109,6 +137,8 @@ fn scoped_dependencies(text: &str, base: &str) -> Result<Dependencies> {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 struct Package {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    revision: Option<git::Revision>,
     digest: String,
     files: BTreeMap<String, String>,
     dependencies: Dependencies,
@@ -218,7 +248,7 @@ impl Project {
 
 fn collision(root: &Path, name: &str, spec: &Spec) -> Result<()> {
     for file in [root.join(format!("{name}.tara")), root.join(name)] {
-        if file.try_exists()? && file != root.join(&spec.path) {
+        if file.try_exists()? && !matches!(spec,Spec::Local{path} if file==root.join(path)) {
             return Err(format!(
                 "package '{name}' conflicts with {}. Choose another name with --as",
                 file.display()
@@ -232,11 +262,35 @@ fn collision(root: &Path, name: &str, spec: &Spec) -> Result<()> {
 fn edges(files: &BTreeMap<String, String>, spec: &Spec, cache: &Path) -> Result<Dependencies> {
     match files.get("tara.toml") {
         None => Ok(Dependencies::new()),
-        Some(key) => scoped_dependencies(&store::blob(cache, key)?, &spec.path),
+        Some(key) => scoped_dependencies(
+            &store::blob(cache, key)?,
+            match spec {
+                Spec::Local { path } => Some(path),
+                _ => None,
+            },
+        ),
     }
 }
 
-fn snapshot(root: &Path, spec: &Spec, cache: &Path, old: Option<&Package>) -> Result<Package> {
+fn snapshot(
+    root: &Path,
+    spec: &Spec,
+    cache: &Path,
+    previous: Option<&Package>,
+    refresh: bool,
+    offline: bool,
+) -> Result<Package> {
+    let old = previous.filter(|p| {
+        spec.matches(p)
+            && (!refresh
+                || matches!(
+                    spec,
+                    Spec::Github {
+                        version: Some(_),
+                        ..
+                    }
+                ))
+    });
     if let Some(old) = old {
         if old.files.values().all(|h| store::blob(cache, h).is_ok()) {
             if old.dependencies != edges(&old.files, spec, cache)? {
@@ -245,13 +299,29 @@ fn snapshot(root: &Path, spec: &Spec, cache: &Path, old: Option<&Package>) -> Re
             return Ok(old.clone());
         }
     }
-    let snap = store::local(root, &spec.path, cache)?;
+    let (snap, revision) = match spec {
+        Spec::Local { path } => (store::local(root, path, cache)?, None),
+        Spec::Github { .. } if offline => {
+            return Err("unavailable offline. Run Tara install with network access".into())
+        }
+        Spec::Github { github, version } => {
+            let (snap, rev) = git::fetch(
+                cache,
+                github,
+                version.as_deref(),
+                old.and_then(|p| p.revision.as_ref()),
+                previous.and_then(|p| p.revision.as_ref()),
+            )?;
+            (snap, Some(rev))
+        }
+    };
     let digest = store::index_hash(&snap.files)?;
     if old.is_some_and(|p| p.digest != digest) {
         return Err("source differs from locked snapshot. Review and run Tara update".into());
     }
     let dependencies = edges(&snap.files, spec, cache)?;
     Ok(Package {
+        revision,
         digest,
         files: snap.files,
         dependencies,
@@ -285,41 +355,71 @@ fn list(root: &Path) -> Result<()> {
         } else {
             "missing or damaged"
         };
-        println!("{name}  {id}  {}  {state}", &pkg.digest[..12]);
+        let label = pkg.revision.as_ref().map(|r| r.label()).unwrap_or_default();
+        println!("{name}  {id}  {label}  {}  {state}", &pkg.digest[..12]);
     }
     Ok(())
 }
 
 fn add(doc: &mut DocumentMut, root: &Path, source: &str, rename: Option<&str>) -> Result<()> {
-    let path = Path::new(source);
-    if !source.starts_with('.') {
-        return Err("use ./path for a local package".into());
-    }
-    let name = rename
-        .or_else(|| path.file_name()?.to_str())
-        .ok_or("expected a package name")?;
+    let mut item = InlineTable::new();
+    let default_name = if source.starts_with('.') {
+        let path = Path::new(source);
+        let absolute = std::env::current_dir()?.canonicalize()?.join(path);
+        let relative = absolute
+            .strip_prefix(root)
+            .map_err(|_| "package outside the project")?;
+        let key = relative
+            .to_str()
+            .ok_or("invalid package path")?
+            .replace(std::path::MAIN_SEPARATOR, "/");
+        item.insert("path", Value::from(key.trim_start_matches("./")));
+        path.file_name()
+            .and_then(|p| p.to_str())
+            .ok_or("expected a package name")?
+    } else {
+        let (repo, version) = source
+            .split_once('@')
+            .map_or((source, None), |(repo, v)| (repo, Some(v)));
+        git::validate(repo, version)?;
+        item.insert("github", Value::from(repo.to_ascii_lowercase()));
+        if let Some(v) = version {
+            item.insert("version", Value::from(v));
+        }
+        repo.split_once('/').unwrap().1
+    };
+    let default_name = default_name.to_ascii_lowercase();
+    let name = rename.unwrap_or(&default_name);
     alias(name)?;
-    let absolute = std::env::current_dir()?.canonicalize()?.join(path);
-    let relative = absolute
-        .strip_prefix(root)
-        .map_err(|_| "package outside the project")?;
-    let path = relative
-        .to_str()
-        .ok_or("invalid package path")?
-        .replace(std::path::MAIN_SEPARATOR, "/");
     if !doc.contains_key("dependencies") {
         doc["dependencies"] = Item::Table(Table::new())
     }
     let table = doc["dependencies"]
         .as_table_like_mut()
         .ok_or("expected [dependencies]")?;
-    let mut item = InlineTable::new();
-    item.insert("path", Value::from(path.trim_start_matches("./")));
+    if let Some(existing) = table.get(name) {
+        let old = existing
+            .as_table_like()
+            .ok_or("expected dependency table")?;
+        if !["github", "path"].iter().any(|key| {
+            old.get(key)
+                .and_then(Item::as_str)
+                .is_some_and(|v| item.get(key).and_then(Value::as_str) == Some(v))
+        }) {
+            return Err(format!(
+                "'{name}' already refers to a different source. Use --as or uninstall first"
+            )
+            .into());
+        }
+        if item.get("version").is_none() {
+            return Ok(());
+        }
+    }
     table.insert(name, Item::Value(Value::InlineTable(item)));
     Ok(())
 }
 
-const USAGE:&str="Tara install [./path [--as name] | --locked] [--offline], Tara list, Tara update name, Tara uninstall name";
+const USAGE:&str="Tara install [./path | owner/repository[@version]] [--as name] [--locked] [--offline], Tara list, Tara update name, Tara uninstall name";
 
 pub fn run(args: &[String]) -> Result<()> {
     let cwd = std::env::current_dir()?.canonicalize()?;
@@ -343,6 +443,7 @@ pub fn run(args: &[String]) -> Result<()> {
     if command == "install" {
         rest.retain(|s| *s != "--offline")
     }
+    let offline = rest.len() != tail.len();
     match (command, rest.as_slice()) {
         ("install", []) => {}
         ("install", ["--locked"]) => locked = true,
@@ -382,7 +483,24 @@ pub fn run(args: &[String]) -> Result<()> {
     }
     let cache = store::home()?.join("blobs");
     fs::create_dir_all(&cache)?;
-    let project = graph::resolve(&root, deps, cache, previous.as_ref(), update)?;
+    if locked && offline {
+        let mut missing = Vec::new();
+        for (id, pkg) in &previous.as_ref().unwrap().packages {
+            if let Some(revision) = &pkg.revision {
+                if pkg.files.values().any(|h| store::blob(&cache, h).is_err()) {
+                    missing.push(format!("{id} {}", revision.label()));
+                }
+            }
+        }
+        if !missing.is_empty() {
+            return Err(format!(
+                "unavailable offline: {}. Run Tara install --locked with network access",
+                missing.join(", ")
+            )
+            .into());
+        }
+    }
+    let project = graph::resolve(&root, deps, cache, previous.as_ref(), update, offline)?;
     crate::project::Sources::validate_packages(&project)?;
     if locked {
         if previous.as_ref() != Some(&project.lock) {

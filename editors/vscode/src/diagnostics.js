@@ -101,7 +101,9 @@ function registerDiagnostics(context) {
     latestWarning = undefined;
     for (const doc of workspace.textDocuments) schedule(doc, 'open');
   };
+  const packages = workspace.createFileSystemWatcher('**/tara.{toml,lock}');
   context.subscriptions.push(
+    packages, packages.onDidCreate(refresh), packages.onDidChange(refresh), packages.onDidDelete(refresh),
     collection,
     workspace.onDidOpenTextDocument(doc => schedule(doc, 'open')),
     workspace.onDidChangeTextDocument(e => {

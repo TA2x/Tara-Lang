@@ -116,4 +116,13 @@ async function check(compiler, source, signal, entry) {
   }
 }
 
-module.exports = { resolveCompiler, parseError, check };
+async function packageSymbols(compiler, entry, name, signal) {
+  const args = ['packages', entry];
+  if (name) args.push(name);
+  const { stdout } = await execute(compiler, args, {
+    cwd: path.dirname(entry), signal, windowsHide: true, timeout: 5000, maxBuffer: 1024 * 1024,
+  });
+  return new Map(Object.entries(JSON.parse(stdout)));
+}
+
+module.exports = { resolveCompiler, parseError, check, packageSymbols };

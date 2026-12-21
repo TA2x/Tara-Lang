@@ -59,6 +59,22 @@ impl Sources {
         Ok(loader.sources)
     }
 
+    pub fn package_symbols(
+        project: &Project,
+        id: &str,
+    ) -> Result<crate::packages::Symbols, String> {
+        let mut loader = Loader {
+            project: Some(project),
+            ..Default::default()
+        };
+        let index = loader.package(id, "lib.tara", 1)?;
+        loader.visit(Path::new("<query>"), String::new(), 0, None, None)?;
+        let mut symbols = crate::packages::Symbols::new();
+        Parser::project_with_symbols(&loader.sources, Some((index, &mut symbols)))
+            .map_err(|e| e.report(&loader.sources))?;
+        Ok(symbols)
+    }
+
     pub fn validate_packages(project: &Project) -> Result<(), String> {
         let mut loader = Loader {
             project: Some(project),

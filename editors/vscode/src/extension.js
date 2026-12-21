@@ -16,6 +16,24 @@ function help(signature, explanation) {
   return new vscode.MarkdownString().appendCodeblock(signature, 'tara').appendText(explanation);
 }
 
+// Query at completion time so a replacement lock or repaired cache is picked
+// up without reopening the editor. Only the compiler interprets the lock.
+async function packages(document, name, token) {
+  if (!vscode.workspace.isTrusted || document.uri.scheme !== 'file') return new Map();
+  const controller = new AbortController();
+  const cancel = token.onCancellationRequested(() => controller.abort());
+  try {
+    const compiler = await require('./diagnostics').compilerFor(document);
+    if (token.isCancellationRequested || !vscode.workspace.isTrusted) return new Map();
+    return await require('./compiler').packageSymbols(compiler, document.uri.fsPath, name, controller.signal);
+  } catch {
+    // Diagnostics report missing or stale project metadata.
+    return new Map();
+  } finally {
+    cancel.dispose();
+  }
+}
+
 function activate(context) {
   require('./diagnostics').registerDiagnostics(context);
   require('./commands').registerCommands(context);
@@ -23,10 +41,12 @@ function activate(context) {
   const kinds = vscode.CompletionItemKind;
   context.subscriptions.push(
     vscode.languages.registerCompletionItemProvider('tara', {
-      async provideCompletionItems(document, position) {
+      async provideCompletionItems(document, position, token) {
         const prefix = document.lineAt(position.line).text.slice(0, position.character);
         if (/^\s*(?:import|from)\s+(?:std\.)?\w*$/.test(prefix)) {
-          return Object.keys(standard).map(name => new vscode.CompletionItem(name, kinds.Module));
+          const names = Object.keys(standard);
+          if (!prefix.includes('std.')) names.push(...(await packages(document, undefined, token)).keys());
+          return names.map(name => new vscode.CompletionItem(name, kinds.Module));
         }
         const receiver = /\b([A-Za-z_][A-Za-z_0-9]*)\s*\.\s*\w*$/.exec(prefix)?.[1];
         const text = document.getText().slice(0, document.offsetAt(position));
@@ -38,6 +58,7 @@ function activate(context) {
         const module = selective || header.modules.get(qualifier);
         if (module && vscode.workspace.isTrusted && document.uri.scheme === 'file') {
           names = await members(document.uri.fsPath, module);
+          if (!names.size && !module.includes('.')) names = await packages(document, module, token);
         } else if (!receiver) {
           for (const [name, kind] of header.names) names.set(name, kind);
         }

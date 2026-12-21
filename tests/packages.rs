@@ -188,3 +188,22 @@ fn concurrent_installs_keep_both_dependencies() {
     app.put("app.tara", "import a\nimport b\nshow(a.n+b.n)");
     assert_eq!(app.ok(&["run", "app.tara"]), "3\n");
 }
+
+#[test]
+fn editor_queries_are_scoped_and_read_only() {
+    let app = App::new();
+    app.put("libs/colors/lib.tara","func hidden(){} public const red = 7 public func blue():int{return 3} public struct Color {x:int} public enum Theme {Dark,Light}");
+    app.ok(&["install", "./libs/colors"]);
+    app.put("src/other.tara", "");
+    let before = app.read("tara.lock");
+    assert_eq!(
+        app.ok(&["packages", "src/new.tara"]).trim(),
+        r#"{"colors":"Module"}"#
+    );
+    let exports = app.ok(&["packages", "src/new.tara", "colors"]);
+    assert_eq!(
+        exports.trim(),
+        r#"{"Color":"Struct","Theme":"Enum","blue":"Function","red":"Constant"}"#
+    );
+    assert_eq!(before, app.read("tara.lock"));
+}

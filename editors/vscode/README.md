@@ -1,13 +1,13 @@
 # Tara for Visual Studio Code
 
-Write and run [Tara 0.15.2](https://github.com/TA2x/Tara-Lang) programs in
+Write and run [Tara 0.16.0](https://github.com/TA2x/Tara-Lang) programs in
 VS Code desktop 1.90 or newer. The extension provides syntax highlighting,
 snippets, completion, hover help and formatting. Connect the Tara compiler
 for live error messages, ownership checks, execution and bytecode builds.
 
 ## Install
 
-1. Get `tara-language-0.11.2.vsix` from a successful
+1. Get `tara-language-0.12.0.vsix` from a successful
    [Tara for VS Code build](https://github.com/TA2x/Tara-Lang/actions/workflows/vscode.yml).
    Download the `tara-language-vsix` artifact and extract the ZIP. You can
    also [build the extension locally](#build-and-test).
@@ -42,7 +42,7 @@ highlighting, turn off **Tara: Syntax Colors** in Settings or set
 
 ### Connect the compiler
 
-If Tara 0.15.2 is on the editor's `PATH`, you're ready. Otherwise, install
+If Tara 0.16.0 is on the editor's `PATH`, you're ready. Otherwise, install
 [Rust](https://rustup.rs/) and run these commands from a terminal.
 
 ```sh
@@ -101,6 +101,18 @@ Using `import strings as s` makes `s.` suggest `upper`, `trim` and
 other text operations. Type `std.math` to select the bundled math module
 even beside a local `math.tara`. Use **Tara: Run Test File** for the
 active test. The task runs from the directory containing that file.
+
+### Installed packages
+
+Run `Tara install` in the project's terminal to restore dependencies.
+Type `import ` to see direct dependencies alongside standard modules.
+With `import points as p`, typing `p.` offers public exports. Selective
+imports also work. The extension queries `Tara packages` in trusted
+workspaces and rechecks open files when `tara.toml` or `tara.lock` changes.
+Completion and live checks stay offline. To repair a missing snapshot,
+run `Tara install --locked` and check the file again.
+
+### Native libraries
 
 Use the `native` snippet to declare a function backed by a C or Rust
 adapter. Public native functions appear in module completions. Hover over

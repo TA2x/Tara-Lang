@@ -237,6 +237,13 @@ impl<'src> Parser<'src> {
     }
 
     pub fn project(sources: &'src Sources) -> Result<Program, Diagnostic> {
+        Self::project_with_symbols(sources, None)
+    }
+
+    pub fn project_with_symbols(
+        sources: &'src Sources,
+        mut query: Option<(usize, &mut crate::packages::Symbols)>,
+    ) -> Result<Program, Diagnostic> {
         let mut parser = Self::new(Lexer::new(""));
         let mut program = Program::new();
         let mut exports = Vec::new();
@@ -260,7 +267,11 @@ impl<'src> Parser<'src> {
             for import in &file.imports {
                 parser.module.link(import, &exports[import.file])?;
             }
-            parser.unit(&mut program, library)?;
+            let symbols = query
+                .as_mut()
+                .filter(|(index, _)| *index == id)
+                .map(|(_, names)| &mut **names);
+            parser.unit(&mut program, library, symbols)?;
             let module = std::mem::take(&mut parser.module);
             if sources.0.len() > 1 {
                 program.modules.insert(file.base, module.values);
@@ -275,7 +286,7 @@ impl<'src> Parser<'src> {
     #[cfg(test)]
     pub fn parse_program(&mut self) -> Result<Program, Diagnostic> {
         let mut program = Program::new();
-        self.unit(&mut program, false)?;
+        self.unit(&mut program, false, None)?;
         program.enums = std::mem::take(&mut self.enums);
         program.records = std::mem::take(&mut self.records);
         Ok(program)
@@ -353,7 +364,12 @@ impl<'src> Parser<'src> {
         ))
     }
 
-    fn unit(&mut self, program: &mut Program, library: bool) -> Result<(), Diagnostic> {
+    fn unit(
+        &mut self,
+        program: &mut Program,
+        library: bool,
+        mut symbols: Option<&mut crate::packages::Symbols>,
+    ) -> Result<(), Diagnostic> {
         while !self.at_end() {
             if self.check(&TokenKind::Semicolon) {
                 self.advance();
@@ -385,6 +401,21 @@ impl<'src> Parser<'src> {
             if let Some(symbol) = ty {
                 if public {
                     let name: Rc<str> = symbol.strip_prefix(&self.module.prefix).unwrap().into();
+                    if let Some(names) = symbols.as_deref_mut() {
+                        let kind = if self.enums.last().is_some_and(|v| v.name == symbol) {
+                            "Enum"
+                        } else {
+                            let record = self.records.last().unwrap();
+                            if record.is_trait {
+                                "Interface"
+                            } else if record.class {
+                                "Class"
+                            } else {
+                                "Struct"
+                            }
+                        };
+                        names.insert(name.to_string(), kind);
+                    }
                     self.module.exports.types.insert(name.clone());
                     self.module.exports.names.insert(name, symbol);
                 }
@@ -409,6 +440,11 @@ impl<'src> Parser<'src> {
             if public {
                 stmt.span = span;
             }
+            let kind = if matches!(stmt.kind, StmtKind::FuncDef { .. }) {
+                "Function"
+            } else {
+                "Constant"
+            };
             let name = match &mut stmt.kind {
                 StmtKind::FuncDef {
                     name,
@@ -443,6 +479,9 @@ impl<'src> Parser<'src> {
                 }
                 let symbol = self.module.symbol(name);
                 if public {
+                    if let Some(names) = symbols.as_deref_mut() {
+                        names.insert(name.to_string(), kind);
+                    }
                     self.module
                         .exports
                         .names

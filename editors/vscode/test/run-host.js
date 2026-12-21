@@ -22,7 +22,7 @@ async function main() {
       vscodeExecutablePath: process.env.VSCODE_EXECUTABLE,
       extensionDevelopmentPath: process.env.TARA_EXTENSION_DIR || root,
       extensionTestsPath: path.join(__dirname, 'host.js'),
-      extensionTestsEnv: { TARA_TEST_FOLDER: folder },
+      extensionTestsEnv: { TARA_TEST_FOLDER: folder, TARA_HOME: path.join(temp, 'home'), TARA_BIN: compiler },
       launchArgs: [folder, '--disable-extensions', '--disable-workspace-trust', '--disable-gpu',
         '--user-data-dir=' + path.join(temp, 'profile'), '--extensions-dir=' + path.join(temp, 'extensions')],
     });

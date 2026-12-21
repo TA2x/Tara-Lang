@@ -98,6 +98,22 @@ async function run() {
   const io = await commands.executeCommand('vscode.executeCompletionItemProvider', doc.uri,
     doc.positionAt(doc.getText().length));
   for (const name of ['input', 'readline', 'write']) assert.ok(io.items.some(i => i.label === name));
+  const exec = require('node:util').promisify(require('node:child_process').execFile);
+  const library = path.join(folder, 'libs', 'points');
+  await fs.mkdir(library, { recursive: true });
+  await fs.writeFile(path.join(library, 'lib.tara'), 'public const total=7\nfunc secret(){}');
+  await exec(process.env.TARA_BIN, ['install', './libs/points'], { cwd: folder });
+  const complete = async source => {
+    await replace(source);
+    const result = await commands.executeCommand('vscode.executeCompletionItemProvider', doc.uri,
+      doc.positionAt(doc.getText().length));
+    return result.items.map(item => item.label);
+  };
+  assert.ok((await complete('import ')).includes('points'));
+  const installed = await complete('import points as p\np.');
+  assert.ok(installed.includes('total') && !installed.includes('secret'));
+  await exec(process.env.TARA_BIN, ['uninstall', 'points'], { cwd: folder });
+  assert.ok(!(await complete('import ')).includes('points'));
   const moduleFile = path.join(folder, 'players.tara');
   await fs.writeFile(moduleFile, 'func hidden(){} public func bonus(n:int):int{return n+1} public native "scores" func score(n:int):int');
   await replace('import players as team\nshow(team.');

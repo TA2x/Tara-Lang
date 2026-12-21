@@ -35,6 +35,13 @@ fn save(destination: &Path, bytes: &[u8]) -> io::Result<()> {
 
 fn main() {
     let mut args: Vec<String> = env::args().collect();
+    if args.get(1).is_some_and(|cmd| cmd == "packages") {
+        if let Err(err) = packages::query(&args[2..]) {
+            eprintln!("Tara packages: {err}");
+            process::exit(1)
+        }
+        return;
+    }
     if args
         .get(1)
         .is_some_and(|cmd| matches!(cmd.as_str(), "install" | "list" | "update" | "uninstall"))

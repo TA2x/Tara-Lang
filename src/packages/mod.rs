@@ -328,6 +328,37 @@ fn snapshot(
     })
 }
 
+pub type Symbols = BTreeMap<String, &'static str>;
+
+/// Read-only editor protocol. Return direct names or just one module's public API.
+pub fn query(args: &[String]) -> Result<()> {
+    if !(1..=2).contains(&args.len()) {
+        return Err("usage: Tara packages <entry.tara> [package]".into());
+    }
+    let parent = Path::new(&args[0])
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."))
+        .canonicalize()?;
+    let mut names = Symbols::new();
+    if let Some(project) = Project::open(&parent)? {
+        if let Some(name) = args.get(1) {
+            if let Some(spec) = project.lock.dependencies.get(name) {
+                collision(&parent, name, spec)?;
+                names = crate::project::Sources::package_symbols(&project, &spec.origin())?;
+            }
+        } else {
+            for (name, spec) in &project.lock.dependencies {
+                if collision(&parent, name, spec).is_ok() {
+                    names.insert(name.clone(), "Module");
+                }
+            }
+        }
+    }
+    println!("{}", serde_json::to_string(&names)?);
+    Ok(())
+}
+
 fn list(root: &Path) -> Result<()> {
     let Some(project) = Project::open(root)? else {
         println!("No packages installed");

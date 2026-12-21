@@ -1,0 +1,20 @@
+import Scores
+from Testing import Equal, Fail
+
+func checkScore(line: String, expected: int): void {
+    try Scores.Parse(line) as score {
+        Equal(score, expected)
+    } catch message {
+        Fail(message)
+    }
+}
+
+checkScore("0", 0)
+checkScore(" 85 ", 85)
+checkScore("100", 100)
+
+try Scores.Parse("101") as score {
+    Fail("Accepted a score above 100")
+} catch message {
+    Equal(message, "Use a score from 0 to 100")
+}

@@ -1,6 +1,6 @@
 [Guide](README.md) / Language reference · [Commands and errors](tools.md)
 
-# Tara 0.15 language reference
+# Tara 0.15.1 language reference
 
 Use this page to look up syntax while writing a program. For complete
 examples, start with the [score report](README.md#build-a-score-report).
@@ -61,6 +61,17 @@ See [arithmetic](values.md#arithmetic) for promotion, rounding and overflow.
 The [standard library reference](standard.md) lists the six bundled
 modules, their signatures, error handling and operating costs. Normal
 imports prefer local files. A `std.` prefix selects a bundled module.
+Module names and members use PascalCase. They are ordinary identifiers,
+so you can use aliases. Built-ins keep their lowercase spellings.
+
+| Import | Public names |
+| --- | --- |
+| [`import IO`](standard.md#io) | `Input`, `ReadLine`, `Write` |
+| [`import File`](standard.md#file) | `Read`, `Write`, `Append`, `Exists` |
+| [`import Math`](standard.md#math) | `Pi`, `E`, `Min`, `Max`, `Clamp`, `Abs`, `Floor`, `Ceil`, `Round`, `Sqrt`, `Pow` |
+| [`import Strings`](standard.md#strings) | `Trim`, `Upper`, `Lower`, `Length`, `ByteCount`, `Contains`, `StartsWith`, `EndsWith`, `ParseInt`, `FromInt` |
+| [`import Collections`](standard.md#collections) | `Range`, `Sum`, `Contains`, `Reverse`, `Sort` |
+| [`import Testing`](standard.md#test-your-project) | `Equal`, `Expect`, `Fail` |
 
 ## Collection operations
 

@@ -1,4 +1,4 @@
-# The Tara 0.15 language guide
+# The Tara 0.15.1 language guide
 
 Tara runs a UTF-8 entry file from top to bottom. You can start with
 one line, add types to functions where they help, and compile a program to
@@ -7,6 +7,9 @@ portable bytecode when you want to share it.
 | I want to… | Read |
 | --- | --- |
 | Install Tara and run my first program | [Start here](#start-here) |
+| Build a real project with input, files and tests | [Interactive scorebook](scorebook.md) |
+| Update a project that uses `console.prompt` | [Library migration table](standard.md#updating-older-code) |
+| Set up completion, highlighting and tasks | [VS Code](../editors/vscode/README.md) |
 | Choose numeric widths and convert data | [Explicit types](values.md#explicit-types-and-constants) |
 | Work with numbers, strings and variables | [Values and expressions](values.md) |
 | Choose between paths or repeat work | [Control flow and scope](control-flow.md) |
@@ -22,9 +25,16 @@ portable bytecode when you want to share it.
 | Store, edit and share data efficiently | [Arrays, text and ownership](collections.md) |
 | Check a file, ship bytecode or fix an error | [Tools and diagnostics](tools.md) |
 | Look up a keyword, operator, built-in or syntax rule | [Language reference](reference.md) |
+| Inspect the binary format, verification and limits | [TVM bytecode](bytecode.md) |
 | Put everything together | [Build a score report](#build-a-score-report) |
 
-See [design principles and planned libraries](philosophy.md) for future work.
+### Library index
+
+[IO](standard.md#io) · [File](standard.md#file) · [Strings](standard.md#strings) ·
+[Math](standard.md#math) · [Collections](standard.md#collections) ·
+[Testing](standard.md#test-your-project)
+
+See [design principles](philosophy.md) and the [roadmap](roadmap.md) for future work.
 
 ## Start here
 
@@ -43,8 +53,19 @@ cd Tara-Lang
 cargo build --locked --release
 ```
 
-If you already have a 0.15 checkout, run just the build command from the
-repository root. Cargo creates two programs in `target/release`. **Tara**
+For an existing clone, save your changes first. From the repository root,
+update the branch and rebuild the compiler and runner together.
+
+```sh
+git fetch --prune origin
+git switch master
+git pull --ff-only
+cargo build --locked --release
+```
+
+This guide uses `IO.Input` and the other 0.15.1 library names. A previously
+built `target/debug` executable does not change during a release build.
+Cargo creates two programs in `target/release`. **Tara**
 reads source files and compiles them. **tvm** runs compiled files.
 
 ### Your first file
@@ -84,8 +105,8 @@ cargo run --locked --release -- hello.tara
 side and ends the line. The space after the comma in `"Hello, "` belongs
 to the string. Change the name and run the file again.
 
-**How to use the examples.** Each Tara code block in this guide is a
-separate program. Replace the contents of `hello.tara` with one example at
+**How to use the examples.** Each standalone Tara code block is a separate program.
+For multi-file projects, follow the filenames given in the chapter. Replace the contents of `hello.tara` with one example at
 a time. The next block shows its output. Examples labeled **Expected error**
 or **Runtime error** deliberately fail and explain the fix. Examples marked
 `# Interpreter only` use direct execution without a subcommand.

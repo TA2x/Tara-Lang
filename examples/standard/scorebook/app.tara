@@ -1,0 +1,15 @@
+import IO
+import File
+import Strings
+import Scores
+
+func saveScore(): void throws {
+    make line = try IO.Input("Score: ")
+    make score = try Scores.Parse(line)
+    try File.Append("scores.txt", Strings.FromInt(score) + "\n")
+    show("Saved ", score)
+}
+
+try saveScore() catch message {
+    show(message)
+}

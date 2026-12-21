@@ -175,10 +175,14 @@ After installing the extension, use **Tara: Select Compiler** to choose the
 [examples/comprehensive.tara](examples/comprehensive.tara) and use the
 editor’s Run or Build button to try the complete score report.
 
-## Explore Tara 0.15
+## Explore Tara 0.15.1
 
 The [standard library](docs/standard.md) ships with Tara. Import `IO`,
 `File`, `Math`, `Strings`, `Collections` or `Testing` directly.
+Start with [an interactive scorebook](docs/scorebook.md) to read, validate,
+save and test input. If you wrote code for 0.15.0, follow the
+[standard library migration table](docs/standard.md#updating-older-code).
+
 Run the [score example](examples/standard.tara) and its
 [tests](examples/standard/scores_test.tara) with no package setup.
 
@@ -189,7 +193,7 @@ Run the [score example](examples/standard.tara) and its
 
 Use `try File.Read("notes.txt")` in a throwing function or handle a
 failure with `catch`. The [notes example](examples/standard/notes.tara)
-uses `IO.Input("Note: ")` to read a line from the terminal and saves it.
+reads a line with `IO.Input("Note: ")` and saves it with `File.Append`.
 
 [Call a C or Rust library](docs/native.md) through an ordinary Tara module.
 The [native demo](examples/native/demo.tara) uses `NativeMath.Sqrt(81.0)` and
@@ -259,7 +263,7 @@ for upcoming work on the package manager.
 | Keywords, grammar, built-ins, and operation costs | [Language reference](docs/reference.md) |
 | Bytecode layout, verification, and execution limits | [TVM bytecode reference](docs/bytecode.md) |
 
-Tara 0.15 runs scripts and multi-file projects. Borrowed views stay within the function that creates them. Captures and
+Tara 0.15.1 runs scripts and multi-file projects. Borrowed views stay within the function that creates them. Captures and
 higher-order functions currently require the interpreter. See
 [which programs compile to TVM](docs/tools.md#which-programs-can-i-compile)
 and the [current language limits](docs/reference.md#scope-of-this-version).

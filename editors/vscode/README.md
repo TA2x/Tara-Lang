@@ -95,7 +95,9 @@ Tara reports `E4102` in the Problems panel because assigning `scores` to
 
 Type `import ` to suggest the six [standard modules](https://github.com/TA2x/Tara-Lang/blob/master/docs/standard.md).
 After `import IO`, type `IO.` to choose `Input`, `ReadLine` or `Write`.
-For instance, `import Strings as s` makes `s.` suggest `Upper`, `Trim` and
+The [scorebook project](https://github.com/TA2x/Tara-Lang/blob/master/docs/scorebook.md)
+walks through entering numbers, saving a file and testing the result.
+Using `import Strings as s` makes `s.` suggest `Upper`, `Trim` and
 other text operations. Type `std.Math` to select the bundled math module
 even beside a local `Math.tara`. Use **Tara: Run Test File** for the
 active test. The task runs from the directory containing that file.
@@ -208,6 +210,10 @@ save the current file first and display results in a task terminal.
 | Build Bytecode (tools button) | Write or replace `scores.tbc` next to `scores.tara` |
 | Run File on TVM | Compile and run the current source in memory |
 | Show Intermediate Representation | Print the checked IR |
+| Run Test File | Save and run the active test file. Standard input is closed. |
+| Review Native Libraries | Check and list the required native builds without loading them. |
+| Trust Reviewed Libraries for File | Load reviewed builds, verify signatures and save approval for this entry. |
+| Revoke Library Trust for File | Remove the saved approval for this entry. |
 
 Some programs require the interpreter. See the
 [execution modes](https://github.com/TA2x/Tara-Lang/blob/master/docs/tools.md#choose-an-execution-mode)

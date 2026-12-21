@@ -12,7 +12,7 @@ The tables below abbreviate the paths to the two programs.
 
 `cargo build` without `--release` writes separate binaries to
 `target/debug`. Rebuild the version you actually invoke after switching
-branches. The [installation instructions](README.md#start-here) target 0.15.
+branches. The [installation instructions](README.md#start-here) target 0.15.1.
 
 ## Choose an execution mode
 
@@ -272,6 +272,8 @@ or recursive call that never stops.
 | Symptom | Action |
 | --- | --- |
 | PowerShell cannot find `Tara.exe` | Use `.\target\release\Tara.exe` from the repository root after a release build |
+| `console` or `prompt` fails to resolve | Update to `IO.Input`. Check the [migration table](standard.md#updating-older-code) for the remaining names. |
+| `IO` fails to resolve | Rebuild from `master`. Check `Get-Command Tara` in PowerShell or `command -v Tara` in a shell, then select the same binary in VS Code. |
 | Usage only lists `check` and `ir` | Run `git switch master`, then `git pull --ff-only` and `cargo build --locked --release`. Use the new binary in `target/release` |
 | Cargo cannot find `Cargo.toml` | Change into the `Tara-Lang` repository directory |
 | Native package requires explicit trust | [Review and approve the build](native.md#review-once-and-run) before running |

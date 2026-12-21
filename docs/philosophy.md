@@ -38,7 +38,7 @@ developer predict the lifetime and cost of the second?
 ## Imports should look familiar
 
 [Local project files](modules.md) and [standard modules](standard.md) use
-these four forms. Keep them for future installed dependencies. No mandatory `std.` prefix. A dotted path follows a module
+these four forms. [Installed packages](packages.md) use the same forms. No mandatory `std.` prefix. A dotted path follows a module
 hierarchy. For example, `utils.graphics` can refer to `utils/graphics.tara`.
 
 ```text
@@ -72,20 +72,20 @@ Imports should never install dependencies or execute an installer.
 
 ## Package management without a dedicated server
 
-Keep package management in the Tara CLI. Start with local directories and
-GitHub repositories. The first external install creates `tara.toml` and
+The [Tara CLI](packages.md) installs libraries from local directories and
+public GitHub repositories. The first external install creates `tara.toml` and
 `tara.lock` automatically. Commit both files for reproducible builds.
 Resolve dependencies per project and share a local cache of immutable
 downloads. A cache entry alone never makes a package visible to a project.
 
 ```text
-tara install ./my_library
-tara install owner/library
-tara install owner/library@1.2.0
-tara install
-tara list
-tara update library
-tara uninstall library
+Tara install ./my_library
+Tara install owner/library
+Tara install owner/library@1.2.0
+Tara install
+Tara list
+Tara update library
+Tara uninstall library
 ```
 
 Record the source, resolved commit and integrity digest for each dependency,
@@ -106,7 +106,7 @@ preserve the CLI and existing lockfiles.
 Tara 0.14 ships [ABI v1](native.md). It supports borrowed input strings,
 bounded output strings, scalars and checked errors. The caller uses normal
 imports. Authors can start with the C header or standalone Rust adapter.
-Persistent handles, generated bindings and package installation remain
+Persistent handles, generated bindings and automatic native builds remain
 future work.
 
 Tara owns the standard library's public API, behavior, documentation and

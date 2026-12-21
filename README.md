@@ -76,7 +76,7 @@ first build. Run these commands in PowerShell or a Linux
 or macOS terminal.
 
 ```sh
-git clone --branch master https://github.com/TA2x/Tara-Lang.git
+git clone --branch integration/tara-0.16 https://github.com/TA2x/Tara-Lang.git
 cd Tara-Lang
 cargo build --locked --release
 cargo run --locked --release -- examples/demo.tara
@@ -175,7 +175,29 @@ After installing the extension, use **Tara: Select Compiler** to choose the
 [examples/comprehensive.tara](examples/comprehensive.tara) and use the
 editor’s Run or Build button to try the complete score report.
 
-## Explore Tara 0.15.2
+## Install a package
+
+The [package manager](docs/packages.md) is part of Tara. Install local
+libraries or public GitHub releases, then use ordinary imports such as
+`import scores`. Tara checks the library before committing changes to
+`tara.toml` and `tara.lock`. Use `Tara update scores` to refresh a snapshot.
+
+Try the [included project](examples/packages/) after the release build.
+These commands work in PowerShell and Unix shells from the repository root.
+
+```sh
+cd examples/packages
+cargo run --release --locked -- install --locked --offline
+cargo run --release --locked -- run app.tara
+cargo run --release --locked -- test
+cd ../..
+```
+
+The app prints `85`. Running and building stay offline. A pure Tara
+package compiles into the caller's bytecode, so the receiving machine
+needs only TVM.
+
+## Explore Tara 0.16.0
 
 The [standard library](docs/standard.md) ships with Tara. Import `io`,
 `file`, `math`, `strings`, `collections` or `testing` directly.
@@ -243,7 +265,7 @@ Choose the width of a whole array with `make pixels: Array<uint8> = array(0, 255
 A million such values use one million bytes of element data. A borrowed slice
 shares those bytes and a clone copies just its selected range. Try
 [packed.tara](examples/packed.tara) or see the [roadmap](docs/roadmap.md)
-for upcoming work on the package manager.
+for upcoming work on functions and iterators.
 
 | Topic | Where to start |
 | --- | --- |
@@ -254,6 +276,7 @@ for upcoming work on the package manager.
 | Type parameters, constraints and specialization | [Generics](docs/generics.md) |
 | Inheritance, abstract classes, virtual methods and traits | [Share behavior](docs/inheritance.md) |
 | Console, files, text, math, collection algorithms and tests | [Standard library](docs/standard.md) |
+| Install, pin and update dependencies | [Package guide](docs/packages.md) · [Example](examples/packages/) |
 | C and Rust libraries | [Native packages and trust](docs/native.md) · [Example](examples/native/) |
 | Local files, imports and visibility | [Modules](docs/modules.md) · [Example](examples/modules/) |
 | Missing values, errors and payloads | [Checked errors, Result and Option](docs/results.md) |
@@ -263,7 +286,7 @@ for upcoming work on the package manager.
 | Keywords, grammar, built-ins, and operation costs | [Language reference](docs/reference.md) |
 | Bytecode layout, verification, and execution limits | [TVM bytecode reference](docs/bytecode.md) |
 
-Tara 0.15.2 runs scripts and multi-file projects. Borrowed views stay within the function that creates them. Captures and
+Tara 0.16.0 runs scripts and multi-file projects. Borrowed views stay within the function that creates them. Captures and
 higher-order functions currently require the interpreter. See
 [which programs compile to TVM](docs/tools.md#which-programs-can-i-compile)
 and the [current language limits](docs/reference.md#scope-of-this-version).

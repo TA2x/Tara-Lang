@@ -4,7 +4,7 @@ See [Tara’s design principles and library plan](philosophy.md) for the decisio
 
 Tara supports procedural, object-oriented, functional, and generic programming
 as a design goal. The [language reference](reference.md) describes the syntax
-available in 0.15. Later entries here are plans, and their order may change.
+available in 0.16. Later entries here are plans, and their order may change.
 
 ## 0.6 · Scalar types and function signatures
 
@@ -97,11 +97,18 @@ declarations and their TVM implementations. The [migration table](standard.md#up
 each rename. The [scorebook tutorial](scorebook.md) combines terminal
 input, local modules, tests and file storage.
 
-## 0.16 onward · Libraries and production readiness
+## 0.16 · Packages
+
+[Install a package](packages.md) from a directory or a public GitHub
+release. Tara checks the graph, pins each source in `tara.lock`, verifies
+cached snapshots and completes imports in VS Code. The
+[score parser example](../examples/packages/) runs without a registry.
+See [performance measurements](packages.md#measure-the-cost).
+
+## 0.17 onward · Libraries and production readiness
 
 | Milestone | Focus |
 | --- | --- |
-| 0.16 | Integrated package manager, local and Git dependencies, lockfiles and a shared cache |
 | 0.17 | Lambdas, closures, first-class functions on TVM and lazy iterators |
 | 0.18 | Concurrency and asynchronous programming with explicit ownership rules |
 | 0.19 | Networking, HTTP, JSON and database integration |

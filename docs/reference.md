@@ -1,6 +1,6 @@
 [Guide](README.md) / Language reference · [Commands and errors](tools.md)
 
-# Tara 0.15.2 language reference
+# Tara 0.16.0 language reference
 
 Use this page to look up syntax while writing a program. For complete
 examples, start with the [score report](README.md#build-a-score-report).
@@ -247,11 +247,10 @@ capacity, descriptors, stacks and other allocations. See
 
 ## Scope of this version
 
-A program has one `.tara` entry file and optional local modules.
+A program has one `.tara` entry file and optional local modules or [installed packages](packages.md).
 [Native adapters](native.md) require a trusted build for each target.
-Installed packages,
-multiple base classes, nested structs, nested payload enums, binary file I/O
-and native executable generation are outside 0.15. The compiler emits
+Multiple base classes, nested structs, nested payload enums, binary file I/O
+and native executable generation are outside 0.16. The compiler emits
 portable `.tbc` files. For the distribution format, see the
 [TBC 1.0 specification](bytecode.md#wire-format) and
 [TBC extensions](bytecode.md#tbc-11-extension).

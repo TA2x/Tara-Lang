@@ -34,6 +34,10 @@ def build(directory):
     # source, lockfile or package cache. They run it with the ordinary TVM.
     with tempfile.TemporaryDirectory() as home:
         project = Path("examples/packages").resolve()
+        guide = Path("docs/packages.md").read_text(encoding="utf8")
+        for name in ("tara.toml", "libs/scores/lib.tara", "app.tara"):
+            if (project / name).read_text(encoding="utf8").strip() not in guide:
+                raise SystemExit(f"update the package guide to match {name}")
         env = dict(os.environ, TARA_HOME=home)
         artifact = directory / "packages.tbc"
         for args in [["install", "--locked", "--offline"], ["test"],

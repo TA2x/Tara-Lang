@@ -3,7 +3,7 @@
 # Tara standard library
 
 Save this as `hello.tara` and run `Tara run hello.tara` with
-[Tara 0.15.2](README.md#start-here). Enter a name and press Enter.
+[Tara 0.16.0](README.md#start-here). Enter a name and press Enter.
 
 ```text
 import io
@@ -486,7 +486,7 @@ boundaries as they are, without adding underscores.
   and `words.bytecount`. Keep external package names and ABI symbols
   exactly as the adapter defines them.
 - Rebuild the compiler, select it in [VS Code](../editors/vscode/README.md)
-  with extension 0.11.2 and run `Tara check app.tara`. Run `Tara test`
+  with extension 0.12.0 and run `Tara check app.tara`. Run `Tara test`
   if the project has tests. Rebuild edited sources with `Tara build app.tara`.
   The [TBC 1.9](bytecode.md#tbc-19-extension) service IDs are unchanged.
   Previously compiled programs still run on the new TVM.

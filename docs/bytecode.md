@@ -7,7 +7,7 @@ Tara compiles an entry file and its imports into a portable binary with the exte
 execution. The file contains no host pointers, native memory offsets or source
 paths. The bytecode version is independent of the language version.
 
-Tara 0.15 writes the lowest required version. The original scalar operations
+Tara 0.16 writes the lowest required version. The original scalar operations
 use TBC 1.0, text and `int64` arrays use [TBC 1.1](#tbc-11-extension), and fixed-width
 numbers, casts and characters use [TBC 1.2](#tbc-12-extension). Other array types
 require [TBC 1.3](#tbc-13-extension). Structs require [TBC 1.4](#tbc-14-extension). Classes and weak references use [TBC 1.5](#tbc-15-extension). Inheritance, abstract types and dispatch use [TBC 1.6](#tbc-16-extension).
@@ -25,7 +25,7 @@ type arguments. The body can still use ordinary dispatch through a trait.
 
 ## Linking local modules
 
-[Local imports](modules.md) require no new instructions or header fields.
+[Local imports](modules.md) and [installed packages](packages.md) use the same instructions and header fields. Package metadata stays in the compiler.
 The compiler assigns each file a stable ID in dependency order. Qualified
 debug names such as `m0::step` contain no filesystem paths. Aliases resolve
 to the same declaration. The VM receives direct call indices or existing

@@ -130,6 +130,15 @@ An imported file checked separately becomes the root of its own project.
 The VS Code extension checks unsaved entry text and reads dependencies
 from disk. Save edits in imported modules before checking the entry.
 
+### Installed packages
+
+[Tara packages](packages.md) add a project-level map of direct import names.
+The nearest `tara.toml` selects the project. Inside an installed package,
+each local import starts beside its own `lib.tara`. Clients can import the
+package's public declarations by name. They cannot import its internal
+files or undeclared dependencies. For a folder of live project files,
+continue using local imports.
+
 ## What belongs in a module
 
 - Export functions, literal constants, structs, enums, classes, abstract
@@ -160,6 +169,7 @@ from disk. Save edits in imported modules before checking the entry.
 | `E4702` | Look for a cycle. The project can contain 1,024 files and 64 active files per chain. |
 | `E4703` | Check spelling and add `public` to the declaration you intend to share. |
 | `E4704` | Choose an unused name with `as`. An import reserves its name in that file. |
+| `E4706` | Check package aliases, manifests and cache. Restore a pinned package with `Tara install --locked`. |
 | `E4705` | Move execution to a function or the entry file. Use a literal for exported constants. |
 
 ## Distribution and performance

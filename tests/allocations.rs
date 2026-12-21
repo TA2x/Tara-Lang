@@ -598,3 +598,57 @@ fn collection_algorithms_reuse_one_buffer() {
     assert_eq!(once, measure(1000));
     println!("1 and 1000 passes: {once:?}");
 }
+
+#[test]
+fn installed_package_and_local_module_have_identical_execution_cost() {
+    use std::{fs, process::Command};
+    let dir = tempfile::tempdir().unwrap();
+    let compile = |installed: bool| {
+        let root = dir
+            .path()
+            .join(if installed { "installed" } else { "local" });
+        fs::create_dir(&root).unwrap();
+        let run = |args: &[&str]| {
+            let out = Command::new(env!("CARGO_BIN_EXE_Tara"))
+                .args(args)
+                .env("TARA_HOME", dir.path().join("cache"))
+                .current_dir(&root)
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "{}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+        };
+        fs::write(
+            root.join("app.tara"),
+            include_str!("../examples/packages/app.tara"),
+        )
+        .unwrap();
+        let library = include_str!("../examples/packages/libs/scores/lib.tara");
+        if installed {
+            fs::create_dir(root.join("scores")).unwrap();
+            fs::write(root.join("scores/lib.tara"), library).unwrap();
+            run(&["install", "./scores"]);
+        } else {
+            fs::write(root.join("scores.tara"), library).unwrap();
+        }
+        run(&["build", "app.tara"]);
+        let bytes = fs::read(root.join("app.tbc")).unwrap();
+        let program = verify(decode(&bytes).unwrap()).unwrap();
+        HEAP.with(|m| m.set(Some((0, 0))));
+        let counts = count(&program, false);
+        let (live, peak) = HEAP.with(|m| m.take().unwrap());
+        assert_eq!(live, 0);
+        (bytes, counts, peak)
+    };
+    let baseline = compile(false);
+    assert_eq!(baseline, compile(true));
+    println!(
+        "local and installed: {} TBC bytes, {} allocations, {} peak live heap bytes",
+        baseline.0.len(),
+        baseline.1.allocations,
+        baseline.2
+    );
+}

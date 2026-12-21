@@ -207,3 +207,69 @@ fn editor_queries_are_scoped_and_read_only() {
     );
     assert_eq!(before, app.read("tara.lock"));
 }
+
+#[test]
+fn malformed_locks_cannot_silently_replace_the_project() {
+    let app = App::new();
+    app.put("lib/lib.tara", "public const n=3");
+    app.ok(&["install", "./lib"]);
+    app.put("app.tara", "import lib\nshow(lib.n)");
+    let lock = app.read("tara.lock");
+    app.put("tara.toml", "[dependencies]\nother={path='lib'}");
+    app.error(&["install", "--locked"], "out of date");
+    app.error(&["check", "app.tara"], "E4706");
+    assert_eq!(app.read("tara.lock"), lock);
+    let mut parsed: serde_json::Value = serde_json::from_slice(&lock).unwrap();
+    parsed["packages"]["path:lib"]["files"]["lib.tara"] = "../escape".into();
+    app.put("tara.lock", &parsed.to_string());
+    app.error(&["install", "--locked"], "invalid");
+    app.put("tara.lock", "{");
+    app.error(&["check", "app.tara"], "invalid tara.lock");
+}
+
+#[test]
+fn limits_and_native_approval_apply_to_installed_modules() {
+    let app = App::new();
+    app.put("big/lib.tara", "");
+    fs::File::create(app.0.path().join("big/large.tara"))
+        .unwrap()
+        .set_len(4 * 1024 * 1024 + 1)
+        .unwrap();
+    app.error(&["install", "./big"], "at most");
+    app.put(
+        "binding/lib.tara",
+        "public native \"adapter\" func answer():int",
+    );
+    assert!(app.ok(&["install", "./binding"]).contains("adapter"));
+    app.put(
+        "demo.tara",
+        "import binding\nshow(\"started\")\nshow(binding.answer())",
+    );
+    app.ok(&["build", "demo.tara"]);
+    let out = app.run(&["run", "demo.tara"]);
+    assert!(!out.status.success() && out.stdout.is_empty());
+    assert!(!app.0.path().join("home/trust-v1").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn links_cannot_escape_snapshots() {
+    let app = App::new();
+    app.put("libs/lib.tara", "public const n=1");
+    app.put("host.tara", "public const secret=7");
+    std::os::unix::fs::symlink("../host.tara", app.0.path().join("libs/helper.tara")).unwrap();
+    app.error(&["install", "./libs"], "links");
+}
+
+#[test]
+fn graph_depth_is_bounded() {
+    let app = App::new();
+    for i in 0..65 {
+        app.put(&format!("p{i}/lib.tara"), "");
+        app.put(
+            &format!("p{i}/tara.toml"),
+            &format!("[dependencies]\nchild={{path='../p{}'}}", i + 1),
+        );
+    }
+    app.error(&["install", "./p0"], "64 levels");
+}

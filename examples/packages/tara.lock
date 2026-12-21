@@ -1,0 +1,17 @@
+{
+  "format": 1,
+  "dependencies": {
+    "scores": {
+      "path": "libs/scores"
+    }
+  },
+  "packages": {
+    "path:libs/scores": {
+      "digest": "df438d096fbcbf6ddebf0bc0ca6a71cc59d78a10dc421afdf4a155a4b4c1e579",
+      "files": {
+        "lib.tara": "41026b14be6a187dc51c333fc91a5b7a84a58ccf98d62a899a9811d59cd8e985"
+      },
+      "dependencies": {}
+    }
+  }
+}

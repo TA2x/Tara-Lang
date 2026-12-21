@@ -1,0 +1,2 @@
+[dependencies]
+scores = { path = "libs/scores" }

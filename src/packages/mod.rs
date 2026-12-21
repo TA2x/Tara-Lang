@@ -144,7 +144,7 @@ struct Package {
     dependencies: Dependencies,
 }
 
-#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 struct Lock {
     format: u32,
@@ -175,6 +175,7 @@ fn discover(dir: &Path) -> Result<Option<PathBuf>> {
     Ok(None)
 }
 
+#[derive(Clone)]
 pub struct Project {
     root: PathBuf,
     lock: Lock,

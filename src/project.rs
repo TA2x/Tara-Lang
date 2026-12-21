@@ -8,6 +8,7 @@ use crate::{
     parser::Parser,
 };
 use std::{
+    borrow::Cow,
     collections::HashMap,
     fs,
     path::{Path, PathBuf},
@@ -37,24 +38,7 @@ pub struct Sources(pub Vec<File>);
 impl Sources {
     pub fn load(path: &str, text: String) -> Result<Self, String> {
         let entry = Path::new(path);
-        let parent = entry
-            .parent()
-            .filter(|p| !p.as_os_str().is_empty())
-            .unwrap_or(Path::new("."));
-        let projects = if matches!(Lexer::new(&text).next_token().kind,crate::token::TokenKind::Identifier(ref word) if matches!(word.as_ref(),"import"|"from"))
-        {
-            let root = parent.canonicalize().map_err(|e| e.to_string())?;
-            Project::open(&root).map_err(|e| {
-                Diagnostic::new("E4706", Span { start: 0, end: 0 }, e.to_string())
-                    .render(path, &text)
-            })?
-        } else {
-            None
-        };
-        let mut loader = Loader {
-            project: projects.as_ref(),
-            ..Default::default()
-        };
+        let mut loader = Loader::default();
         loader.visit(entry, text, 0, None, None)?;
         Ok(loader.sources)
     }
@@ -64,7 +48,7 @@ impl Sources {
         id: &str,
     ) -> Result<crate::packages::Symbols, String> {
         let mut loader = Loader {
-            project: Some(project),
+            project: Some(Cow::Borrowed(project)),
             ..Default::default()
         };
         let index = loader.package(id, "lib.tara", 1)?;
@@ -77,7 +61,7 @@ impl Sources {
 
     pub fn validate_packages(project: &Project) -> Result<(), String> {
         let mut loader = Loader {
-            project: Some(project),
+            project: Some(Cow::Borrowed(project)),
             ..Default::default()
         };
         for id in project.origins() {
@@ -115,7 +99,7 @@ impl Sources {
 
 #[derive(Default)]
 struct Loader<'a> {
-    project: Option<&'a Project>,
+    project: Option<Cow<'a, Project>>,
     bundled: HashMap<(String, String), Option<usize>>,
     package_bytes: usize,
     root: PathBuf,
@@ -141,6 +125,7 @@ impl Loader<'_> {
         self.bundled.insert(pair.clone(), None);
         let source = self
             .project
+            .as_deref()
             .unwrap()
             .source(id, key)
             .map_err(|e| e.to_string())?;
@@ -176,6 +161,11 @@ impl Loader<'_> {
                 .filter(|p| !p.as_os_str().is_empty())
                 .unwrap_or(Path::new("."));
             self.root = parent.canonicalize().map_err(|e| format!("{label}: {e}"))?;
+            self.project = Project::open(&self.root)
+                .map_err(|err| {
+                    Diagnostic::new("E4706", imports[0].span, err.to_string()).render(&label, &text)
+                })?
+                .map(Cow::Owned);
             // A check from stdin may refer to a file that hasn't been saved yet.
             self.seen.insert(
                 path.canonicalize()
@@ -187,7 +177,7 @@ impl Loader<'_> {
             let fail = |code, message: String| {
                 Diagnostic::new(code, import.span, message).render(&label, &text)
             };
-            if let Some(project) = self.project {
+            if let Some(project) = self.project.as_deref() {
                 if let Some((id, key)) = project
                     .resolve(owner, &import.path, &self.root)
                     .map_err(|e| fail("E4706", e.to_string()))?
@@ -253,7 +243,11 @@ impl Loader<'_> {
                 }
                 missing(error)
             })?;
-            if self.project.is_some_and(|p| p.contains_source(&target)) {
+            if self
+                .project
+                .as_deref()
+                .is_some_and(|p| p.contains_source(&target))
+            {
                 return Err(fail(
                     "E4706",
                     "package internals are private. Import the installed package by name".into(),

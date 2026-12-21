@@ -1,5 +1,7 @@
 """Compile on Linux, then compare identical artifacts on source-free runners."""
 import hashlib
+import os
+import tempfile
 import json
 from pathlib import Path
 import subprocess
@@ -28,6 +30,16 @@ def build(directory):
         expected = run(compiler, path)
         run(compiler, "build", path, "-o", artifact)
         manifest[artifact.name] = [digest(artifact.read_bytes()), digest(expected)]
+    # The Windows and macOS jobs receive this artifact without any Tara
+    # source, lockfile or package cache. They run it with the ordinary TVM.
+    with tempfile.TemporaryDirectory() as home:
+        project = Path("examples/packages").resolve()
+        env = dict(os.environ, TARA_HOME=home)
+        artifact = directory / "packages.tbc"
+        for args in [["install", "--locked", "--offline"], ["test"],
+                     ["build", "app.tara", "-o", artifact.resolve()]]:
+            subprocess.run([compiler, *args], cwd=project, env=env, check=True)
+        manifest[artifact.name] = [digest(artifact.read_bytes()), digest(b"85\n")]
     if len(manifest) < 9 or "collections.tbc" not in manifest:
         raise SystemExit("missing examples")
     (directory / "manifest.json").write_text(json.dumps(manifest), encoding="utf8")
@@ -38,7 +50,7 @@ def test(directory):
         raise SystemExit("unexpected Tara source on runtime host")
     runner = Path("target/release/tvm.exe" if sys.platform == "win32" else "target/release/tvm")
     manifest = json.loads((directory / "manifest.json").read_text(encoding="utf8"))
-    if len(manifest) < 9 or "collections.tbc" not in manifest:
+    if len(manifest) < 9 or not {"collections.tbc", "packages.tbc"} <= manifest.keys():
         raise SystemExit("missing artifacts")
     for name, (bytecode, expected) in manifest.items():
         path = directory / name

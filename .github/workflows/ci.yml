@@ -30,6 +30,24 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  packages:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: cargo +stable test --locked --test packages
+      - name: Restore and run the checked-in package example
+        working-directory: examples/packages
+        run: |
+          cargo +stable run --locked -- install --locked --offline
+          cargo +stable run --locked -- test
+          cargo +stable run --locked -- run app.tara
+
   portable:
     needs: rust
     strategy:

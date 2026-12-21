@@ -112,3 +112,30 @@ impl Writer {
         Ok(())
     }
 }
+
+#[test]
+fn interrupted_pair_is_recovered_at_every_write_boundary() {
+    for written in 0..=2 {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let guard = fs::File::create(root.join("guard")).unwrap();
+        let writer = Writer {
+            root: root.into(),
+            journal: root.join("journal"),
+            _guard: guard,
+        };
+        fs::write(root.join("tara.toml"), "# previous").unwrap();
+        let data = ["[dependencies]", "{}"];
+        let record = Record {
+            before: current(root).unwrap(),
+            after: data.map(|s| hash(s.as_bytes())),
+        };
+        atomic(&writer.journal, &serde_json::to_vec(&record).unwrap()).unwrap();
+        for i in 0..written {
+            atomic(&root.join(NAMES[i]), data[i].as_bytes()).unwrap()
+        }
+        writer.rollback().unwrap();
+        assert_eq!(current(root).unwrap(), record.before);
+        assert!(!writer.journal.exists());
+    }
+}

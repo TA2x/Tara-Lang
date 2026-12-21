@@ -21,10 +21,9 @@ impl Lock {
             if store::index_hash(&pkg.files)? != pkg.digest {
                 return Err(format!("tara.lock integrity mismatch for {id}").into());
             }
-            for name in pkg.dependencies.keys() {
-                if pkg.files.keys().any(|file| {
-                    file == &format!("{name}.tara") || file.starts_with(&format!("{name}/"))
-                }) {
+            for file in pkg.files.keys() {
+                let name = file.split('/').next().unwrap().trim_end_matches(".tara");
+                if pkg.dependencies.contains_key(name) {
                     return Err(format!(
                         "'{name}' conflicts with a local module in {id}. Rename the dependency"
                     )

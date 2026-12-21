@@ -1,5 +1,6 @@
 //! Compiler-side package management. Only explicit package commands can write
 //! metadata or populate the cache. TVM never needs this module.
+mod graph;
 mod store;
 mod transaction;
 use serde::{Deserialize, Serialize};
@@ -72,13 +73,34 @@ fn alias(name: &str) -> Result<()> {
 }
 
 fn dependencies(text: &str) -> Result<Dependencies> {
+    scoped_dependencies(text, "")
+}
+
+fn scoped_dependencies(text: &str, base: &str) -> Result<Dependencies> {
     if text.len() > store::MANIFEST {
         return Err("tara.toml exceeds 256 KiB".into());
     }
-    let manifest: Manifest =
+    let mut manifest: Manifest =
         toml_edit::de::from_str(text).map_err(|e| format!("tara.toml: {e}"))?;
-    for (name, spec) in &manifest.dependencies {
+    for (name, spec) in &mut manifest.dependencies {
         alias(name)?;
+        let mut parts = base
+            .split('/')
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>();
+        for part in spec.path.split('/') {
+            match part {
+                "." => {}
+                ".." => {
+                    parts
+                        .pop()
+                        .ok_or("expected a relative path inside the project")?;
+                }
+                value if store::component(value) => parts.push(value),
+                _ => return Err("invalid relative package path".into()),
+            }
+        }
+        spec.path = parts.join("/");
         spec.validate()?
     }
     Ok(manifest.dependencies)
@@ -109,27 +131,6 @@ impl Lock {
         lock.validate()?;
         Ok(lock)
     }
-    fn validate(&self) -> Result<()> {
-        if self.format != 1 {
-            return Err("unsupported tara.lock format".into());
-        }
-        for (name, spec) in &self.dependencies {
-            alias(name)?;
-            spec.validate()?;
-            if !self.packages.contains_key(&spec.origin()) {
-                return Err("incomplete tara.lock. Run Tara install".into());
-            }
-        }
-        for pkg in self.packages.values() {
-            if store::index_hash(&pkg.files)? != pkg.digest {
-                return Err("tara.lock integrity mismatch".into());
-            }
-            if !pkg.dependencies.is_empty() {
-                return Err("nested dependencies require graph resolution".into());
-            }
-        }
-        Ok(())
-    }
 }
 
 fn discover(dir: &Path) -> Result<Option<PathBuf>> {
@@ -145,6 +146,7 @@ fn discover(dir: &Path) -> Result<Option<PathBuf>> {
 }
 
 pub struct Project {
+    root: PathBuf,
     lock: Lock,
     cache: PathBuf,
 }
@@ -162,9 +164,17 @@ impl Project {
             return Err("tara.lock is out of date. Run Tara install".into());
         }
         Ok(Some(Self {
+            root,
             lock,
             cache: store::home()?.join("blobs"),
         }))
+    }
+    pub fn contains_source(&self, target: &Path) -> bool {
+        self.lock
+            .packages
+            .keys()
+            .filter_map(|id| id.strip_prefix("path:"))
+            .any(|path| target.starts_with(self.root.join(path)))
     }
     pub fn origins(&self) -> impl Iterator<Item = &String> {
         self.lock.packages.keys()
@@ -219,9 +229,19 @@ fn collision(root: &Path, name: &str, spec: &Spec) -> Result<()> {
     Ok(())
 }
 
+fn edges(files: &BTreeMap<String, String>, spec: &Spec, cache: &Path) -> Result<Dependencies> {
+    match files.get("tara.toml") {
+        None => Ok(Dependencies::new()),
+        Some(key) => scoped_dependencies(&store::blob(cache, key)?, &spec.path),
+    }
+}
+
 fn snapshot(root: &Path, spec: &Spec, cache: &Path, old: Option<&Package>) -> Result<Package> {
     if let Some(old) = old {
         if old.files.values().all(|h| store::blob(cache, h).is_ok()) {
+            if old.dependencies != edges(&old.files, spec, cache)? {
+                return Err("locked dependencies differ from package manifest".into());
+            }
             return Ok(old.clone());
         }
     }
@@ -230,10 +250,7 @@ fn snapshot(root: &Path, spec: &Spec, cache: &Path, old: Option<&Package>) -> Re
     if old.is_some_and(|p| p.digest != digest) {
         return Err("source differs from locked snapshot. Review and run Tara update".into());
     }
-    let dependencies = match snap.files.get("tara.toml") {
-        None => Dependencies::new(),
-        Some(key) => dependencies(&store::blob(cache, key)?)?,
-    };
+    let dependencies = edges(&snap.files, spec, cache)?;
     Ok(Package {
         digest,
         files: snap.files,
@@ -241,41 +258,24 @@ fn snapshot(root: &Path, spec: &Spec, cache: &Path, old: Option<&Package>) -> Re
     })
 }
 
-fn resolve(
-    root: &Path,
-    deps: Dependencies,
-    cache: PathBuf,
-    previous: Option<&Lock>,
-    update: Option<&str>,
-) -> Result<Project> {
-    let mut packages = BTreeMap::new();
-    for (name, spec) in &deps {
-        collision(root, name, spec)?;
-        let id = spec.origin();
-        let old = previous
-            .and_then(|lock| lock.packages.get(&id))
-            .filter(|_| update != Some(name));
-        let pkg = snapshot(root, spec, &cache, old)
-            .map_err(|e| format!("package '{name}' ({id}): {e}"))?;
-        packages.insert(id, pkg);
-    }
-    let lock = Lock {
-        format: 1,
-        dependencies: deps,
-        packages,
-    };
-    lock.validate()?;
-    Ok(Project { lock, cache })
-}
-
 fn list(root: &Path) -> Result<()> {
     let Some(project) = Project::open(root)? else {
         println!("No packages installed");
         return Ok(());
     };
-    for (name, spec) in &project.lock.dependencies {
-        let id = spec.origin();
-        let pkg = &project.lock.packages[&id];
+    for (id, pkg) in &project.lock.packages {
+        let names = project
+            .lock
+            .dependencies
+            .iter()
+            .filter(|(_, s)| &s.origin() == id)
+            .map(|(name, _)| name.as_str())
+            .collect::<Vec<_>>();
+        let name = if names.is_empty() {
+            "(transitive)".into()
+        } else {
+            names.join(", ")
+        };
         let state = if pkg
             .files
             .values()
@@ -382,7 +382,7 @@ pub fn run(args: &[String]) -> Result<()> {
     }
     let cache = store::home()?.join("blobs");
     fs::create_dir_all(&cache)?;
-    let project = resolve(&root, deps, cache, previous.as_ref(), update)?;
+    let project = graph::resolve(&root, deps, cache, previous.as_ref(), update)?;
     crate::project::Sources::validate_packages(&project)?;
     if locked {
         if previous.as_ref() != Some(&project.lock) {

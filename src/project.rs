@@ -237,6 +237,12 @@ impl Loader<'_> {
                 }
                 missing(error)
             })?;
+            if self.project.is_some_and(|p| p.contains_source(&target)) {
+                return Err(fail(
+                    "E4706",
+                    "package internals are private. Import the installed package by name".into(),
+                ));
+            }
             if !target.starts_with(&self.root) || !target.is_file() {
                 return Err(fail(
                     "E4701",

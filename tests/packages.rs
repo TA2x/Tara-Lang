@@ -122,3 +122,69 @@ fn failed_install_preserves_previous_metadata() {
     app.put("host.tara", "public const n=1");
     app.error(&["install", "./libs/bad"], "inside path:");
 }
+
+#[test]
+fn diamond_shares_type_identity_and_isolates_scopes() {
+    let app = App::new();
+    app.put("libs/data/lib.tara", "public struct Point { x:int }");
+    for branch in ["left", "right"] {
+        app.put(
+            &format!("libs/{branch}/tara.toml"),
+            "[dependencies]\ndata={path='../data'}",
+        );
+    }
+    app.put(
+        "libs/left/lib.tara",
+        "from data import Point\npublic func point(): Point {return Point(5)}",
+    );
+    app.put("libs/right/lib.tara","from data import Point\nimport helper\npublic func value(p: Point): int {return p.x+helper.n}");
+    app.put("libs/right/helper.tara", "public const n=7");
+    app.put("helper.tara", "public const n=1");
+    app.put(
+        "app.tara",
+        "import left\nimport right\nshow(right.value(left.point()))",
+    );
+    app.ok(&["install", "./libs/left"]);
+    app.ok(&["install", "./libs/right"]);
+    assert_eq!(app.ok(&["run", "app.tara"]), "12\n");
+    let list = app.ok(&["list"]);
+    assert_eq!(list.matches("path:libs/data").count(), 1);
+    assert!(list.contains("transitive"));
+    app.put("app.tara", "import data");
+    app.error(&["check", "app.tara"], "E4701");
+    app.put("app.tara", "import libs.data.lib");
+    app.error(&["check", "app.tara"], "private");
+    app.put("app.tara", "import right.helper");
+    app.error(&["check", "app.tara"], "only lib.tara");
+    app.ok(&["uninstall", "left"]);
+    assert!(app.ok(&["list"]).contains("path:libs/data"));
+    app.ok(&["uninstall", "right"]);
+    assert!(!app.ok(&["list"]).contains("path:libs/data"));
+}
+
+#[test]
+fn graph_rejects_cycles_and_escaping_edges() {
+    let app = App::new();
+    app.put("libs/a/lib.tara", "");
+    app.put("libs/b/lib.tara", "");
+    app.put("libs/a/tara.toml", "[dependencies]\nb={path='../b'}");
+    app.put("libs/b/tara.toml", "[dependencies]\na={path='../a'}");
+    app.error(
+        &["install", "./libs/a"],
+        "path:libs/a -> path:libs/b -> path:libs/a",
+    );
+    app.put("libs/b/tara.toml", "[dependencies]\na={path='../../../a'}");
+    app.error(&["install", "./libs/a"], "inside the project");
+}
+
+#[test]
+fn concurrent_installs_keep_both_dependencies() {
+    let app = App::new();
+    app.put("libs/a/lib.tara", "public const n=1");
+    app.put("libs/b/lib.tara", "public const n=2");
+    let mut a = app.cmd().args(["install", "./libs/a"]).spawn().unwrap();
+    let mut b = app.cmd().args(["install", "./libs/b"]).spawn().unwrap();
+    assert!(a.wait().unwrap().success() && b.wait().unwrap().success());
+    app.put("app.tara", "import a\nimport b\nshow(a.n+b.n)");
+    assert_eq!(app.ok(&["run", "app.tara"]), "3\n");
+}

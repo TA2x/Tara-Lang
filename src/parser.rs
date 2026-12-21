@@ -5,6 +5,7 @@ use crate::lexer::Lexer;
 use crate::token::{Token, TokenKind};
 use std::rc::Rc;
 
+mod lambdas;
 mod modules;
 mod results;
 pub use modules::literal;
@@ -21,6 +22,7 @@ pub struct Parser<'src> {
     init_sizes: Vec<usize>,
     expansion_budget: usize,
     generics: Vec<TypeParameter>,
+    lambdas: Vec<Stmt>,
     returns: Option<Returns>,
     depth: usize,
 }
@@ -36,6 +38,7 @@ impl<'src> Parser<'src> {
             init_sizes: vec![],
             expansion_budget: 4 * 1024 * 1024,
             generics: vec![],
+            lambdas: vec![],
             returns: None,
             depth: 0,
         }
@@ -1218,7 +1221,10 @@ impl<'src> Parser<'src> {
                 self.advance();
                 continue;
             }
-            stmts.push(self.parse_stmt()?);
+            let start = self.lambdas.len();
+            let stmt = self.parse_stmt()?;
+            stmts.extend(self.lambdas.drain(start..));
+            stmts.push(stmt);
         }
         self.expect(TokenKind::RightBrace)?;
         Ok(stmts)
@@ -1233,6 +1239,9 @@ impl<'src> Parser<'src> {
     }
 
     fn parse_assignment_inner(&mut self) -> Result<Expr, Diagnostic> {
+        if self.lambda_prefix() {
+            return self.lambda();
+        }
         let lhs = self.parse_binary(1)?;
 
         let op = match self.peek_kind() {

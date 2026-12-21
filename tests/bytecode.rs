@@ -2787,3 +2787,41 @@ fn captured_operands_are_snapshots_and_views_cannot_escape() {
         failure(&c.invoke(TARA, &["check", "input.tara"]), "E4101");
     }
 }
+
+#[test]
+fn lambda_forms_and_nested_lexical_scopes() {
+    let c = Case::new(
+        r#"
+        func Apply(f,x){return f(x)}
+        make factor=3
+        make times=x => x*factor
+        show(Apply(times,5))
+        factor=4
+        show(times(5))
+        make add=(x,y)=>x+y
+        show(add(3,2))
+        make plus=x=>y=>x+y
+        make inc=plus(1)
+        show(inc(8))
+        make typed=func(x:int):int{return x*2}
+        show(typed(3)," ",Apply(x=>x*2,10))
+        make count=()=>{factor+=1 return factor}
+        show(count()," ",count())
+    "#,
+    );
+    let out = c.compare();
+    success(&out);
+    assert_eq!(out.stdout, b"15\n20\n5\n9\n6 20\n5 6\n");
+    for (source, diagnostic) in [
+        ("make f=(x,x)=>x", "duplicate parameter"),
+        ("make f=x=>unknown", "E2001"),
+        ("make f=x=>x+1 f(false)", "E4001"),
+        ("make f=()=>42 f(1)", "E4002"),
+        ("make f=func(x:int):bool{return x}", "E4001"),
+    ] {
+        failure(
+            &Case::new(source).invoke(TARA, &["check", "input.tara"]),
+            diagnostic,
+        );
+    }
+}

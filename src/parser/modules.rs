@@ -437,6 +437,7 @@ impl<'src> Parser<'src> {
             } else {
                 self.parse_stmt()?
             };
+            program.stmts.append(&mut self.lambdas);
             if public {
                 stmt.span = span;
             }

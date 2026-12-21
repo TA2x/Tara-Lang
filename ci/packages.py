@@ -56,14 +56,31 @@ exec "$REAL_GIT" -c "url.$FIXTURE.insteadOf=https://github.com/demo/points.git" 
         return result.stdout
 
     (app / "app.tara").write_text("import points\nshow(points.n)\n")
-    first = release(1, "v1.0.0")
+    git("symbolic-ref", "HEAD", "refs/heads/trunk")
+    # No numeric release tags. The repository name is also a valid tag,
+    # but a plain install must read the remote default branch.
+    first = release(1, "points")
     path = env["PATH"]
     env["PATH"] = str(work / "empty")
     tara("install", "demo/points", failure="Install Git")
     env["PATH"] = path
     assert not (app / "tara.toml").exists() and not (app / "tara.lock").exists()
     tara("install", "demo/points")
+    assert tara("run", "app.tara") == "1\n"
+    git("tag", "v1.0.0")
+    (repo / "lib.tara").write_text("public const n = 11\n")
+    git("commit", "-qam", "untagged change")
+    shutil.rmtree(home / "packages/v1/blobs")
+    tara("install", "--locked")
+    assert tara("run", "app.tara") == "1\n"
+    tara("update", "points")
+    assert tara("run", "app.tara") == "11\n"
+    tara("uninstall", "points")
+    tara("install", "demo/points@1.0.0")
     assert first in (app / "tara.lock").read_text()
+    # A pre-existing release pin keeps its update policy.
+    (app / "tara.toml").write_text('[dependencies]\npoints={github="demo/points"}\n')
+    tara("install")
     assert tara("run", "app.tara") == "1\n"
     before = calls.read_bytes()
     lock = (app / "tara.lock").read_bytes()

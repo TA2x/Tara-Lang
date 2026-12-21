@@ -56,7 +56,7 @@ impl Revision {
             && match request {
                 Some(id) if commit(id) => self.commit.eq_ignore_ascii_case(id),
                 Some(v) => self.tag.as_deref().and_then(version) == version(v),
-                None => self.tag.is_some(),
+                None => true,
             }
     }
     pub fn label(&self) -> String {
@@ -118,7 +118,7 @@ fn choose(tags: &str, request: Option<&str>, previous: Option<&Revision>) -> Res
         releases.pop_last().map(|(_, r)| r)
     };
     let selected =
-        selected.ok_or("no matching stable release. Use owner/repository@<full commit ID>")?;
+        selected.ok_or("no matching numeric Git tag. Check the tag name (for example v1.0.0), or omit @version to use the default branch")?;
     if let Some(pin) = previous {
         if pin.tag.as_deref().and_then(version) == selected.tag.as_deref().and_then(version)
             && pin.commit != selected.commit
@@ -277,18 +277,24 @@ pub fn fetch(
     let url = format!("https://github.com/{github}.git");
     let repo = Repository(tempfile::tempdir()?);
     repo.git(&["init", "--bare", "--quiet", "--template="], &[], 1024)?;
+    // Fetch HEAD in one operation. The remote selects its default branch,
+    // even if it has no tags or uses a name other than main. A restore
+    // always fetches the original commit, never a moving ref.
     let revision = if let Some(rev) = pin {
-        rev.clone()
+        Some(rev.clone())
     } else if let Some(id) = request.filter(|id| commit(id)) {
-        Revision {
+        Some(Revision {
             commit: id.to_ascii_lowercase(),
             tag: None,
-        }
+        })
+    } else if request.is_none() && previous.and_then(|p| p.tag.as_ref()).is_none() {
+        None
     } else {
+        // Preserve same-major updates for existing release-based projects.
         let tags = repo.git(&["ls-remote", "--tags", &url], &[], 4 * 1024 * 1024)?;
-        choose(std::str::from_utf8(&tags)?, request, previous)?
+        Some(choose(std::str::from_utf8(&tags)?, request, previous)?)
     };
-    if !revision.matches(request) {
+    if revision.as_ref().is_some_and(|r| !r.matches(request)) {
         return Err("invalid Git revision".into());
     }
     repo.git(
@@ -299,13 +305,21 @@ pub fn fetch(
             "--no-tags",
             "--no-recurse-submodules",
             &url,
-            &revision.commit,
+            revision.as_ref().map_or("HEAD", |r| r.commit.as_str()),
         ],
         &[],
         4096,
     )?;
     let actual = repo.git(&["rev-parse", "--verify", "FETCH_HEAD^{commit}"], &[], 1024)?;
-    if std::str::from_utf8(&actual)?.trim() != revision.commit {
+    let actual = std::str::from_utf8(&actual)?.trim();
+    if !commit(actual) {
+        return Err("Git did not return a commit for the default branch".into());
+    }
+    let revision = revision.unwrap_or_else(|| Revision {
+        commit: actual.to_owned(),
+        tag: None,
+    });
+    if actual != revision.commit {
         return Err("Git returned a different commit".into());
     }
     Ok((repo.files(cache, &revision)?, revision))

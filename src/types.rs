@@ -1347,6 +1347,12 @@ impl<'a> Checked<'a> {
 }
 
 impl Checked<'_> {
+    pub fn external_packages(&self) -> impl Iterator<Item = &str> {
+        self.definitions
+            .iter()
+            .filter_map(|d| d.native)
+            .filter(|name| !name.starts_with('@'))
+    }
     pub fn has_native(&self) -> bool {
         self.definitions.iter().any(|d| d.native.is_some())
     }

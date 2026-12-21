@@ -9,6 +9,10 @@ const MODULES: &[(&str, &str)] = &[
     ("collections", ""),
 ];
 
+pub(crate) fn is_module(module: &str) -> bool {
+    MODULES.iter().any(|&(name, _)| name == module)
+}
+
 pub(super) fn suggestion(module: &str) -> Option<&'static str> {
     if module.eq_ignore_ascii_case("console") {
         return Some("io");

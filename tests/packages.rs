@@ -1,0 +1,124 @@
+use std::{
+    fs,
+    process::{Command, Output},
+};
+struct App(tempfile::TempDir);
+impl App {
+    fn new() -> Self {
+        let app = Self(tempfile::tempdir().unwrap());
+        app.put(".git/HEAD", "fixture");
+        app
+    }
+    fn put(&self, file: &str, text: &str) {
+        let path = self.0.path().join(file);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+    fn read(&self, file: &str) -> Vec<u8> {
+        fs::read(self.0.path().join(file)).unwrap()
+    }
+    fn cmd(&self) -> Command {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_Tara"));
+        cmd.current_dir(self.0.path())
+            .env("TARA_HOME", self.0.path().join("home"));
+        cmd
+    }
+    fn run(&self, args: &[&str]) -> Output {
+        self.cmd().args(args).output().unwrap()
+    }
+    fn ok(&self, args: &[&str]) -> String {
+        let out = self.run(args);
+        assert!(
+            out.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8(out.stdout).unwrap()
+    }
+    fn error(&self, args: &[&str], msg: &str) {
+        let out = self.run(args);
+        let error = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            !out.status.success() && error.contains(msg) && !error.contains("panicked"),
+            "{args:?}: {error}"
+        );
+    }
+}
+#[test]
+fn package_workflow_preserves_code_and_pins() {
+    let app = App::new();
+    app.put("app.tara","from scores import parse as read\ntry read(\" 85 \") as score {show(score)} catch e {show(e)}");
+    let scores = include_str!("../examples/standard/scorebook/scores.tara");
+    app.put("scores.tara", scores);
+    app.ok(&["build", "app.tara", "-o", "before.tbc"]);
+    app.put("libs/scores/lib.tara", scores);
+    app.error(&["install", "./libs/scores"], "conflicts");
+    fs::remove_file(app.0.path().join("scores.tara")).unwrap();
+    app.put("tara.toml", "# keep me\n");
+    assert!(!app.ok(&["install", "./libs/scores"]).contains("Native"));
+    assert!(String::from_utf8(app.read("tara.toml"))
+        .unwrap()
+        .contains("# keep me"));
+    let lock = app.read("tara.lock");
+    app.ok(&["install", "--locked", "--offline"]);
+    assert_eq!(lock, app.read("tara.lock"));
+    app.ok(&["build", "app.tara"]);
+    assert_eq!(app.read("before.tbc"), app.read("app.tbc"));
+    app.put(
+        "tests/demo_test.tara",
+        "import scores\ntry scores.parse(\"1\") as v {show(v)} catch e { show(e) }",
+    );
+    app.ok(&["test"]);
+    app.put("libs/scores/lib.tara", "show(1)");
+    app.error(&["update", "scores"], "E4705");
+    assert_eq!(lock, app.read("tara.lock"));
+    assert_eq!(app.ok(&["run", "app.tara"]), "85\n");
+    app.put(
+        "libs/scores/lib.tara",
+        "public func parse(s:String): int throws {return 3}",
+    );
+    app.ok(&["update", "scores"]);
+    assert_eq!(app.ok(&["app.tara"]), "3\n");
+    assert!(app.ok(&["list"]).contains("ready"));
+    app.ok(&["uninstall", "scores"]);
+    app.error(&["check", "app.tara"], "E4701");
+}
+#[test]
+fn verifies_blobs_and_refuses_unsafe_packages() {
+    let app = App::new();
+    app.put("lib/lib.tara", "public const x = 4");
+    app.put("app.tara", "import lib\nshow(lib.x)");
+    app.error(&["install", "./lib", "--as", "io"], "reserved");
+    app.error(&["install", "../escape"], "relative");
+    app.ok(&["install", "./lib"]);
+    let file = fs::read_dir(app.0.path().join("home/packages/v1/blobs"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    fs::write(&file, "public const x = 5").unwrap();
+    app.error(&["run", "app.tara"], "integrity");
+    app.ok(&["install", "--locked"]);
+    assert_eq!(app.ok(&["run", "app.tara"]), "4\n");
+    fs::remove_file(file).unwrap();
+    app.put("lib/lib.tara", "public const x = 6");
+    app.error(&["install", "--locked"], "differs");
+    app.put("tara.toml", "[dependencies]\nbad={path='../escape'}");
+    app.error(&["check", "app.tara"], "relative");
+}
+
+#[test]
+fn failed_install_preserves_previous_metadata() {
+    let app = App::new();
+    app.put(
+        "libs/bad/lib.tara",
+        "public func wrong(): int {return true}",
+    );
+    app.error(&["install", "./libs/bad"], "E4");
+    assert!(!app.0.path().join("tara.toml").exists());
+    assert!(!app.0.path().join("tara.lock").exists());
+    app.put("libs/bad/lib.tara", "import host");
+    app.put("host.tara", "public const n=1");
+    app.error(&["install", "./libs/bad"], "inside path:");
+}

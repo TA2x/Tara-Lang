@@ -1,0 +1,114 @@
+//! Writers serialize per project. A private journal holds the previous pair
+//! until both atomic renames complete. Readers reject mismatched files.
+use super::*;
+use serde::{Deserialize, Serialize};
+use store::{atomic, hash, read, LOCK, MANIFEST};
+
+pub struct Writer {
+    _guard: fs::File,
+    root: PathBuf,
+    journal: PathBuf,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Record {
+    before: [Option<String>; 2],
+    after: [String; 2],
+}
+const NAMES: [&str; 2] = ["tara.toml", "tara.lock"];
+
+fn current(root: &Path) -> Result<[Option<String>; 2]> {
+    let load = |i: usize| -> Result<Option<String>> {
+        let file = root.join(NAMES[i]);
+        if !file.try_exists()? {
+            return Ok(None);
+        }
+        Ok(Some(read(&file, [MANIFEST, LOCK][i])?))
+    };
+    Ok([load(0)?, load(1)?])
+}
+
+impl Writer {
+    pub fn open(root: &Path) -> Result<Self> {
+        let dir = store::home()?.join("transactions");
+        fs::create_dir_all(&dir)?;
+        let key = dir.join(hash(root.as_os_str().as_encoded_bytes()));
+        let guard = fs::File::options()
+            .create(true)
+            .read(true)
+            .write(true)
+            .truncate(false)
+            .open(&key)?;
+        guard.lock()?;
+        let writer = Self {
+            _guard: guard,
+            root: root.into(),
+            journal: key.with_extension("json"),
+        };
+        if writer.journal.try_exists()? {
+            writer.rollback()?
+        }
+        Ok(writer)
+    }
+
+    fn rollback(&self) -> Result<()> {
+        let record: Record = serde_json::from_str(&read(&self.journal, 8 * LOCK)?)?;
+        let now = current(&self.root)?;
+        for (i, text) in now.iter().enumerate() {
+            if *text != record.before[i]
+                && !text
+                    .as_ref()
+                    .is_some_and(|v| hash(v.as_bytes()) == record.after[i])
+            {
+                return Err(format!(
+                    "{} changed during an interrupted install. Review {}",
+                    NAMES[i],
+                    self.journal.display()
+                )
+                .into());
+            }
+        }
+        for (i, name) in NAMES.iter().enumerate() {
+            if now[i] == record.before[i] {
+                continue;
+            }
+            let file = self.root.join(name);
+            if let Some(old) = &record.before[i] {
+                atomic(&file, old.as_bytes())?
+            } else {
+                fs::remove_file(file)?
+            }
+        }
+        fs::remove_file(&self.journal)?;
+        Ok(())
+    }
+
+    pub fn publish(&self, manifest: &str, lock: &str) -> Result<()> {
+        if manifest.len() > MANIFEST || lock.len() > LOCK {
+            return Err("project metadata too large".into());
+        }
+        let data = [manifest, lock];
+        let record = Record {
+            before: current(&self.root)?,
+            after: data.map(|v| hash(v.as_bytes())),
+        };
+        if data
+            .iter()
+            .enumerate()
+            .all(|(i, v)| record.before[i].as_deref() == Some(*v))
+        {
+            return Ok(());
+        }
+        atomic(&self.journal, &serde_json::to_vec(&record)?)?;
+        for (i, value) in data.iter().enumerate() {
+            if record.before[i].as_deref() != Some(*value) {
+                if let Err(err) = atomic(&self.root.join(NAMES[i]), value.as_bytes()) {
+                    self.rollback()?;
+                    return Err(err);
+                }
+            }
+        }
+        fs::remove_file(&self.journal)?;
+        Ok(())
+    }
+}

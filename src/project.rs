@@ -1,6 +1,7 @@
 //! Load local modules once, in dependency order. Spans use one virtual byte
 //! range per file, with a spare byte for EOF. The source text stays separate.
-mod standard;
+pub(crate) mod standard;
+use crate::packages::Project;
 use crate::{
     diagnostic::{Diagnostic, Span},
     lexer::Lexer,
@@ -35,9 +36,51 @@ pub struct Sources(pub Vec<File>);
 
 impl Sources {
     pub fn load(path: &str, text: String) -> Result<Self, String> {
-        let mut loader = Loader::default();
-        loader.visit(Path::new(path), text, 0, None)?;
+        let entry = Path::new(path);
+        let parent = entry
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        let projects = if matches!(Lexer::new(&text).next_token().kind,crate::token::TokenKind::Identifier(ref word) if matches!(word.as_ref(),"import"|"from"))
+        {
+            let root = parent.canonicalize().map_err(|e| e.to_string())?;
+            Project::open(&root).map_err(|e| {
+                Diagnostic::new("E4706", Span { start: 0, end: 0 }, e.to_string())
+                    .render(path, &text)
+            })?
+        } else {
+            None
+        };
+        let mut loader = Loader {
+            project: projects.as_ref(),
+            ..Default::default()
+        };
+        loader.visit(entry, text, 0, None, None)?;
         Ok(loader.sources)
+    }
+
+    pub fn validate_packages(project: &Project) -> Result<(), String> {
+        let mut loader = Loader {
+            project: Some(project),
+            ..Default::default()
+        };
+        for id in project.origins() {
+            loader.package(id, "lib.tara", 1)?;
+        }
+        // Parse every package as a library, including unused dependencies.
+        loader.visit(Path::new("<check>"), String::new(), 0, None, None)?;
+        let sources = loader.sources;
+        let program = Parser::project(&sources)
+            .and_then(crate::resolver::resolve)
+            .map_err(|e| e.report(&sources))?;
+        let checked = crate::types::check(&program).map_err(|e| e.report(&sources))?;
+        for name in checked
+            .external_packages()
+            .collect::<std::collections::BTreeSet<_>>()
+        {
+            println!("Native binding '{name}' declared. Review required adapters with Tara libs before running.");
+        }
+        Ok(())
     }
 
     pub fn locate(&self, span: Span) -> (&str, &str, Span) {
@@ -55,7 +98,10 @@ impl Sources {
 }
 
 #[derive(Default)]
-struct Loader {
+struct Loader<'a> {
+    project: Option<&'a Project>,
+    bundled: HashMap<(String, String), Option<usize>>,
+    package_bytes: usize,
     root: PathBuf,
     // None means this path is still on the active import chain.
     seen: HashMap<PathBuf, Option<usize>>,
@@ -64,13 +110,41 @@ struct Loader {
     size: u64,
 }
 
-impl Loader {
+impl Loader<'_> {
+    fn at_limit(&self, depth: usize) -> bool {
+        depth >= 63 || self.seen.len() + self.standard.len() + self.bundled.len() >= 1024
+    }
+    fn package(&mut self, id: &str, key: &str, depth: usize) -> Result<usize, String> {
+        let pair = (id.to_owned(), key.to_owned());
+        if let Some(index) = self.bundled.get(&pair) {
+            return index.ok_or_else(|| format!("circular import of '{id}/{key}'"));
+        }
+        if self.at_limit(depth - 1) {
+            return Err("project exceeds 64 levels or 1024 files".into());
+        }
+        self.bundled.insert(pair.clone(), None);
+        let source = self
+            .project
+            .unwrap()
+            .source(id, key)
+            .map_err(|e| e.to_string())?;
+        self.package_bytes += source.len();
+        if self.package_bytes > 64 * 1024 * 1024 {
+            return Err("package sources exceed 64 MiB".into());
+        }
+        let label = format!("<{id}/{key}>");
+        let index = self.visit(Path::new(&label), source, depth, None, Some(id))?;
+        self.bundled.insert(pair, Some(index));
+        Ok(index)
+    }
+
     fn visit(
         &mut self,
         path: &Path,
         text: String,
         depth: usize,
         standard: Option<String>,
+        owner: Option<&str>,
     ) -> Result<usize, String> {
         let label = path.display().to_string();
         self.size += text.len() as u64 + 1;
@@ -97,6 +171,17 @@ impl Loader {
             let fail = |code, message: String| {
                 Diagnostic::new(code, import.span, message).render(&label, &text)
             };
+            if let Some(project) = self.project {
+                if let Some((id, key)) = project
+                    .resolve(owner, &import.path, &self.root)
+                    .map_err(|e| fail("E4706", e.to_string()))?
+                {
+                    import.file = self
+                        .package(&id, &key, depth + 1)
+                        .map_err(|e| fail("E4706", e))?;
+                    continue;
+                }
+            }
             let mut file = self.root.clone();
             for part in import.path.split('.') {
                 file.push(part);
@@ -109,14 +194,14 @@ impl Loader {
                 )
             };
             let explicit = import.path.strip_prefix("std.");
-            if explicit.is_some() || !file.try_exists().map_err(missing)? {
+            if owner.is_some() || explicit.is_some() || !file.try_exists().map_err(missing)? {
                 let module = explicit.unwrap_or(&import.path);
                 if let Some(&id) = self.standard.get(module) {
                     import.file = id;
                     continue;
                 }
                 if let Some(source) = standard::source(module) {
-                    if depth >= 63 || self.seen.len() + self.standard.len() >= 1024 {
+                    if self.at_limit(depth) {
                         return Err(fail(
                             "E4702",
                             "project exceeds 64 levels or 1024 files".into(),
@@ -127,11 +212,15 @@ impl Loader {
                         source,
                         depth + 1,
                         Some(module.to_owned()),
+                        None,
                     )?;
                     self.standard.insert(module.to_owned(), id);
                     import.file = id;
                     continue;
                 }
+            }
+            if let Some(id) = owner {
+                return Err(fail("E4701",format!("cannot load '{}' inside {id}. Check its local modules and direct dependencies",import.path)));
             }
             let target = file.canonicalize().map_err(|error| {
                 if error.kind() == std::io::ErrorKind::NotFound {
@@ -166,7 +255,7 @@ impl Loader {
                     ))
                 }
                 None => {
-                    if depth >= 63 || self.seen.len() + self.standard.len() >= 1024 {
+                    if self.at_limit(depth) {
                         return Err(fail(
                             "E4702",
                             "project exceeds 64 levels or 1024 files".into(),
@@ -174,7 +263,7 @@ impl Loader {
                     }
                     self.seen.insert(target.clone(), None);
                     let source = fs::read_to_string(&target).map_err(missing)?;
-                    let id = self.visit(&target, source, depth + 1, None)?;
+                    let id = self.visit(&target, source, depth + 1, None, None)?;
                     self.seen.insert(target, Some(id));
                     id
                 }

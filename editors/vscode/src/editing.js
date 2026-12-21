@@ -23,7 +23,7 @@ const builtins = {
   push: ['push(owner, value) → nil', 'Append a matching element to an array or an immutable string to owned text.'],
 };
 const types = new Set('int int8 int16 int32 int64 int128 uint8 uint16 uint32 uint64 uint128 byte float float32 float64 bool char String Text void'.split(' '));
-const keywords = [...'import from as make const public native private abstract virtual override trait super func class init struct enum match self if else for while return throws throw try catch and or true false nil None'.split(' '), ...types];
+const keywords = [...'import from as make const public native private abstract virtual override trait super func class init struct enum match self if else for in while return throws throw try catch and or true false nil None'.split(' '), ...types];
 const identifier = /^[A-Za-z_][A-Za-z_0-9]*$/;
 const token = /[a-zA-Z_][a-zA-Z_0-9]*|\d+(?:\.\d+)?|&&|\|\||=>|[-+*/%]=|[=!<>]=?|\S/y;
 
@@ -88,6 +88,8 @@ function contextAt(prefix, receiver) {
     return bindings.get(scope)?.get(name);
   }
   let beforeLast;
+  const groups = [];
+  let arrowParams = [];
   let pattern;
   let typeDepth = 0;
   const scopes = [new Map()];
@@ -102,6 +104,10 @@ function contextAt(prefix, receiver) {
     ({ inString, inChar, comment } = result);
     for (const t of result.tokens) {
       const scope = scopes.at(-1);
+      if (t === '(') groups.push([]);
+      else if (t === ')') arrowParams = groups.pop() ?? [];
+      else if (t === '=>' && last !== ')') arrowParams = identifier.test(last) ? [last] : [];
+      else if (groups.length && (last === '(' || last === ',') && identifier.test(t)) groups.at(-1).push(t);
       const visible = publicMembers.get(scope);
       if (t === '<' && containers.has(last)) typeDepth++;
       if ((t === '>' || t === '>=') && typeDepth) typeDepth--;
@@ -131,7 +137,10 @@ function contextAt(prefix, receiver) {
           inner.set('self', 'Variable');
           bind(inner, 'self', inner);
         }
-        if (last === '=>' && pattern) inner.set(pattern, 'Variable');
+        if (last === '=>') {
+          for (const name of arrowParams) if (name !== '_' && !['true', 'false', 'None'].includes(name)) inner.set(name, 'Variable');
+          if (pattern) inner.set(pattern, 'Variable');
+        }
         if (['as', 'catch'].includes(beforeLast) && identifier.test(last) && last !== '_') {
           inner.set(last, 'Variable');
         }
@@ -171,6 +180,8 @@ function contextAt(prefix, receiver) {
             const fields = declarations.get(t) ?? bindings.get(target)?.get(t) ?? lookup(t);
             if (fields) bind(target, beforeLast, fields);
           }
+        } else if (last === 'for' && header?.kind === 'for') {
+          header.names.set(t, 'Variable');
         } else if (last === 'make' || last === 'const') {
           (header?.names ?? scope).set(t, last === 'const' ? 'Constant' : 'Variable');
         } else if (header?.kind === 'func' || header?.kind === 'init') {
@@ -259,7 +270,7 @@ function spaced(tokens) {
       ['(', '{', '}', ',', ';', 'match', 'return', 'throw', '!', '-', 'and', 'or'].includes(previous));
     const tight = angles.has(i) || angles.has(i - 1) || !previous || ['(', '!', '.'].includes(previous) || t === '.' || unary ||
       [')', ',', ';', ':', '?'].includes(t) || (previous === '{' && t === '}') ||
-      (t === '(' && identifier.test(previous) && !['if', 'match', 'while', 'for', 'return', 'and', 'or'].includes(previous));
+      (t === '(' && identifier.test(previous) && !['if', 'match', 'while', 'for', 'in', 'return', 'and', 'or'].includes(previous));
     if (!tight) result += ' ';
     result += t;
     unary = prefixMinus;

@@ -76,7 +76,7 @@ first build. Run these commands in PowerShell or a Linux
 or macOS terminal.
 
 ```sh
-git clone --branch integration/tara-0.16 https://github.com/TA2x/Tara-Lang.git
+git clone --branch integration/tara-0.17 https://github.com/TA2x/Tara-Lang.git
 cd Tara-Lang
 cargo build --locked --release
 cargo run --locked --release -- examples/demo.tara
@@ -197,10 +197,29 @@ The app prints `85`. Running and building stay offline. A pure Tara
 package compiles into the caller's bytecode, so the receiving machine
 needs only TVM.
 
-## Explore Tara 0.16.0
+## Explore Tara 0.17.0
 
 The [standard library](docs/standard.md) ships with Tara. Import `IO`,
-`File`, `Math`, `Strings`, `Collections` or `Testing` directly.
+`File`, `Math`, `Strings`, `Collections`, `Iter` or `Testing` directly.
+Try a [lazy iterator](examples/iterators.tara) with a [lambda](docs/functions.md#lambdas).
+This prints `4`, `16` and `36` after examining only the first six integers.
+
+```tara
+import Iter
+
+make evens = Iter.Filter(Iter.Range(1, 1000000000), n => n % 2 == 0)
+make squares = Iter.Map(evens, n => n * n)
+for value in Iter.Take(squares, 3) {
+    show(value)
+}
+```
+
+```text
+4
+16
+36
+```
+
 Start with [an interactive scorebook](docs/scorebook.md) to read, validate,
 save and test input. If you wrote code for 0.15.2 or 0.16, follow the
 [standard library migration table](docs/standard.md#updating-older-code).
@@ -265,7 +284,7 @@ Choose the width of a whole array with `make pixels: Array<uint8> = array(0, 255
 A million such values use one million bytes of element data. A borrowed slice
 shares those bytes and a clone copies just its selected range. Try
 [packed.tara](examples/packed.tara) or see the [roadmap](docs/roadmap.md)
-for upcoming work on functions and iterators.
+for upcoming work on concurrency and asynchronous programming.
 
 | Topic | Where to start |
 | --- | --- |
@@ -286,7 +305,7 @@ for upcoming work on functions and iterators.
 | Keywords, grammar, built-ins, and operation costs | [Language reference](docs/reference.md) |
 | Bytecode layout, verification, and execution limits | [TVM bytecode reference](docs/bytecode.md) |
 
-Tara 0.16.0 runs scripts and multi-file projects. Borrowed views stay within the function that creates them. TVM supports [closures and higher-order functions](docs/functions.md#first-class-functions-and-closures). See
+Tara 0.17.0 runs scripts and multi-file projects. Borrowed views stay within the function that creates them. TVM supports [closures and higher-order functions](docs/functions.md#first-class-functions-and-closures). See
 [which programs compile to TVM](docs/tools.md#which-programs-can-i-compile)
 and the [current language limits](docs/reference.md#scope-of-this-version).
 

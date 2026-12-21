@@ -107,7 +107,10 @@ show(n)
 
 ### Leaving early
 
-Tara 0.16 has no `break` or `continue` statements. Include the stopping rule
+For a lazy sequence use `for value in source { show(value) }`. See
+[Iter](standard.md#iter) for ranges, arrays and custom sources.
+
+Tara 0.17 has no `break` or `continue` statements. Include the stopping rule
 in the loop condition or put the search in a function. A `return` exits the
 entire function, skipping the rest of the body and the loop update.
 

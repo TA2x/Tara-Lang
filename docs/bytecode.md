@@ -7,13 +7,14 @@ Tara compiles an entry file and its imports into a portable binary with the exte
 execution. The file contains no host pointers, native memory offsets or source
 paths. The bytecode version is independent of the language version.
 
-Tara 0.16 writes the lowest required version. The original scalar operations
+Tara 0.17 writes the lowest required version. The original scalar operations
 use TBC 1.0, text and `int64` arrays use [TBC 1.1](#tbc-11-extension), and fixed-width
 numbers, casts and characters use [TBC 1.2](#tbc-12-extension). Other array types
 require [TBC 1.3](#tbc-13-extension). Structs require [TBC 1.4](#tbc-14-extension). Classes and weak references use [TBC 1.5](#tbc-15-extension). Inheritance, abstract types and dispatch use [TBC 1.6](#tbc-16-extension).
 Payload enums use [TBC 1.7](#tbc-17-extension).
 Native calls require [TBC 1.8](#tbc-18-extension). Standard services and
-array algorithms require [TBC 1.9](#tbc-19-extension).
+array algorithms require [TBC 1.9](#tbc-19-extension). Environments with
+strong object fields use [TBC 1.10](#tbc-110-extension).
 See [execution modes](tools.md#choose-an-execution-mode)
 for supported programs and [the disassembly example](tools.md#read-the-intermediate-representation)
 to follow a program from source to instructions.
@@ -435,6 +436,21 @@ charges 8 bytes per element. Search, sum and reversal charge one fuel
 unit per input element. Sort charges n × (1 + floor(log₂(max(n, 2)))).
 All four work without allocating another array. Packed elements retain
 their widths. Integer addition checks overflow at each step.
+
+## TBC 1.10 extension
+
+An object field can refer to an earlier object shape. Every subtype of
+that field must also precede the containing shape. The verifier rejects
+cycles and limits the longest chain to 64 strong edges. The section layout
+and opcode numbers are unchanged. Older versions cannot declare strong
+object fields. User-defined class fields still follow the [language rules](classes.md).
+
+A capturing function receives a hidden final argument for its environment.
+A single shared binding can travel as one object handle. Several bindings
+share an environment built with `Construct`. Reading and writing captured
+scalars uses `Field` and `Update`. TVM copies handles on assignment and
+releases them on drop or frame exit. The compiler specializes the function
+identity at each call site. A stateless callback needs no heap environment.
 
 ## Validation and limits
 

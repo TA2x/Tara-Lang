@@ -1,4 +1,4 @@
-# The Tara 0.16.0 language guide
+# The Tara 0.17.0 language guide
 
 Tara runs a UTF-8 entry file from top to bottom. You can start with
 one line, add types to functions where they help, and compile a program to
@@ -13,6 +13,7 @@ portable bytecode when you want to share it.
 | Choose numeric widths and convert data | [Explicit types](values.md#explicit-types-and-constants) |
 | Work with numbers, strings and variables | [Values and expressions](values.md) |
 | Choose between paths or repeat work | [Control flow and scope](control-flow.md) |
+| Transform a sequence lazily | [Iterators](standard.md#iter) · [Lambdas](functions.md#lambdas) |
 | Write reusable code | [Functions and types](functions.md) |
 | Require matching types or a trait | [Generic functions and methods](generics.md) |
 | Share an object and control access | [Classes and weak references](classes.md) |
@@ -34,7 +35,7 @@ portable bytecode when you want to share it.
 
 [IO](standard.md#io) · [File](standard.md#file) · [Strings](standard.md#strings) ·
 [Math](standard.md#math) · [Collections](standard.md#collections) ·
-[Testing](standard.md#test-your-project)
+[Iter](standard.md#iter) · [Testing](standard.md#test-your-project)
 
 See [design principles](philosophy.md) and the [roadmap](roadmap.md) for future work.
 
@@ -50,7 +51,7 @@ For a fresh checkout, run these commands in PowerShell or in a Linux or
 macOS shell.
 
 ```sh
-git clone --branch integration/tara-0.16 https://github.com/TA2x/Tara-Lang.git
+git clone --branch integration/tara-0.17 https://github.com/TA2x/Tara-Lang.git
 cd Tara-Lang
 cargo build --locked --release
 ```
@@ -60,7 +61,7 @@ update the branch and rebuild the compiler and runner together.
 
 ```sh
 git fetch --prune origin
-git switch integration/tara-0.16
+git switch integration/tara-0.17
 git pull --ff-only
 cargo build --locked --release
 ```
@@ -110,8 +111,7 @@ to the string. Change the name and run the file again.
 **How to use the examples.** Each standalone Tara code block is a separate program.
 For multi-file projects, follow the filenames given in the chapter. Replace the contents of `hello.tara` with one example at
 a time. The next block shows its output. Examples labeled **Expected error**
-or **Runtime error** deliberately fail and explain the fix. Examples marked
-`# Interpreter only` use direct execution without a subcommand.
+or **Runtime error** deliberately fail and explain the fix.
 
 ## Build a score report
 

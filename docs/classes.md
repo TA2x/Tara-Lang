@@ -90,7 +90,7 @@ the object. Bind a call result to a name before using a member.
 
 Fields can store scalar values, enums, `String`, `Text`, `Array<T>` and
 `Weak<T>`. Strong object fields, nested structs and borrowed views are
-outside 0.16. Use an earlier class or trait as the target of `Weak<T>`.
+outside 0.17. Use an earlier class or trait as the target of `Weak<T>`.
 
 ```tara
 class Queue {

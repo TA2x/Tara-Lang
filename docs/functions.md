@@ -181,7 +181,7 @@ Here the base case stops recursion. This example assumes a nonnegative
 input. `21!` exceeds the integer range. For long sequences, a loop also
 avoids consuming a call frame per step. A call to a function defined later
 in the file fails name resolution, so mutually recursive forward calls
-are unavailable in 0.16.
+are unavailable in 0.17.
 
 ## Function names and aliases
 
@@ -201,6 +201,59 @@ show(calculate(7))
 ```
 
 ## First-class functions and closures
+
+### Lambdas
+
+A lambda is a function written where a value is expected. For one parameter,
+write `x => x * 2`. For zero or multiple parameters, use parentheses. A
+single expression supplies the return value. A block uses `return`.
+
+```tara
+make double = x => x * 2
+make add = (a, b) => a + b
+make noArgs = () => "ready"
+make square = func(x: int): int { return x * x }
+show(noArgs(), " ", add(double(3), square(4)))
+```
+
+```text
+ready 22
+```
+
+Use the anonymous `func` form for explicit parameter and result types.
+The compiler checks inferred functions for each argument type combination.
+Store a returned function in a variable before invoking it. A named function
+or a lambda can supply a callback to [Iter.Map](standard.md#iter).
+
+```tara
+func Counter(start: int) {
+    return () => {
+        start += 1
+        return start
+    }
+}
+
+make first = Counter(10)
+make alias = first
+make second = Counter(10)
+show(first(), " ", alias(), " ", second())
+```
+
+```text
+11 12 11
+```
+
+Each `Counter` call creates a fresh binding. An alias shares it. TVM
+retains captured scalar bindings while a closure needs them and shares
+object handles. An object can change its fields. Keep the captured object
+or callback binding itself fixed. Pass arrays and owned text explicitly.
+A borrowed view cannot escape, and capturing structs or payload enums
+is unsupported. Methods should use fields or parameters for outside data.
+
+Function identities are inferred from the declaration or lambda.
+Two different definitions cannot be assigned to the same variable,
+returned from different branches of the same specialization, or compared.
+Use a parameter without an annotation for a callback.
 
 ### Passing a function
 

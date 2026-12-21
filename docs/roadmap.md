@@ -4,7 +4,7 @@ See [Tara’s design principles and library plan](philosophy.md) for the decisio
 
 Tara supports procedural, object-oriented, functional, and generic programming
 as a design goal. The [language reference](reference.md) describes the syntax
-available in 0.16. Later entries here are plans, and their order may change.
+available in 0.17. Later entries here are plans, and their order may change.
 
 ## 0.6 · Scalar types and function signatures
 
@@ -105,11 +105,17 @@ cached snapshots and completes imports in VS Code. The
 [score parser example](../examples/packages/) runs without a registry.
 See [performance measurements](packages.md#measure-the-cost).
 
-## 0.17 onward · Libraries and production readiness
+## 0.17 · Functions and iteration
+
+[Closures and lambdas](functions.md#lambdas) can be passed and returned on
+TVM. [Iter](standard.md#iter) builds lazy sequences in Tara. Use `for item in source`
+to consume a sequence. Standard library names use PascalCase again, including
+`IO.Input` and `Strings.ParseInt`. See the [migration table](standard.md#updating-older-code).
+
+## 0.18 onward · Libraries and production readiness
 
 | Milestone | Focus |
 | --- | --- |
-| 0.17 | Lambdas, closures, first-class functions on TVM and lazy iterators |
 | 0.18 | Concurrency and asynchronous programming with explicit ownership rules |
 | 0.19 | Networking, HTTP, JSON and database integration |
 | 0.20 | Profiling, optimization and groundwork for native compilation |

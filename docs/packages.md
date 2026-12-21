@@ -2,7 +2,7 @@
 
 # Install and share Tara libraries
 
-Tara 0.16 includes a package manager in the `Tara` executable. Use it to
+Tara 0.17 includes a package manager in the `Tara` executable. Use it to
 share libraries between projects and pin their source. A script using
 `IO`, `Math` or any other [standard module](standard.md) still needs
 only the compiler and the script.
@@ -226,7 +226,7 @@ review the builds and only then use `Tara trust app.tara`. See the
 | `E4703`, missing export | Check `public` in `lib.tara` and refresh an edited local snapshot. |
 | Package name conflicts | Pick a new alias with `--as`. Avoid a local module of the same name. |
 | Missing tag | Use a stable release or a complete commit ID. Check that the repository is public. |
-| Works in a terminal but not the editor | Select the same 0.16 compiler in VS Code and ensure both processes use the same `TARA_HOME`. |
+| Works in a terminal but not the editor | Select the same 0.17 compiler in VS Code and ensure both processes use the same `TARA_HOME`. |
 
 ## Measure the cost
 

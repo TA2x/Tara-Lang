@@ -168,9 +168,32 @@ test('standard completions respect aliases and local files', async () => {
   const { members, standard } = require('../src/modules');
   const path = require('node:path');
   const file = path.resolve(__dirname, '../../../examples/native/demo.tara');
-  assert.equal(Object.keys(standard).length, 6);
+  assert.equal(Object.keys(standard).length, 7);
   assert.equal((await members(file, 'NativeMath')).get('Sqrt'), 'Function');
   assert.equal((await members(file, 'std.Math')).get('Pi'), 'Constant');
   assert.equal((await members(file, 'Strings')).get('Length'), 'Function');
   assert.equal((await members(file, 'Collections')).get('Sum'), 'Function');
+  assert.equal((await members(file, 'Iter')).get('Take'), 'Function');
+});
+
+test('for-in and arrow parameters stay in their blocks', () => {
+  const source = 'for item in Iter.Range(0, 10) {\nmake add = (x, y) => {';
+  assert.equal(contextAt(source).get('item'), 'Variable');
+  assert.equal(contextAt(source).get('x'), 'Variable');
+  assert.equal(contextAt(source + '}').has('y'), false);
+  assert.equal(contextAt(source + '}}').has('item'), false);
+  assert.equal(format('make double=x=>x*2','  '), 'make double = x => x * 2');
+});
+
+test('standard completions match PascalCase public declarations', async () => {
+  const { members, standard, exported } = require('../src/modules');
+  const { readFile } = require('node:fs/promises');
+  const path = require('node:path');
+  for (const [name, words] of Object.entries(standard)) {
+    for (const word of [name, ...words.split(' ')]) assert.match(word, /^[A-Z][A-Za-z]*$/);
+    if (name === 'Collections') continue; // Compiler built-ins.
+    const file = path.resolve(__dirname, '../../../stdlib', name + '.tara');
+    const declarations = exported(await readFile(file, 'utf8'));
+    assert.deepEqual(await members(file, 'std.' + name), declarations);
+  }
 });

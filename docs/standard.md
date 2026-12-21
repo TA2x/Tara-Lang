@@ -29,6 +29,7 @@ receives `End of input` instead. To save validated input, follow the
 | --- | --- | --- |
 | Ask a question or write without a newline | [IO](#io) | `IO.Input("Name: ")` |
 | Read or save UTF-8 files | [File](#file) | `File.Read("notes.txt")` |
+| Process items on demand | [Iter](#iter) | `Iter.Take(source, 3)` |
 | Make and process arrays | [Collections](#collections) | `Collections.Range(1, 6)` |
 | Convert or search text | [Strings](#strings) | `Strings.Trim(" Hello ")` |
 | Compare, round or calculate | [Math](#math) | `Math.Clamp(120, 0, 100)` |
@@ -39,7 +40,7 @@ receives `End of input` instead. To save validated input, follow the
 
 ## Imports and signatures
 
-All six modules ship with Tara. They need no download, manifest, trust
+All seven modules ship with Tara. They need no download, manifest, trust
 approval or separate runtime library. Write imports first. Names are
 case-sensitive. Use `import Math` to call `Math.Clamp` or
 `from Math import Clamp` to call `Clamp` directly.
@@ -90,6 +91,11 @@ a throwing function, `make value = try call()` passes errors to the caller.
 See [checked errors](results.md) for matching a stored result.
 
 ## IO
+
+Open [IO.tara](../stdlib/IO.tara) to see `Input` call `Write` and `ReadLine`.
+The [implementation guide](../stdlib/README.md) follows each declaration
+through the compiler to its TVM service.
+
 
 | Signature | Behavior |
 | --- | --- |
@@ -261,6 +267,96 @@ To add many bytes into a wider result, choose a wider input or convert
 each value in a loop. `Sum` does not silently widen `uint8`.
 See [packed arrays and ownership](collections.md) for storage, cloning
 and the lifetime of a view.
+
+## Iter
+
+An iterator is a function with no arguments. Calling it returns `Some(item)`
+or `None` at the end. A `for item in source` loop evaluates the source
+once and calls it until it returns `None`. The variable lives inside the
+loop body. See the [Tara implementation](../stdlib/Iter.tara).
+
+```tara
+import Iter
+
+make evens = Iter.Filter(Iter.Range(1, 1000000000), n => n % 2 == 0)
+make squares = Iter.Map(evens, n => n * n)
+for value in Iter.Take(squares, 3) {
+    show(value)
+}
+show(Iter.Fold(Iter.Range(1, 6), 1, (a, b) => a * b))
+```
+
+```text
+4
+16
+36
+120
+```
+
+The loop asks for three squares. `Filter` only examines integers 1 through 6.
+The separate `Fold` starts at 1 and multiplies by each value from 1 to 5.
+
+| Call | Behavior |
+| --- | --- |
+| `Iter.Range(start: int, stop: int)` | Produce increasing integers from `start` up to but excluding `stop`. Empty if `start >= stop`. |
+| `Iter.From(values: Array<int>)` | Move an integer array into a cursor. Use `clone(values)` to keep a separate array. |
+| `Iter.Map(source, transform)` | Apply the callback once per requested item. The output type may change. |
+| `Iter.Filter(source, accept)` | Pull until the predicate returns `true` or the source ends. |
+| `Iter.Take(source, count: int)` | Pull at most `count` items. Zero or negative counts consume nothing. |
+| `Iter.Fold(source, initial, combine)` | Call `combine(accumulator, item)` in order. An empty source returns `initial`. |
+| `Iter.Count(source): int` | Consume and count the remaining items. |
+| `Iter.Sum(source): int` | Add the remaining integers. An empty source gives zero. Integer overflow traps. |
+| `Iter.Collect(source): Array<int>` | Consume the remaining integers and store them in a new array. |
+
+The first five calls return iterators. The last four consume their input.
+Aliases share progress. Use `Collections.Range` when you need a reusable
+array immediately. Use `Iter.Range` to generate values on demand.
+
+```tara
+import Iter
+
+make source = Iter.From(array(10, 20, 30, 40))
+make alias = source
+show(Iter.Collect(Iter.Take(source, 2)))
+show(Iter.Sum(alias))
+show(Iter.Count(source))
+```
+
+```text
+[10, 20]
+70
+0
+```
+
+You can write your own source. Return `None` on every call after exhaustion.
+
+```tara
+func Countdown(n: int) {
+    func Next(): Option<int> {
+        if (n <= 0) { return None }
+        n -= 1
+        return Some(n + 1)
+    }
+    return Next
+}
+
+for item in Countdown(3) {
+    show(item)
+}
+```
+
+```text
+3
+2
+1
+```
+
+The [allocation test](../tests/allocations.rs) filters a billion-value
+range, multiplies by a captured factor and sums a limited prefix. On
+Linux x86-64, taking 1 or 10,000 results used 12 allocations and peaked at
+2,816 live heap bytes in both runs. This measures TVM execution only.
+Collecting items or allocating inside the callback changes the cost.
+Reproduce it with `cargo test --locked --release --test allocations lazy_pipeline -- --nocapture`.
 
 ## Strings
 

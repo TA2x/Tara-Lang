@@ -16,6 +16,7 @@ const standard = {
   File: 'Exists Read Write Append',
   Collections: 'Range Sum Contains Reverse Sort',
   Testing: 'Expect Equal Fail',
+  Iter: 'Range From Map Filter Take Fold Count Sum Collect',
 };
 
 function standardMembers(name) {

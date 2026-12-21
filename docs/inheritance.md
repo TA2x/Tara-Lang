@@ -138,7 +138,7 @@ The trait handle still points to `steps`. It exposes only `tick`.
 The same conversion works for base classes, assignments, arguments and
 returns. Keep the original handle when you need concrete fields. Tara
 does not provide downcasts, trait inheritance or traits on structs in
-0.16. The [class ownership rules](classes.md) still apply.
+0.17. The [class ownership rules](classes.md) still apply.
 
 ## Measure the cost
 

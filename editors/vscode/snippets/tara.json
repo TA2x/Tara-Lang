@@ -1,4 +1,12 @@
 {
+  "Loop over an iterator": {
+    "prefix": "forin",
+    "body": ["for ${1:item} in ${2:source} {", "\t${3:show($1)}", "}$0"]
+  },
+  "Lambda expression": {
+    "prefix": "lambda",
+    "body": "${1:x} => ${2:$1 * 2}$0"
+  },
   "Declare a native function": {
     "prefix": "native",
     "body": "public native \"${1:math}\" func ${2:sqrt}(${3:value}: ${4:float}): ${5:float}${6: throws}$0"

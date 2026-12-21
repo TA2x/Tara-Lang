@@ -110,6 +110,7 @@ async function run() {
     return result.items.map(item => item.label);
   };
   assert.ok((await complete('import ')).includes('points'));
+  assert.ok((await complete("import Iter as it\nit.")).includes("Take"));
   const installed = await complete('import points as p\np.');
   assert.ok(installed.includes('total') && !installed.includes('secret'));
   await exec(process.env.TARA_BIN, ['uninstall', 'points'], { cwd: folder });

@@ -1,6 +1,6 @@
 [Guide](README.md) / Language reference · [Commands and errors](tools.md)
 
-# Tara 0.16.0 language reference
+# Tara 0.17.0 language reference
 
 Use this page to look up syntax while writing a program. For complete
 examples, start with the [score report](README.md#build-a-score-report).
@@ -58,7 +58,7 @@ See [arithmetic](values.md#arithmetic) for promotion, rounding and overflow.
 
 ## Standard modules
 
-The [standard library reference](standard.md) lists the six bundled
+The [standard library reference](standard.md) lists the seven bundled
 modules, their signatures, error handling and operating costs. Normal
 imports prefer local files. A `std.` prefix selects a bundled module.
 Module names and members use PascalCase. They are ordinary identifiers,
@@ -71,6 +71,7 @@ so you can use aliases. Built-ins keep their lowercase spellings.
 | [`import Math`](standard.md#math) | `Pi`, `E`, `Min`, `Max`, `Clamp`, `Abs`, `Floor`, `Ceil`, `Round`, `Sqrt`, `Pow` |
 | [`import Strings`](standard.md#strings) | `Trim`, `Upper`, `Lower`, `Length`, `ByteCount`, `Contains`, `StartsWith`, `EndsWith`, `ParseInt`, `FromInt` |
 | [`import Collections`](standard.md#collections) | `Range`, `Sum`, `Contains`, `Reverse`, `Sort` |
+| [`import Iter`](standard.md#iter) | `Range`, `From`, `Map`, `Filter`, `Take`, `Fold`, `Count`, `Sum`, `Collect` |
 | [`import Testing`](standard.md#test-your-project) | `Equal`, `Expect`, `Fail` |
 
 ## Collection operations
@@ -136,6 +137,7 @@ result      = type | "void" | (payload | "void") "throws" [payload] ;
 statement   = declaration | "show" "(" [arguments] ")" | "return" [expr]
             | "if" "(" expr ")" block ["else" block]
             | "while" "(" expr ")" block
+            | "for" name "in" expr block
             | "for" "(" [declaration | expr] ";" [expr] ";" [expr] ")" block
             | "match" expr "{" arm {arm} "}"
             | "throw" expr
@@ -158,7 +160,9 @@ element     = numeric | "bool" | "char" ;
 numeric     = "int" | "float" | "byte" | "float32" | "float64"
             | ("int" | "uint") ("8" | "16" | "32" | "64" | "128") ;
 arguments   = expr {"," expr} ;
-expr        = name ["." name] ("=" | "+=" | "-=" | "*=" | "/=" | "%=") expr | disjunction ;
+lambda      = (name | "(" [name {"," name}] ")") "=>" (expr | block)
+            | "func" "(" [param {"," param}] ")" [":" result] block ;
+expr        = lambda | name ["." name] ("=" | "+=" | "-=" | "*=" | "/=" | "%=") expr | disjunction ;
 disjunction = conjunction {("or" | "||") conjunction} ;
 conjunction = comparison {("and" | "&&") comparison} ;
 comparison  = sum {("==" | "!=" | "<" | "<=" | ">" | ">=") sum} ;
@@ -250,7 +254,7 @@ capacity, descriptors, stacks and other allocations. See
 A program has one `.tara` entry file and optional local modules or [installed packages](packages.md).
 [Native adapters](native.md) require a trusted build for each target.
 Multiple base classes, nested structs, nested payload enums, binary file I/O
-and native executable generation are outside 0.16. The compiler emits
+and native executable generation are outside 0.17. The compiler emits
 portable `.tbc` files. For the distribution format, see the
 [TBC 1.0 specification](bytecode.md#wire-format) and
 [TBC extensions](bytecode.md#tbc-11-extension).

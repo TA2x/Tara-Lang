@@ -400,7 +400,7 @@ fn add(doc: &mut DocumentMut, root: &Path, source: &str, rename: Option<&str>) -
         let absolute = std::env::current_dir()?.canonicalize()?.join(path);
         let relative = absolute
             .strip_prefix(root)
-            .map_err(|_| "package outside the project")?;
+            .map_err(|_| "expected a relative package path inside the project")?;
         let key = relative
             .to_str()
             .ok_or("invalid package path")?

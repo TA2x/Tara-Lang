@@ -40,7 +40,15 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - run: cargo +stable test --locked --test packages
+      - name: Test package commands
+        shell: bash
+        run: |
+          cargo +stable test --locked --test packages 2>&1 | tee package-tests.log || {
+            tail -50 package-tests.log | while IFS= read -r line; do
+              if [[ -n "$line" ]]; then printf '::error::%s\n' "$line"; fi
+            done
+            exit 1
+          }
       - name: Restore and run the checked-in package example
         working-directory: examples/packages
         run: |

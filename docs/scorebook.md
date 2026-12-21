@@ -3,8 +3,8 @@
 # Build a scorebook
 
 Save a score from the terminal, reject invalid entries, test the rules and
-ship one portable program. You'll use `IO.Input`, `Strings.ParseInt` and
-`File.Append` together. The only setup is a [release build of Tara](README.md#start-here).
+ship one portable program. You'll use `io.input`, `strings.parseint` and
+`file.append` together. The only setup is a [release build of Tara](README.md#start-here).
 All three libraries come with the compiler.
 
 ## Run the finished program
@@ -56,17 +56,17 @@ one line. For a scripted run, use `"42" | Tara run app.tara` in PowerShell
 or `printf '42\n' | Tara run app.tara` in a shell. Piped input does not
 echo, so the output is `Score: Saved 42` on one line.
 
-## Write the rules in Scores.tara
+## Write the rules in scores.tara
 
 To build it yourself, save the following three files as UTF-8 in the same
-directory. Put [Scores.tara](../examples/standard/scorebook/Scores.tara)
-first. Keep the capital S in the filename and in the import.
+directory. Put [scores.tara](../examples/standard/scorebook/scores.tara)
+first. Use lowercase letters in the filename and in the import.
 
 ```text
-import Strings
+import strings
 
-public func Parse(line: String): int throws {
-    make score = try Strings.ParseInt(line)
+public func parse(line: String): int throws {
+    make score = try strings.parseint(line)
     if (score < 0 or score > 100) {
         throw "Use a score from 0 to 100"
     }
@@ -74,9 +74,9 @@ public func Parse(line: String): int throws {
 }
 ```
 
-- `public` exposes `Parse` to other files. Its one parameter is a `String`.
-  The caller sees the signature `Scores.Parse(line: String): int throws`.
-- `Strings.ParseInt` trims surrounding whitespace and checks the signed
+- `public` exposes `parse` to other files. Its one parameter is a `String`.
+  The caller sees the signature `scores.parse(line: String): int throws`.
+- `strings.parseint` trims surrounding whitespace and checks the signed
   64-bit range. `try` passes any error to the caller immediately. For
   example, `"9.5"` never reaches the range check.
 - `or` accepts either reason to reject a score. `throw` sends an error
@@ -89,15 +89,15 @@ public func Parse(line: String): int throws {
 [app.tara](../examples/standard/scorebook/app.tara) is the entry file.
 
 ```text
-import IO
-import File
-import Strings
-import Scores
+import io
+import file
+import strings
+import scores
 
 func saveScore(): void throws {
-    make line = try IO.Input("Score: ")
-    make score = try Scores.Parse(line)
-    try File.Append("scores.txt", Strings.FromInt(score) + "\n")
+    make line = try io.input("Score: ")
+    make score = try scores.parse(line)
+    try file.append("scores.txt", strings.fromint(score) + "\n")
     show("Saved ", score)
 }
 
@@ -107,22 +107,22 @@ try saveScore() catch message {
 ```
 
 1. Tara resolves imports relative to the entry directory. It finds
-   `Scores.tara` locally and the other modules in the [standard library](standard.md).
+   `scores.tara` locally and the other modules in the [standard library](standard.md).
    Put all imports before the first declaration or statement.
-2. `IO.Input` writes the prompt, flushes pending output and reads a line.
+2. `io.input` writes the prompt, flushes pending output and reads a line.
    Pressing Enter on an empty line supplies `""`. Closing input supplies
    the checked error `End of input`.
-3. `Scores.Parse` validates the answer before the file is opened. A
+3. `scores.parse` validates the answer before the file is opened. A
    failed `try` returns from `saveScore` immediately.
-4. `Strings.FromInt` formats the validated number. Typing `0085` saves
-   `85`. `File.Append` writes exactly the supplied text, so add `"\n"`
-   for a separate line. To keep just the latest score, use `File.Write`.
+4. `strings.fromint` formats the validated number. Typing `0085` saves
+   `85`. `file.append` writes exactly the supplied text, so add `"\n"`
+   for a separate line. To keep just the latest score, use `file.write`.
 5. The final `try … catch` runs the function and prints any failure.
    A handled error ends this example normally. The process can exit
    successfully even if no score was saved. An OS error during append
    can leave a partial line. See [checked errors](results.md).
 
-**Where did the file go?** Imports use the entry directory, while `File`
+**Where did the file go?** Imports use the entry directory, while `file`
 uses the process working directory. Running `Tara run target/score-demo/app.tara`
 from the repository root would write `scores.txt` in the root. The
 [VS Code extension](../editors/vscode/README.md) runs tasks beside the active file.
@@ -134,14 +134,14 @@ Open `app.tara` and choose **Tara: Run File on TVM** to enter scores there.
 imports the rules directly. It never prompts or touches the data file.
 
 ```text
-import Scores
-from Testing import Equal, Fail
+import scores
+from testing import equal, fail
 
 func checkScore(line: String, expected: int): void {
-    try Scores.Parse(line) as score {
-        Equal(score, expected)
+    try scores.parse(line) as score {
+        equal(score, expected)
     } catch message {
-        Fail(message)
+        fail(message)
     }
 }
 
@@ -149,10 +149,10 @@ checkScore("0", 0)
 checkScore(" 85 ", 85)
 checkScore("100", 100)
 
-try Scores.Parse("101") as score {
-    Fail("Accepted a score above 100")
+try scores.parse("101") as score {
+    fail("Accepted a score above 100")
 } catch message {
-    Equal(message, "Use a score from 0 to 100")
+    equal(message, "Use a score from 0 to 100")
 }
 ```
 
@@ -164,12 +164,12 @@ PASS scores_test.tara
 1 passed, 0 failed
 ```
 
-`Equal` checks the value on each successful parse. An unexpected error
-calls `Fail`. The last case reverses the expectation and checks the exact
+`equal` checks the value on each successful parse. An unexpected error
+calls `fail`. The last case reverses the expectation and checks the exact
 error text. Try changing `85` to `86` in the expected argument, run the
 test, and restore `85`. The mismatch prints `Expected 86, got 85`.
 The summary counts files, so four calls still produce one passing file.
-[Testing](standard.md#test-your-project) explains discovery and failures.
+[testing](standard.md#test-your-project) explains discovery and failures.
 
 ## Build and share
 
@@ -195,8 +195,8 @@ also requires reviewed builds for the destination system.
 | Symptom | Check |
 | --- | --- |
 | The shell cannot find `Tara` | Restore the session's `PATH` from the repository root. Use `Get-Command Tara` or `command -v Tara` to check which executable wins. |
-| `E4701` for `Scores` | Save `Scores.tara` beside both entry files. Check capitalization and hidden `.txt` extensions. |
-| `E4703` for `Parse` | Make sure the function is `public` and the spelling matches. A local `Strings.tara` can also shadow the bundled module. Use `import std.Strings as Strings` to select it. |
+| `E4701` for `scores` | Save `scores.tara` beside both entry files. Check capitalization and hidden `.txt` extensions. |
+| `E4703` for `parse` | Make sure the function is `public` and the spelling matches. A local `strings.tara` can also shadow the bundled module. Use `import std.strings as strings` to select it. |
 | `Expected a signed 64-bit integer` | Enter decimal digits with an optional sign. Blank input, decimals and text reach this error. |
 | `Cannot write scores.txt` | Check the working directory and its permissions. Choose a regular file, avoid symbolic links and create any parent directories first. |
 | `no tests` | Run `Tara test` in the directory containing `scores_test.tara`. Discovery stops after the immediate `tests` subdirectory. |

@@ -566,13 +566,13 @@ fn collection_algorithms_reuse_one_buffer() {
             dir.path().join("app.tara"),
             format!(
                 r#"
-            from Collections import Range, Sort, Sum, Contains, Reverse
-            make a=Range(1024)
+            from collections import range, sort, sum, contains, reverse
+            make a=range(1024)
             make i=0
             while(i<{rounds}) {{
-                Reverse(a)
-                Sort(a)
-                if (!Contains(a,1023) or Sum(a)!=523776) {{ show(1/0) }}
+                reverse(a)
+                sort(a)
+                if (!contains(a,1023) or sum(a)!=523776) {{ show(1/0) }}
                 i+=1
             }}
         "#

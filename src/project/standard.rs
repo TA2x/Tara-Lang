@@ -1,62 +1,78 @@
-//! Generate type-checked module declarations from TVM's own service table.
-//! Only modules imported by a program enter its source graph.
-use std::fmt::Write;
-use tara::{format::Kind, standard::Service};
-
-fn spelling(k: Kind) -> &'static str {
-    match k {
-        Kind::Nil => "void",
-        Kind::Bool => "bool",
-        Kind::Str => "String",
-        Kind::Int => "int",
-        Kind::Float => "float",
-        _ => unreachable!("standard type"),
-    }
-}
+//! Embed the same declarations that readers and editors see in stdlib/.
+//! Only imported modules enter the project. Collections are compiler built-ins.
+const MODULES: &[(&str, &str)] = &[
+    ("io", include_str!("../../stdlib/io.tara")),
+    ("file", include_str!("../../stdlib/file.tara")),
+    ("math", include_str!("../../stdlib/math.tara")),
+    ("strings", include_str!("../../stdlib/strings.tara")),
+    ("testing", include_str!("../../stdlib/testing.tara")),
+    ("collections", ""),
+];
 
 pub(super) fn suggestion(module: &str) -> Option<&'static str> {
     if module.eq_ignore_ascii_case("console") {
-        return Some("IO");
+        return Some("io");
     }
-    Service::ALL
+    MODULES
         .iter()
-        .map(|service| service.signature().module)
-        .chain(["Collections"])
-        .find(|candidate| candidate.eq_ignore_ascii_case(module))
+        .map(|&(name, _)| name)
+        .find(|name| name.eq_ignore_ascii_case(module))
 }
 
 pub(super) fn source(module: &str) -> Option<String> {
-    let extra = match module {
-        "Math" => include_str!("../../stdlib/Math.tara"),
-        "Strings" | "File" | "Collections" => "",
-        "Testing" => include_str!("../../stdlib/Testing.tara"),
-        "IO" => include_str!("../../stdlib/IO.tara"),
-        _ => return None,
-    };
-    let mut source = String::new();
+    MODULES
+        .iter()
+        .find(|&&(name, _)| name == module)
+        .map(|&(_, text)| text.to_owned())
+}
+
+#[test]
+fn bundled_declarations_match_tvm_services() {
+    use tara::{format::Kind, standard::Service};
+
+    fn spelling(kind: Kind) -> &'static str {
+        match kind {
+            Kind::Nil => "void",
+            Kind::Bool => "bool",
+            Kind::Str => "String",
+            Kind::Int => "int",
+            Kind::Float => "float",
+            _ => panic!("unsupported standard type"),
+        }
+    }
+
+    let mut expected = Vec::new();
     for service in Service::ALL {
         let spec = service.signature();
-        if spec.module != module {
-            continue;
-        }
-        if !spec.name.starts_with('_') {
-            source.push_str("public ");
-        }
-        write!(source, "native \"{module}\" func {}(", spec.name).unwrap();
-        for (index, (arg, kind)) in spec.args.iter().enumerate() {
-            if index > 0 {
-                source.push_str(", ")
-            }
-            write!(source, "{arg}: {}", spelling(*kind)).unwrap();
-        }
-        writeln!(
-            source,
-            "): {}{}",
-            spelling(spec.result),
-            if spec.throws { " throws" } else { "" }
-        )
-        .unwrap();
+        let args = spec
+            .args
+            .iter()
+            .map(|(name, kind)| format!("{name}: {}", spelling(*kind)))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let visibility = if spec.name.starts_with('_') {
+            ""
+        } else {
+            "public "
+        };
+        let throws = if spec.throws { " throws" } else { "" };
+        let declaration = format!(
+            "{visibility}native \"{}\" func {}({args}): {}{throws}",
+            spec.module,
+            spec.name,
+            spelling(spec.result)
+        );
+        expected.push((spec.module, declaration));
     }
-    source.push_str(extra);
-    Some(source)
+    let mut actual = Vec::new();
+    for &(module, text) in MODULES {
+        for line in text.lines().map(str::trim) {
+            if line.starts_with("native ") || line.starts_with("public native ") {
+                actual.push((module, line.to_owned()));
+            }
+        }
+    }
+    expected.sort_unstable();
+    actual.sort_unstable();
+    assert_eq!(actual, expected);
 }

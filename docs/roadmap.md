@@ -89,10 +89,11 @@ strings, array algorithms and testing. `Tara test` runs test files.
 and in-place array operations. [Native package review](native.md#review-once-and-run)
 checks local builds and remembers approvals outside the repository.
 
-### 0.15.1 · Standard library names
+### 0.15.2 · Standard library names
 
-The library uses `IO.Input`, `File.Read` and PascalCase public names
-throughout. The [migration table](standard.md#updating-older-code) lists
+The library uses lowercase names throughout, including `io.input` and
+`file.read`. See [how the library works](../stdlib/README.md) for the Tara
+declarations and their TVM implementations. The [migration table](standard.md#updating-older-code) lists
 each rename. The [scorebook tutorial](scorebook.md) combines terminal
 input, local modules, tests and file storage.
 

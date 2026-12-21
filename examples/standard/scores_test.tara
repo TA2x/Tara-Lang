@@ -1,9 +1,9 @@
-from Testing import Equal, Expect
-from Collections import Range, Reverse, Sum
-import Math
+from testing import equal, expect
+from collections import range, reverse, sum
+import math
 
-make scores = Range(1, 6)
-Equal(Sum(scores), 15)
-Reverse(scores)
-Equal(get(scores, 0), 5)
-Expect(Math.Clamp(150, 0, 100) == 100, "Cap scores at 100")
+make scores = range(1, 6)
+equal(sum(scores), 15)
+reverse(scores)
+equal(get(scores, 0), 5)
+expect(math.clamp(150, 0, 100) == 100, "Cap scores at 100")

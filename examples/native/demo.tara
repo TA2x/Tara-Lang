@@ -1,8 +1,8 @@
-import NativeMath
-from Words import Uppercase, ByteCount
+import nativemath
+from words import uppercase, bytecount
 
 func printRoot(value: float): void {
-    try NativeMath.Sqrt(value) as root {
+    try nativemath.sqrt(value) as root {
         show("Square root = ", root)
     } catch message {
         show(message)
@@ -12,8 +12,8 @@ func printRoot(value: float): void {
 printRoot(81.0)
 printRoot(-1.0)
 
-try Uppercase("Straße") as label {
-    show(label, " uses ", ByteCount(label), " bytes")
+try uppercase("Straße") as label {
+    show(label, " uses ", bytecount(label), " bytes")
 } catch message {
     show(message)
 }

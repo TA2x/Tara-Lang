@@ -7,17 +7,17 @@ imports a square root function written in C and Unicode operations written
 in Rust. Your Tara code sees functions with types and checked errors.
 
 ```text
-import NativeMath
-from Words import Uppercase, ByteCount
+import nativemath
+from words import uppercase, bytecount
 
-try NativeMath.Sqrt(81.0) as root {
+try nativemath.sqrt(81.0) as root {
     show(root)
 } catch message {
     show(message)
 }
 ```
 
-`NativeMath` and [`Words`](../examples/native/Words.tara) are local example modules. For ordinary math or Unicode
+`nativemath` and [`words`](../examples/native/words.tara) are local example modules. For ordinary math or Unicode
 operations use the [standard library](standard.md) with no native setup.
 To use these adapters, copy their `.tara` files
 beside the entry file to use them in another project. The compiler needs
@@ -32,7 +32,7 @@ declarations beside `app.tara`. No registry or build script runs on import.
 
 ```text
 app.tara
-Words.tara
+words.tara
 native/
   words.manifest
   words.so
@@ -123,20 +123,17 @@ STRASSE uses 7 bytes
 
 ## Declare a function
 
-The [NativeMath module](../examples/native/NativeMath.tara) keeps the C function private
-and exports a Tara function named `Sqrt`.
+The [nativemath module](../examples/native/nativemath.tara) exposes the C
+adapter's `sqrt` directly.
 
 ```text
-native "math" func sqrt(value: float): float throws
-
-public func Sqrt(value: float): float throws {
-    return try sqrt(value)
-}
+public native "math" func sqrt(value: float): float throws
 ```
 
-- `public` lets other modules import `Sqrt`. The native declaration uses
-  the exact symbol `sqrt` defined by the adapter. Use `public native` for
-  a direct export if the native symbol already has the name you want.
+- `public` lets other modules import `sqrt`. The declaration uses the exact
+  symbol expected by the adapter. If that spelling differs from your API,
+  keep it private and export a wrapper. The [words module](../examples/native/words.tara)
+  exposes `bytecount` while preserving the adapter's `byteCount` symbol.
 - `native "math"` names the trusted package. The name is independent of
   the Tara filename and stays the same if a caller imports an alias.
 - Write the complete signature with no body. Use up to 16 typed parameters.

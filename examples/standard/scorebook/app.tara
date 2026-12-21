@@ -1,12 +1,12 @@
-import IO
-import File
-import Strings
-import Scores
+import io
+import file
+import strings
+import scores
 
 func saveScore(): void throws {
-    make line = try IO.Input("Score: ")
-    make score = try Scores.Parse(line)
-    try File.Append("scores.txt", Strings.FromInt(score) + "\n")
+    make line = try io.input("Score: ")
+    make score = try scores.parse(line)
+    try file.append("scores.txt", strings.fromint(score) + "\n")
     show("Saved ", score)
 }
 

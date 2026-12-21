@@ -14,7 +14,7 @@ scorebook = root / "portable/scorebook.tbc"
 if sys.argv[1] == "build":
     project = examples / "scorebook"
     guide = (root / "docs/scorebook.md").read_text(encoding="utf8")
-    for filename in ("Scores.tara", "app.tara", "scores_test.tara"):
+    for filename in ("scores.tara", "app.tara", "scores_test.tara"):
         path = project / filename
         if path.read_text(encoding="utf8") not in guide:
             raise RuntimeError(f"Update docs/scorebook.md to match {path.name}")

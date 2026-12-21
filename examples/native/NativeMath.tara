@@ -1,5 +1,0 @@
-native "math" func sqrt(value: float): float throws
-
-public func Sqrt(value: float): float throws {
-    return try sqrt(value)
-}

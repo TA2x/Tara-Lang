@@ -175,12 +175,12 @@ After installing the extension, use **Tara: Select Compiler** to choose the
 [examples/comprehensive.tara](examples/comprehensive.tara) and use the
 editor’s Run or Build button to try the complete score report.
 
-## Explore Tara 0.15.1
+## Explore Tara 0.15.2
 
-The [standard library](docs/standard.md) ships with Tara. Import `IO`,
-`File`, `Math`, `Strings`, `Collections` or `Testing` directly.
+The [standard library](docs/standard.md) ships with Tara. Import `io`,
+`file`, `math`, `strings`, `collections` or `testing` directly.
 Start with [an interactive scorebook](docs/scorebook.md) to read, validate,
-save and test input. If you wrote code for 0.15.0, follow the
+save and test input. If you wrote code for 0.15.0 or 0.15.1, follow the
 [standard library migration table](docs/standard.md#updating-older-code).
 
 Run the [score example](examples/standard.tara) and its
@@ -191,13 +191,13 @@ Run the [score example](examples/standard.tara) and its
 ./target/release/Tara test examples/standard
 ```
 
-Use `try File.Read("notes.txt")` in a throwing function or handle a
+Use `try file.read("notes.txt")` in a throwing function or handle a
 failure with `catch`. The [notes example](examples/standard/notes.tara)
-reads a line with `IO.Input("Note: ")` and saves it with `File.Append`.
+reads a line with `io.input("Note: ")` and saves it with `file.append`.
 
 [Call a C or Rust library](docs/native.md) through an ordinary Tara module.
-The [native demo](examples/native/demo.tara) uses `NativeMath.Sqrt(81.0)` and
-`Uppercase("Straße")`. It handles errors with `try` and `catch`.
+The [native demo](examples/native/demo.tara) uses `nativemath.sqrt(81.0)` and
+`uppercase("Straße")`. It handles errors with `try` and `catch`.
 For external native packages, inspect the builds with `Tara libs app.tara`,
 approve reviewed code once with `Tara trust app.tara`, then use
 `Tara run app.tara`. TVM rechecks the builds before every run.
@@ -263,7 +263,7 @@ for upcoming work on the package manager.
 | Keywords, grammar, built-ins, and operation costs | [Language reference](docs/reference.md) |
 | Bytecode layout, verification, and execution limits | [TVM bytecode reference](docs/bytecode.md) |
 
-Tara 0.15.1 runs scripts and multi-file projects. Borrowed views stay within the function that creates them. Captures and
+Tara 0.15.2 runs scripts and multi-file projects. Borrowed views stay within the function that creates them. Captures and
 higher-order functions currently require the interpreter. See
 [which programs compile to TVM](docs/tools.md#which-programs-can-i-compile)
 and the [current language limits](docs/reference.md#scope-of-this-version).

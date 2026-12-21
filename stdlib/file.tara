@@ -1,0 +1,4 @@
+public native "file" func read(path: String): String throws
+public native "file" func write(path: String, value: String): void throws
+public native "file" func append(path: String, value: String): void throws
+public native "file" func exists(path: String): bool

@@ -1,4 +1,4 @@
-# The Tara 0.15.1 language guide
+# The Tara 0.15.2 language guide
 
 Tara runs a UTF-8 entry file from top to bottom. You can start with
 one line, add types to functions where they help, and compile a program to
@@ -8,7 +8,7 @@ portable bytecode when you want to share it.
 | --- | --- |
 | Install Tara and run my first program | [Start here](#start-here) |
 | Build a real project with input, files and tests | [Interactive scorebook](scorebook.md) |
-| Update a project that uses `console.prompt` | [Library migration table](standard.md#updating-older-code) |
+| Update code using `IO.Input` or `console.prompt` | [Library migration table](standard.md#updating-older-code) |
 | Set up completion, highlighting and tasks | [VS Code](../editors/vscode/README.md) |
 | Choose numeric widths and convert data | [Explicit types](values.md#explicit-types-and-constants) |
 | Work with numbers, strings and variables | [Values and expressions](values.md) |
@@ -18,6 +18,7 @@ portable bytecode when you want to share it.
 | Share an object and control access | [Classes and weak references](classes.md) |
 | Share behavior across classes | [Inheritance and traits](inheritance.md) |
 | Use the console, files, math, strings and tests | [Standard library](standard.md) |
+| Find a function's source and see how TVM runs it | [Inside the standard library](../stdlib/README.md) |
 | Call C or Rust from Tara | [Native packages and trust](native.md) |
 | Split a project into files | [Modules, aliases and public declarations](modules.md) |
 | Handle a missing value or report an error | [Checked errors, Result and Option](results.md) |
@@ -30,9 +31,9 @@ portable bytecode when you want to share it.
 
 ### Library index
 
-[IO](standard.md#io) · [File](standard.md#file) · [Strings](standard.md#strings) ·
-[Math](standard.md#math) · [Collections](standard.md#collections) ·
-[Testing](standard.md#test-your-project)
+[io](standard.md#io) · [file](standard.md#file) · [strings](standard.md#strings) ·
+[math](standard.md#math) · [collections](standard.md#collections) ·
+[testing](standard.md#test-your-project)
 
 See [design principles](philosophy.md) and the [roadmap](roadmap.md) for future work.
 
@@ -63,7 +64,7 @@ git pull --ff-only
 cargo build --locked --release
 ```
 
-This guide uses `IO.Input` and the other 0.15.1 library names. A previously
+This guide uses `io.input` and the other 0.15.2 library names. A previously
 built `target/debug` executable does not change during a release build.
 Cargo creates two programs in `target/release`. **Tara**
 reads source files and compiles them. **tvm** runs compiled files.

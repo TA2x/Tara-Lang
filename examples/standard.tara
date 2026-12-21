@@ -1,15 +1,15 @@
-from std.Collections import Range, Sum, Reverse, Sort
-from Strings import Trim, Upper
-import Math
+from std.collections import range, sum, reverse, sort
+from strings import trim, upper
+import math
 
-make scores = Range(1, 6)
-Reverse(scores)
+make scores = range(1, 6)
+reverse(scores)
 make middle = view_mut(scores, 1, 4)
-Sort(middle)
-show(Upper(Trim(" scores ")), " ", scores)
-show("Total = ", Sum(scores))
+sort(middle)
+show(upper(trim(" scores ")), " ", scores)
+show("Total = ", sum(scores))
 
-try Math.Sqrt(Sum(scores) + 1) as root {
+try math.sqrt(sum(scores) + 1) as root {
     show("Root = ", root)
 } catch message {
     show(message)

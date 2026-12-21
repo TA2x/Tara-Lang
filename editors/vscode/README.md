@@ -1,13 +1,13 @@
 # Tara for Visual Studio Code
 
-Write and run [Tara 0.15.1](https://github.com/TA2x/Tara-Lang) programs in
+Write and run [Tara 0.15.2](https://github.com/TA2x/Tara-Lang) programs in
 VS Code desktop 1.90 or newer. The extension provides syntax highlighting,
 snippets, completion, hover help and formatting. Connect the Tara compiler
 for live error messages, ownership checks, execution and bytecode builds.
 
 ## Install
 
-1. Get `tara-language-0.11.1.vsix` from a successful
+1. Get `tara-language-0.11.2.vsix` from a successful
    [Tara for VS Code build](https://github.com/TA2x/Tara-Lang/actions/workflows/vscode.yml).
    Download the `tara-language-vsix` artifact and extract the ZIP. You can
    also [build the extension locally](#build-and-test).
@@ -42,7 +42,7 @@ highlighting, turn off **Tara: Syntax Colors** in Settings or set
 
 ### Connect the compiler
 
-If Tara 0.15.1 is on the editor's `PATH`, you're ready. Otherwise, install
+If Tara 0.15.2 is on the editor's `PATH`, you're ready. Otherwise, install
 [Rust](https://rustup.rs/) and run these commands from a terminal.
 
 ```sh
@@ -94,12 +94,12 @@ Tara reports `E4102` in the Problems panel because assigning `scores` to
   the active icon theme.
 
 Type `import ` to suggest the six [standard modules](https://github.com/TA2x/Tara-Lang/blob/master/docs/standard.md).
-After `import IO`, type `IO.` to choose `Input`, `ReadLine` or `Write`.
+After `import io`, type `io.` to choose `input`, `readline` or `write`.
 The [scorebook project](https://github.com/TA2x/Tara-Lang/blob/master/docs/scorebook.md)
 walks through entering numbers, saving a file and testing the result.
-Using `import Strings as s` makes `s.` suggest `Upper`, `Trim` and
-other text operations. Type `std.Math` to select the bundled math module
-even beside a local `Math.tara`. Use **Tara: Run Test File** for the
+Using `import strings as s` makes `s.` suggest `upper`, `trim` and
+other text operations. Type `std.math` to select the bundled math module
+even beside a local `math.tara`. Use **Tara: Run Test File** for the
 active test. The task runs from the directory containing that file.
 
 Use the `native` snippet to declare a function backed by a C or Rust

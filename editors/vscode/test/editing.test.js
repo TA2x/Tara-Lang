@@ -169,8 +169,22 @@ test('standard completions respect aliases and local files', async () => {
   const path = require('node:path');
   const file = path.resolve(__dirname, '../../../examples/native/demo.tara');
   assert.equal(Object.keys(standard).length, 6);
-  assert.equal((await members(file, 'NativeMath')).get('Sqrt'), 'Function');
-  assert.equal((await members(file, 'std.Math')).get('Pi'), 'Constant');
-  assert.equal((await members(file, 'Strings')).get('Length'), 'Function');
-  assert.equal((await members(file, 'Collections')).get('Sum'), 'Function');
+  assert.equal((await members(file, 'nativemath')).get('sqrt'), 'Function');
+  assert.equal((await members(file, 'std.math')).get('pi'), 'Constant');
+  assert.equal((await members(file, 'strings')).get('length'), 'Function');
+  assert.equal((await members(file, 'collections')).get('sum'), 'Function');
+});
+
+test('standard completions match lowercase public declarations', async () => {
+  const { members, standard, exported } = require('../src/modules');
+  const { readFile } = require('node:fs/promises');
+  const path = require('node:path');
+  for (const [name, words] of Object.entries(standard)) {
+    assert.equal(name, name.toLowerCase());
+    assert.equal(words, words.toLowerCase());
+    if (name === 'collections') continue; // Compiler built-ins.
+    const file = path.resolve(__dirname, '../../../stdlib', name + '.tara');
+    const declarations = exported(await readFile(file, 'utf8'));
+    assert.deepEqual(await members(file, 'std.' + name), declarations);
+  }
 });

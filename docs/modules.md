@@ -146,7 +146,7 @@ from disk. Save edits in imported modules before checking the entry.
   depends on neither module.
 - A local file wins for an ordinary import. The compiler falls back to the
   [standard library](standard.md) when a local name is absent. Use
-  `import std.Math as Math` to select the bundled module explicitly.
+  `import std.math as math` to select the bundled module explicitly.
   A module can declare [native functions](native.md).
   Importing needs no registry, network access or manifest. Running linked
   native functions requires a reviewed host library and an explicit trust grant.

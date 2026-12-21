@@ -177,17 +177,24 @@ editor’s Run or Build button to try the complete score report.
 
 ## Install a package
 
-The [package manager](docs/packages.md) is part of Tara. Install local
-libraries or public GitHub releases, then use ordinary imports such as
-`import scores`. Tara checks the library before committing changes to
-`tara.toml` and `tara.lock`. Use `Tara update scores` to refresh a snapshot.
+With Tara and Git on your PATH, install a public repository in one command.
+
+```sh
+Tara install TA2x/LibraryTara
+```
+
+Use `import LibraryTara` in a script, then call `LibraryTara.Add(2, 3)`.
+Tara checks the repository's default branch and saves a copy for your
+user account. No tags, project manifest or lockfile are required.
+Run `Tara update LibraryTara` to get newer code. Projects with `tara.toml`
+keep their own dependencies. See the [package guide](docs/packages.md).
 
 Try the [included project](examples/packages/) after the release build.
 These commands work in PowerShell and Unix shells from the repository root.
 
 ```sh
 cd examples/packages
-cargo run --release --locked -- install --locked --offline
+cargo run --release --locked -- install ./libs/scores --offline
 cargo run --release --locked -- run app.tara
 cargo run --release --locked -- test
 cd ../..
@@ -197,7 +204,7 @@ The app prints `85`. Running and building stay offline. A pure Tara
 package compiles into the caller's bytecode, so the receiving machine
 needs only TVM.
 
-## Explore Tara 0.17.0
+## Explore Tara 0.17.1
 
 The [standard library](docs/standard.md) ships with Tara. Import `IO`,
 `File`, `Math`, `Strings`, `Collections`, `Iter` or `Testing` directly.
@@ -305,7 +312,7 @@ for upcoming work on concurrency and asynchronous programming.
 | Keywords, grammar, built-ins, and operation costs | [Language reference](docs/reference.md) |
 | Bytecode layout, verification, and execution limits | [TVM bytecode reference](docs/bytecode.md) |
 
-Tara 0.17.0 runs scripts and multi-file projects. Borrowed views stay within the function that creates them. TVM supports [closures and higher-order functions](docs/functions.md#first-class-functions-and-closures). See
+Tara 0.17.1 runs scripts and multi-file projects. Borrowed views stay within the function that creates them. TVM supports [closures and higher-order functions](docs/functions.md#first-class-functions-and-closures). See
 [which programs compile to TVM](docs/tools.md#which-programs-can-i-compile)
 and the [current language limits](docs/reference.md#scope-of-this-version).
 

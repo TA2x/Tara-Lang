@@ -74,10 +74,10 @@ Imports should never install dependencies or execute an installer.
 ## Package management without a dedicated server
 
 The [Tara CLI](packages.md) installs libraries from local directories and
-public GitHub repositories. The first external install creates `tara.toml` and
-`tara.lock` automatically. Commit both files for reproducible builds.
-Resolve dependencies per project and share a local cache of immutable
-downloads. A cache entry alone never makes a package visible to a project.
+public GitHub repositories. A developer can publish a single `lib.tara`
+on the default branch. One install makes the library available across
+scripts for that user. Projects can opt into isolated, reproducible
+builds with `tara.toml` and `tara.lock`.
 
 ```text
 Tara install ./my_library
@@ -90,7 +90,7 @@ Tara uninstall library
 ```
 
 Record the source, resolved commit and integrity digest for each dependency,
-including transitive dependencies. Reuse locked versions until an explicit
+including transitive dependencies. Reuse installed versions until an explicit
 update. Report mismatches and conflicts. Avoid running arbitrary install
 scripts. A warm cache should support offline builds.
 

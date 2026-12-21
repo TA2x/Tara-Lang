@@ -57,9 +57,9 @@ exec "$REAL_GIT" -c "url.$FIXTURE.insteadOf=https://github.com/demo/points.git" 
 
     (app / "app.tara").write_text("import points\nshow(points.n)\n")
     git("symbolic-ref", "HEAD", "refs/heads/trunk")
-    # No numeric release tags. The repository name is also a valid tag,
-    # but a plain install must read the remote default branch.
+    # A newly published library with no tags and a nonstandard default branch.
     first = release(1, "points")
+    git("tag", "-d", "points")
     path = env["PATH"]
     env["PATH"] = str(work / "empty")
     tara("install", "demo/points", failure="Install Git")
@@ -67,6 +67,15 @@ exec "$REAL_GIT" -c "url.$FIXTURE.insteadOf=https://github.com/demo/points.git" 
     assert not (app / "tara.toml").exists() and not (app / "tara.lock").exists()
     tara("install", "demo/points")
     assert tara("run", "app.tara") == "1\n"
+    assert sorted(p.name for p in app.iterdir()) == ["app.tara"]
+    old_app = app
+    app = work / "other"
+    app.mkdir()
+    shutil.copy(old_app / "app.tara", app)
+    before = calls.read_bytes()
+    tara("install", "demo/points")
+    assert tara("run", "app.tara") == "1\n"
+    assert before == calls.read_bytes()
     git("tag", "v1.0.0")
     (repo / "lib.tara").write_text("public const n = 11\n")
     git("commit", "-qam", "untagged change")
@@ -76,6 +85,16 @@ exec "$REAL_GIT" -c "url.$FIXTURE.insteadOf=https://github.com/demo/points.git" 
     tara("update", "points")
     assert tara("run", "app.tara") == "11\n"
     tara("uninstall", "points")
+    tara("install", "demo/points")
+    assert tara("run", "app.tara") == "11\n"
+    assert sorted(p.name for p in app.iterdir()) == ["app.tara"]
+    env["INTERRUPT_FETCH"] = "yes"
+    tara("update", "points", failure="fetch failed")
+    del env["INTERRUPT_FETCH"]
+    assert tara("run", "app.tara") == "11\n"
+    tara("uninstall", "points")
+    print("Tag-free install, cross-directory imports, offline reuse and default branch updates passed")
+    (app / "tara.toml").write_text("[dependencies]\n")
     tara("install", "demo/points@1.0.0")
     assert first in (app / "tara.lock").read_text()
     # A pre-existing release pin keeps its update policy.

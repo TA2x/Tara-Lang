@@ -112,6 +112,12 @@ TVM. [Iter](standard.md#iter) builds lazy sequences in Tara. Use `for item in so
 to consume a sequence. Standard library names use PascalCase again, including
 `IO.Input` and `Strings.ParseInt`. See the [migration table](standard.md#updating-older-code).
 
+## 0.17.1 · Simpler package installs
+
+`Tara install owner/repository` installs the default branch for the current
+user. A [library](packages.md) can be a single `lib.tara` file. New scripts
+need no project files. Existing manifest projects remain isolated.
+
 ## 0.18 onward · Libraries and production readiness
 
 | Milestone | Focus |

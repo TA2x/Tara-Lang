@@ -3,7 +3,7 @@
 # Tara standard library
 
 Save this as `hello.tara` and run `Tara run hello.tara` with
-[Tara 0.17.0](README.md#start-here). Enter a name and press Enter.
+[Tara 0.17.1](README.md#start-here). Enter a name and press Enter.
 
 ```text
 import IO

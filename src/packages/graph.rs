@@ -3,14 +3,31 @@
 use super::*;
 
 impl Lock {
-    pub(super) fn validate(&self) -> Result<()> {
+    pub(super) fn uninstall(&mut self, name: &str) -> Result<()> {
+        self.dependencies
+            .remove(name)
+            .ok_or_else(|| format!("unknown dependency '{name}'"))?;
+        let mut reachable = BTreeMap::new();
+        self.check_edges(&self.dependencies, &mut reachable, 0)?;
+        self.packages.retain(|id, _| reachable.contains_key(id));
+        Ok(())
+    }
+
+    pub(super) fn validate(&self, user: bool) -> Result<()> {
         if self.format != 1 {
-            return Err("unsupported tara.lock format".into());
+            return Err("unsupported package index format".into());
+        }
+        for spec in self
+            .dependencies
+            .values()
+            .chain(self.packages.values().flat_map(|p| p.dependencies.values()))
+        {
+            spec.validate(user)?;
         }
         let mut heights = BTreeMap::new();
         self.check_edges(&self.dependencies, &mut heights, 0)?;
         if heights.len() != self.packages.len() {
-            return Err("unreachable package in tara.lock".into());
+            return Err("unreachable package in dependency graph".into());
         }
         let mut files = 0;
         for (id, pkg) in &self.packages {
@@ -19,7 +36,7 @@ impl Lock {
                 return Err("more than 1024 package files".into());
             }
             if store::index_hash(&pkg.files)? != pkg.digest {
-                return Err(format!("tara.lock integrity mismatch for {id}").into());
+                return Err(format!("package index integrity mismatch for {id}").into());
             }
             for file in pkg.files.keys() {
                 let name = file.split('/').next().unwrap().trim_end_matches(".tara");
@@ -48,18 +65,14 @@ impl Lock {
         let mut height = 0;
         for (name, spec) in deps {
             alias(name)?;
-            spec.validate()?;
             let id = spec.origin();
-            let pkg = self
-                .packages
-                .get(&id)
-                .ok_or("incomplete tara.lock. Run Tara install")?;
+            let pkg = self.packages.get(&id).ok_or("incomplete package index")?;
             if !spec.matches(pkg) {
-                return Err(format!("tara.lock does not satisfy {name} ({id})").into());
+                return Err(format!("installed revision does not satisfy {name} ({id})").into());
             }
             let below = match heights.get(&id) {
                 Some(Some(n)) => *n,
-                Some(None) => return Err(format!("dependency cycle in tara.lock at {id}").into()),
+                Some(None) => return Err(format!("dependency cycle at {id}").into()),
                 None => {
                     heights.insert(id.clone(), None);
                     let n = self.check_edges(&pkg.dependencies, heights, depth + 1)?;
@@ -151,6 +164,7 @@ pub(super) fn resolve(
     previous: Option<&Lock>,
     update: Option<&str>,
     offline: bool,
+    user: bool,
 ) -> Result<Project> {
     let mut graph = Resolver {
         root,
@@ -164,7 +178,9 @@ pub(super) fn resolve(
         files: 0,
     };
     for (name, spec) in &deps {
-        collision(root, name, spec)?;
+        if !user {
+            collision(root, name, spec)?;
+        }
         graph.visit(spec)?;
     }
     let lock = Lock {
@@ -172,10 +188,11 @@ pub(super) fn resolve(
         dependencies: deps,
         packages: graph.packages,
     };
-    lock.validate()?;
+    lock.validate(user)?;
     Ok(Project {
         root: root.to_owned(),
         lock,
         cache,
+        user,
     })
 }

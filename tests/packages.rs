@@ -127,6 +127,7 @@ fn failed_install_preserves_previous_metadata() {
 #[test]
 fn diamond_shares_type_identity_and_isolates_scopes() {
     let app = App::new();
+    app.put("tara.toml", "");
     app.put("libs/data/lib.tara", "public struct Point { x:int }");
     for branch in ["left", "right"] {
         app.put(
@@ -166,6 +167,7 @@ fn diamond_shares_type_identity_and_isolates_scopes() {
 #[test]
 fn graph_rejects_cycles_and_escaping_edges() {
     let app = App::new();
+    app.put("tara.toml", "");
     app.put("libs/a/lib.tara", "");
     app.put("libs/b/lib.tara", "");
     app.put("libs/a/tara.toml", "[dependencies]\nb={path='../b'}");
@@ -196,7 +198,7 @@ fn editor_queries_are_scoped_and_read_only() {
     app.put("libs/colors/lib.tara","func hidden(){} public const red = 7 public func blue():int{return 3} public struct Color {x:int} public enum Theme {Dark,Light}");
     app.ok(&["install", "./libs/colors"]);
     app.put("src/other.tara", "");
-    let before = app.read("tara.lock");
+    let before = app.read("home/packages/v1/installed.json");
     assert_eq!(
         app.ok(&["packages", "src/new.tara"]).trim(),
         r#"{"colors":"Module"}"#
@@ -206,12 +208,13 @@ fn editor_queries_are_scoped_and_read_only() {
         exports.trim(),
         r#"{"Color":"Struct","Theme":"Enum","blue":"Function","red":"Constant"}"#
     );
-    assert_eq!(before, app.read("tara.lock"));
+    assert_eq!(before, app.read("home/packages/v1/installed.json"));
 }
 
 #[test]
 fn malformed_locks_cannot_silently_replace_the_project() {
     let app = App::new();
+    app.put("tara.toml", "");
     app.put("lib/lib.tara", "public const n=3");
     app.ok(&["install", "./lib"]);
     app.put("app.tara", "import lib\nshow(lib.n)");
@@ -273,4 +276,112 @@ fn graph_depth_is_bounded() {
         );
     }
     app.error(&["install", "./p0"], "64 levels");
+}
+
+#[test]
+fn user_install_crosses_project_boundaries_and_respects_local_imports() {
+    let app = App::new();
+    app.put("libs/data/lib.tara", "public const n = 8");
+    app.put(
+        "libs/mathkit/lib.tara",
+        "import data\npublic func Get(): int {return data.n}",
+    );
+    app.put(
+        "libs/mathkit/tara.toml",
+        "[dependencies]\ndata={path='../data'}",
+    );
+    app.put("other/.git/HEAD", "fixture");
+    app.put("other/main.tara", "import Kit\nshow(Kit.Get())");
+    app.ok(&["install", "./libs/mathkit", "--as", "Kit"]);
+    assert_eq!(app.ok(&["run", "other/main.tara"]), "8\n");
+    for file in [
+        "tara.toml",
+        "tara.lock",
+        ".tara",
+        "other/tara.toml",
+        "other/tara.lock",
+    ] {
+        assert!(!app.0.path().join(file).exists());
+    }
+    let isolated = app
+        .cmd()
+        .env("TARA_HOME", app.0.path().join("fresh"))
+        .args(["check", "other/main.tara"])
+        .output()
+        .unwrap();
+    assert!(!isolated.status.success());
+    assert!(!app.0.path().join("fresh").exists());
+    app.put("libs/mathkit/lib.tara", "public func Get(): int {return 9}");
+    assert_eq!(app.ok(&["run", "other/main.tara"]), "8\n");
+    let update = app
+        .cmd()
+        .current_dir(app.0.path().join("other"))
+        .args(["update", "Kit"])
+        .output()
+        .unwrap();
+    assert!(
+        update.status.success(),
+        "{}",
+        String::from_utf8_lossy(&update.stderr)
+    );
+    assert_eq!(app.ok(&["run", "other/main.tara"]), "9\n");
+    app.put(
+        "libs/mathkit/lib.tara",
+        "public func Get(): int {return true}",
+    );
+    app.error(&["update", "Kit"], "path:");
+    assert_eq!(app.ok(&["run", "other/main.tara"]), "9\n");
+    app.put("other/Kit.tara", "public func Get(): int {return 10}");
+    assert_eq!(app.ok(&["run", "other/main.tara"]), "10\n");
+    assert_eq!(app.ok(&["packages", "other/main.tara", "Kit"]).trim(), "{}");
+    app.put("private/main.tara", "import Kit\nshow(Kit.Get())");
+    app.put("private/tara.toml", "[dependencies]");
+    app.error(&["check", "private/main.tara"], "E4701");
+    app.ok(&["uninstall", "Kit"]);
+    assert_eq!(app.ok(&["packages", "app.tara"]).trim(), "{}");
+}
+
+#[test]
+fn user_only_host_paths_cannot_be_injected_from_project_files() {
+    let app = App::new();
+    app.put("lib/lib.tara", "public const n=1");
+    app.put(
+        "lib/tara.toml",
+        "[dependencies]\nother={path='other',base='/tmp'}",
+    );
+    app.error(&["install", "./lib"], "invalid local package base");
+    app.put("lib/tara.toml", "");
+    app.put("tara.toml", "[dependencies]\nlib={path='lib'}");
+    app.ok(&["install"]);
+    let mut lock: serde_json::Value = serde_json::from_slice(&app.read("tara.lock")).unwrap();
+    lock["dependencies"]["lib"]["base"] = "/tmp".into();
+    app.put("tara.lock", &lock.to_string());
+    app.error(&["install", "--locked"], "invalid local package base");
+}
+
+#[test]
+fn uninstall_preserves_shared_dependencies_without_reading_sources() {
+    let app = App::new();
+    app.put("libs/Shared/lib.tara", "public const n = 2");
+    for name in ["One", "Two"] {
+        app.put(
+            &format!("libs/{name}/lib.tara"),
+            "import Shared\npublic func Get(): int {return Shared.n}",
+        );
+        app.put(
+            &format!("libs/{name}/tara.toml"),
+            "[dependencies]\nShared={path='../Shared'}",
+        );
+        app.ok(&["install", &format!("./libs/{name}")]);
+    }
+    app.ok(&["uninstall", "One"]);
+    app.put("main.tara", "import Two\nshow(Two.Get())");
+    assert_eq!(app.ok(&["run", "main.tara"]), "2\n");
+    app.ok(&["install", "./libs/Shared"]);
+    fs::remove_dir_all(app.0.path().join("home/packages/v1/blobs")).unwrap();
+    fs::remove_dir_all(app.0.path().join("libs")).unwrap();
+    app.ok(&["uninstall", "Two"]);
+    assert!(app.ok(&["list"]).contains("missing or damaged"));
+    app.ok(&["uninstall", "Shared"]);
+    assert!(app.ok(&["list"]).contains("No packages"));
 }

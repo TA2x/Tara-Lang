@@ -103,6 +103,9 @@ async function run() {
   await fs.mkdir(library, { recursive: true });
   await fs.writeFile(path.join(library, 'lib.tara'), 'public const total=7\nfunc secret(){}');
   await exec(process.env.TARA_BIN, ['install', './libs/points'], { cwd: folder });
+  for (const file of ['tara.toml', 'tara.lock']) {
+    await assert.rejects(fs.access(path.join(folder, file)), { code: 'ENOENT' });
+  }
   const complete = async source => {
     await replace(source);
     const result = await commands.executeCommand('vscode.executeCompletionItemProvider', doc.uri,

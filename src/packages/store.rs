@@ -1,4 +1,4 @@
-//! Bounded source snapshots. Only the index lives in the project. The compiler
+//! Bounded source snapshots. Only manifest projects need a lock. The compiler
 //! fetches verified blobs on demand and never evaluates a package's host paths.
 use super::*;
 use sha2::{Digest, Sha256};

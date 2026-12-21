@@ -132,8 +132,9 @@ from disk. Save edits in imported modules before checking the entry.
 
 ### Installed packages
 
-[Tara packages](packages.md) add a project-level map of direct import names.
-The nearest `tara.toml` selects the project. Inside an installed package,
+[Tara packages](packages.md) are available to scripts under your user
+account. Local modules take precedence. A `tara.toml` selects an isolated
+project with its own direct dependencies. Inside an installed package,
 each local import starts beside its own `lib.tara`. Clients can import the
 package's public declarations by name. They cannot import its internal
 files or undeclared dependencies. For a folder of live project files,

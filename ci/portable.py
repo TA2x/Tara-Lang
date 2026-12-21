@@ -35,12 +35,12 @@ def build(directory):
     with tempfile.TemporaryDirectory() as home:
         project = Path("examples/packages").resolve()
         guide = Path("docs/packages.md").read_text(encoding="utf8")
-        for name in ("tara.toml", "libs/scores/lib.tara", "app.tara"):
+        for name in ("libs/scores/lib.tara", "app.tara"):
             if (project / name).read_text(encoding="utf8").strip() not in guide:
                 raise SystemExit(f"update the package guide to match {name}")
         env = dict(os.environ, TARA_HOME=home)
         artifact = directory / "packages.tbc"
-        for args in [["install", "--locked", "--offline"], ["test"],
+        for args in [["install", "./libs/scores", "--offline"], ["test"],
                      ["build", "app.tara", "-o", artifact.resolve()]]:
             subprocess.run([compiler, *args], cwd=project, env=env, check=True)
         manifest[artifact.name] = [digest(artifact.read_bytes()), digest(b"85\n")]

@@ -49,10 +49,10 @@ jobs:
             done
             exit 1
           }
-      - name: Restore and run the checked-in package example
+      - name: Install and run the package example without a project manifest
         working-directory: examples/packages
         run: |
-          cargo +stable run --locked -- install --locked --offline
+          cargo +stable run --locked -- install ./libs/scores --offline
           cargo +stable run --locked -- test
           cargo +stable run --locked -- run app.tara
 

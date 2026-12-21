@@ -2,10 +2,41 @@
 
 # Install and share Tara libraries
 
-Tara 0.17 includes a package manager in the `Tara` executable. Use it to
-share libraries between projects and pin their source. A script using
-`IO`, `Math` or any other [standard module](standard.md) still needs
-only the compiler and the script.
+## Install once and import anywhere
+
+With [Tara](README.md#start-here) and Git on your PATH, run this command
+in a folder without a `tara.toml` project.
+
+```sh
+Tara install TA2x/LibraryTara
+```
+
+Save this as `app.tara` in the same folder or another one.
+
+```text
+import LibraryTara
+show(LibraryTara.Add(2, 3))
+```
+
+Run `Tara run app.tara`. The example prints `5`. Use the import name
+printed by the installer, including its capitalization.
+
+Tara reads the public repository's default branch, checks the library and
+installs it for your user account. It creates **no files in your project**.
+The author only needs a `lib.tara` at the repository root with public
+declarations. No release, tag, manifest or lockfile is required.
+
+- `Tara list` shows what is installed and which commit you have.
+- `Tara update LibraryTara` checks the latest default branch and replaces
+  the installed copy only after validation. This affects scripts sharing
+  your installation. Repeating the original install reuses the saved copy.
+- `Tara uninstall LibraryTara` removes the import from your installation.
+- [Standard modules](standard.md) such as `IO` and `Math` are built in.
+
+**Already have a `tara.toml`?** Your project still uses its own dependencies.
+To try the shared installation without changing that project, run the
+install command and example in a separate folder outside the project.
+See [isolated projects](#optional-isolated-projects) for team builds.
 
 ## Run the example offline
 
@@ -17,15 +48,17 @@ the parent directories. The first build may download Rust dependencies.
 ```sh
 cargo build --release --locked
 cd examples/packages
-cargo run --release --locked -- install --locked --offline
+cargo run --release --locked -- install ./libs/scores --offline
 cargo run --release --locked -- run app.tara
 cargo run --release --locked -- test
 ```
 
-The first `--locked` belongs to Cargo. Everything after `--` goes to Tara.
+The `--locked` flag belongs to Cargo. Everything after `--` goes to Tara.
 The app prints `85`. The test summary reads `1 passed, 0 failed`. The
 example includes the local package sources, so even a new Tara cache works
-offline. Return to the repository root with `cd ../..`.
+offline. If you plan to follow the next tutorial in a new folder, run
+`cargo run --release --locked -- uninstall scores` first to free the name.
+Return to the repository root with `cd ../..`.
 
 If the release directory is on your [PATH](scorebook.md#run-the-finished-program),
 you can use the shorter commands throughout this chapter.
@@ -70,34 +103,16 @@ Tara check app.tara
 Tara run app.tara
 ```
 
-The compiler validates the library as an imported module before saving the
-project files. A top-level `show` in `lib.tara` is an error. Put executable
+The compiler validates the library as an imported module before making it
+available to scripts. A top-level `show` in `lib.tara` is an error. Put executable
 statements in the app or in functions. A successful install checks the
 declared package graph. Check the actual app too, since its arguments and
 generic specializations depend on the calls you write.
 
-`Tara install` creates two files in the project. Commit both.
-
-- **tara.toml** records the dependencies you directly requested. It is
-  editable and supports a `[dependencies]` table. Run `Tara install`
-  again after editing it.
-- **tara.lock** records the resolved dependency graph, SHA-256 digests and
-  exact Git revisions as deterministic JSON. Let Tara manage it. Review
-  changes before committing. Paths are relative to the project and cache
-  locations stay out of the file.
-
-The [example manifest](../examples/packages/tara.toml) is complete.
-
-```toml
-[dependencies]
-scores = { path = "libs/scores" }
-```
-
-**Changes to an installed directory are deliberate.** Edit the source
-and run `Tara update scores` to replace its snapshot. A warm restore
-continues to use the old snapshot until you update it. Commit the local
-package's source with the lock so another developer can restore it.
-For live edits within one project, use [local modules](modules.md).
+Run `Tara update scores` to pick up edits to the library, even from another
+folder. Tara remembers the original source directory. To work with live edits
+inside one project, use [local modules](modules.md). You can run
+`Tara uninstall scores` after the example.
 
 ## Install from GitHub
 
@@ -107,48 +122,63 @@ alternative ways to add the same package.
 
 | Command | Choice |
 | --- | --- |
-| `Tara install owner/scores` | Highest stable numeric release tag at first install |
+| `Tara install owner/scores` | Current commit of the default branch, even if the repository has tags |
 | `Tara install owner/scores@1.2.0` | Exact `1.2.0` or `v1.2.0` tag |
 | `Tara install owner/scores@<commit>` | Replace `<commit>` with the complete 40-character commit ID, including for an untagged project |
 | `Tara install owner/score-kit --as scores` | Use `scores` as the import name for a repository containing a hyphen |
 
-The manifest entry for an exact release looks like this.
+Two people installing at different times may get different commits.
+Use an exact tag or commit to select a specific version. Exact requests
+stay fixed on update. To return to tracking the default branch, uninstall
+the alias and install the bare repository name again.
+
+Only public GitHub HTTPS repositories are supported. There are no registry
+accounts, private repository credentials, named branch selectors, version
+ranges, build hooks or install scripts. To publish a library, push the source
+to your public repository and share its `Tara install owner/repository`
+command. The package manager never uploads your code.
+
+## Optional isolated projects
+
+If your team needs to restore the same dependencies from a checkout,
+create a `tara.toml` file at the project root. An empty file opts in to
+project mode. Running `Tara install ./libs/scores` there adds an entry like
+this to the file.
 
 ```toml
 [dependencies]
-scores = { github = "owner/scores", version = "1.2.0" }
+scores = { path = "libs/scores" }
 ```
 
-If you omit `version`, an explicit `Tara update scores` can select a newer
-stable release in the same major series. For example, `1.10.0` sorts after
-`1.9.0`. Install `owner/scores@2.0.0` explicitly to cross a major boundary.
-Remove the exact `version` field and run `Tara install` to allow subsequent
-same-major updates from a tagged pin. Ordinary restores use the locked
-commit even if the original tag moves. Conflicting `v1.2.0` and `1.2.0`
-tags are rejected. A moved tag encountered during update requires review.
+To use a specific GitHub release instead, replace the `scores` line with
+`scores = { github = "owner/scores", version = "1.2.0" }` using a real
+repository. Run `Tara install` after editing. Tara writes `tara.lock` with
+the dependency graph, exact commits and SHA-256 digests. Review and commit
+both files and any local package sources. Teammates can run
+`Tara install --locked`. User installs stay separate from these projects.
 
-Only public GitHub HTTPS repositories are supported in this version.
-There are no registry accounts, private repository credentials, branch
-selectors, version ranges, build hooks or install scripts. Publishing a
-library means sharing its repository and tagging a commit. Git is only
-needed to fetch remote source. The package manager never uploads your code.
+New unversioned entries follow the default branch on update. Existing
+locks that selected a numeric release without an explicit version keep
+their same-major update policy. For example, `1.10.0` sorts after `1.9.0`.
+Ordinary restores use the recorded commit even if a tag moves. Conflicting
+`v1.2.0` and `1.2.0` tags are rejected. A moved tag encountered during
+release selection requires review.
 
 ## Commands and collaboration
 
 | Command | Effect |
 | --- | --- |
-| `Tara install` | Restore from the lock. Resolve changed requirements and reuse compatible pins. |
-| `Tara install --locked` | Require an existing matching lock and restore missing sources without rewriting the project files. |
+| `Tara install` | Verify and restore installed packages. In a manifest project, resolve changed requirements. |
+| `Tara install --locked` | Restore exact sources from the current installation or a matching project lock. |
 | `Tara install --offline` | Disable Git fetches. Local source directories can supply their snapshots. |
 | `Tara install --locked --offline` | Require matching metadata and locally available sources. Useful for a second CI run. |
 | `Tara list` | Display direct names, transitive sources, version or commit for Git packages, digest prefixes and cache status. |
 | `Tara update scores` | Refresh one direct package. Other compatible pins stay fixed. Exact version and commit requests remain exact. |
-| `Tara uninstall scores` | Remove the direct alias and unreachable lock entries. Shared snapshots stay available for other projects. |
+| `Tara uninstall scores` | Remove the alias and dependencies no longer in use. Shared source blobs stay cached. |
 | `Tara packages app.tara` | Print a JSON map of direct package names for an editor. |
 | `Tara packages app.tara scores` | Print only public names and symbol kinds for one package. |
 
-A teammate with a fresh clone normally runs `Tara install --locked` once.
-Then `Tara check`, `Tara run`, `Tara build`, `Tara test` and the
+After installation, `Tara check`, `Tara run`, `Tara build`, `Tara test` and the
 [VS Code extension](../editors/vscode/README.md) use local snapshots.
 A missing dependency produces a diagnostic. These commands never invoke Git
 to repair it. For a pure Tara app, `Tara build app.tara` produces a single
@@ -159,23 +189,24 @@ cache, source files or project metadata.
 
 - Package commands start at the current directory. Source commands and
   editor queries start beside the entry file. They use the nearest
-  `tara.toml` up to the repository boundary. The first install creates a
-  project in the current directory when none exists.
+  `tara.toml` up to the repository boundary. Without one, they use your
+  user installation. A same-named local module takes precedence over a
+  user package. An isolated project reports a conflict in this case.
 - An alias starts with an ASCII letter and contains up to 96
   letters, digits and underscores. Aliases preserve case, so `--as Scores` allows `import Scores`. Use `--as` to avoid reserved
   names, standard modules and conflicting files. A library in `./scores`
   can itself use the name `scores`.
-- `import scores as s` and `from scores import parse as read` work just
+- `import scores as s` and `from scores import Parse as read` work just
   like [ordinary imports](modules.md). Each package has its own module
   root. Its helper files and dependencies are private to that package.
   Expose a function or type through `lib.tara`. A selective import alone
   does not re-export it.
 - A local library can declare its own `tara.toml`. Its path dependencies
-  are relative to that directory and must stay within the enclosing app
-  project. For example, `libs/report/tara.toml` can use
+  are relative to that directory and must stay inside the project root
+  or, for user installs, the folder you installed from. For example, `libs/report/tara.toml` can use
   `scores = { path = "../scores" }` under `[dependencies]`. GitHub
   packages can only declare other GitHub packages.
-- The application's lock covers transitives. Two routes to the same
+- Tara also tracks transitive dependencies. Two routes to the same
   origin share one package instance and the same type identities. Cycles
   and incompatible pins fail with the dependency paths. Align requirements
   to use one revision per origin. Add a transitive package directly to
@@ -187,15 +218,17 @@ cache, source files or project metadata.
 ## Storage, verification and native code
 
 Set `TARA_HOME` to an absolute, private directory or use the default
-`~/.tara`. Source blobs live under `packages/v1/blobs`, keyed by SHA-256.
-Two projects can share identical files without exposing undeclared
-dependencies to each other. Tara normalizes CRLF to LF, hashes the source
+`~/.tara`. A different `TARA_HOME` gives you a separate installation.
+Tara keeps its private list of user packages in `packages/v1/installed.json`
+and replaces it atomically after successful changes. It stores source
+blobs under `packages/v1/blobs`, keyed by SHA-256. A blob alone never
+grants an import name. Tara normalizes CRLF to LF, hashes the source
 and records a digest over the sorted paths and content hashes. Warm
 compilation verifies the blobs it actually reads. `Tara list` checks all
 listed blobs. Keep the original source or remote commit available for
 future restores.
 
-The project writer serializes installs under the same Tara home. A private
+For manifest projects, Tara serializes installs under the same Tara home. A private
 journal stores the previous pair during replacement. After interruption,
 retry the package command using the same home. If you edited the files
 manually in the meantime, Tara stops and reports the journal path for review.
@@ -204,7 +237,7 @@ Git fetches use a temporary bare repository, read tracked objects directly
 and reject symlinks and submodules. A snapshot includes `.tara` sources
 and the package-root manifest. Local discovery skips `.git`, `target` and
 `.tara` directories. Use portable filenames. The main limits are 256 KiB
-per manifest, 4 MiB per source file or lock, 32 MiB per package, 1,024
+per manifest, 4 MiB per source file, index or lock, 32 MiB per package, 1,024
 snapshot files across the graph and 64 levels including the application.
 The [compiler limits](reference.md#implementation-limits) also apply.
 
@@ -225,7 +258,7 @@ review the builds and only then use `Tara trust app.tara`. See the
 | `E4701`, unknown module | Check the spelling, entry directory and direct aliases in `Tara list`. Install from a source you know. |
 | `E4703`, missing export | Check `public` in `lib.tara` and refresh an edited local snapshot. |
 | Package name conflicts | Pick a new alias with `--as`. Avoid a local module of the same name. |
-| Missing tag | Use a stable release or a complete commit ID. Check that the repository is public. |
+| Missing tag | Omit `@version` to install from the default branch. Check that the repository is public. |
 | Works in a terminal but not the editor | Select the same 0.17 compiler in VS Code and ensure both processes use the same `TARA_HOME`. |
 
 ## Measure the cost
@@ -250,7 +283,7 @@ The [Git test](../ci/packages.py) also compares the score parser from a
 disposable tagged Git repository with both local builds. All three produce
 identical bytecode.
 
-The [CLI benchmark](../ci/package_bench.py) uses local sources and a fresh
+The [CLI benchmark](../ci/package_bench.py) uses manifest projects, local sources and a fresh
 cache per row. Cold install is one run. Other times are medians of seven
 runs including process startup. Cache bytes count file contents only.
 The synthetic libraries differ from the score parser above.

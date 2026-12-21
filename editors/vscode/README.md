@@ -1,6 +1,6 @@
 # Tara for Visual Studio Code
 
-Write and run [Tara 0.17.0](https://github.com/TA2x/Tara-Lang) programs in
+Write and run [Tara 0.17.1](https://github.com/TA2x/Tara-Lang) programs in
 VS Code desktop 1.90 or newer. The extension provides syntax highlighting,
 snippets, completion, hover help and formatting. Connect the Tara compiler
 for live error messages, ownership checks, execution and bytecode builds.
@@ -42,7 +42,7 @@ highlighting, turn off **Tara: Syntax Colors** in Settings or set
 
 ### Connect the compiler
 
-If Tara 0.17.0 is on the editor's `PATH`, you're ready. Otherwise, install
+If Tara 0.17.1 is on the editor's `PATH`, you're ready. Otherwise, install
 [Rust](https://rustup.rs/) and run these commands from a terminal.
 
 ```sh
@@ -107,7 +107,8 @@ active test. The task runs from the directory containing that file.
 ### Installed packages
 
 See the [package guide](https://github.com/TA2x/Tara-Lang/blob/integration/tara-0.17/docs/packages.md) for examples.
-Run `Tara install` in the project's terminal to restore dependencies.
+Run `Tara install owner/repository` in the terminal. The compiler uses your
+user installation unless a `tara.toml` selects an isolated project.
 Type `import ` to see direct dependencies alongside standard modules.
 With `import points as p`, typing `p.` offers public exports. Selective
 imports also work. The extension queries `Tara packages` in trusted

@@ -28,18 +28,23 @@ fn current(root: &Path) -> Result<[Option<String>; 2]> {
     Ok([load(0)?, load(1)?])
 }
 
+pub(super) fn guard(path: &Path) -> Result<fs::File> {
+    let guard = fs::File::options()
+        .create(true)
+        .read(true)
+        .write(true)
+        .truncate(false)
+        .open(path)?;
+    guard.lock()?;
+    Ok(guard)
+}
+
 impl Writer {
     pub fn open(root: &Path) -> Result<Self> {
         let dir = store::home()?.join("transactions");
         fs::create_dir_all(&dir)?;
         let key = dir.join(hash(root.as_os_str().as_encoded_bytes()));
-        let guard = fs::File::options()
-            .create(true)
-            .read(true)
-            .write(true)
-            .truncate(false)
-            .open(&key)?;
-        guard.lock()?;
+        let guard = guard(&key)?;
         let writer = Self {
             _guard: guard,
             root: root.into(),

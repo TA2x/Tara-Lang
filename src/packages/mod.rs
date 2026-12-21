@@ -1,5 +1,6 @@
 //! Compiler-side package management. Only explicit package commands can write
 //! metadata or populate the cache. TVM never needs this module.
+mod environment;
 mod git;
 mod graph;
 mod store;
@@ -20,6 +21,10 @@ type Dependencies = BTreeMap<String, Spec>;
 enum Spec {
     Local {
         path: String,
+        // Only user installations can carry a host directory. Never accept
+        // one from a project's manifest or lock, including transitive edges.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        base: Option<PathBuf>,
     },
     Github {
         github: String,
@@ -30,13 +35,29 @@ enum Spec {
 impl Spec {
     fn origin(&self) -> String {
         match self {
-            Self::Local { path } => format!("path:{path}"),
+            Self::Local { path, base: None } => format!("path:{path}"),
+            Self::Local {
+                path,
+                base: Some(base),
+            } => {
+                let mut dir = base.clone();
+                dir.extend(path.split('/'));
+                format!("path:{}", dir.display())
+            }
             Self::Github { github, .. } => format!("github:{}", github.to_ascii_lowercase()),
         }
     }
-    fn validate(&self) -> Result<()> {
+    fn validate(&self, user: bool) -> Result<()> {
         match self {
-            Self::Local { path } if !store::portable(path) => {
+            Self::Local { base, .. }
+                if base.is_some() != user
+                    || base
+                        .as_ref()
+                        .is_some_and(|dir| !dir.is_absolute() || dir.to_str().is_none()) =>
+            {
+                Err("invalid local package base".into())
+            }
+            Self::Local { path, .. } if !store::portable(path) => {
                 Err("expected a relative package path inside the project".into())
             }
             Self::Local { .. } => Ok(()),
@@ -107,8 +128,8 @@ fn scoped_dependencies(text: &str, base: Option<&str>) -> Result<Dependencies> {
         toml_edit::de::from_str(text).map_err(|e| format!("tara.toml: {e}"))?;
     for (name, spec) in &mut manifest.dependencies {
         alias(name)?;
-        let Spec::Local { path } = spec else {
-            spec.validate()?;
+        let Spec::Local { path, .. } = spec else {
+            spec.validate(false)?;
             continue;
         };
         let mut parts = base
@@ -129,7 +150,7 @@ fn scoped_dependencies(text: &str, base: Option<&str>) -> Result<Dependencies> {
             }
         }
         *path = parts.join("/");
-        spec.validate()?
+        spec.validate(false)?
     }
     Ok(manifest.dependencies)
 }
@@ -158,7 +179,8 @@ impl Lock {
             .map_err(|e| format!("tara.lock: {e}. Run Tara install"))?;
         let lock: Self =
             serde_json::from_str(&text).map_err(|e| format!("invalid tara.lock: {e}"))?;
-        lock.validate()?;
+        lock.validate(false)
+            .map_err(|e| format!("invalid tara.lock: {e}"))?;
         Ok(lock)
     }
 }
@@ -180,11 +202,12 @@ pub struct Project {
     root: PathBuf,
     lock: Lock,
     cache: PathBuf,
+    user: bool,
 }
 impl Project {
     pub fn open(dir: &Path) -> Result<Option<Self>> {
         let Some(root) = discover(dir)? else {
-            return Ok(None);
+            return environment::open(dir);
         };
         let deps = dependencies(&store::read(&root.join("tara.toml"), store::MANIFEST)?)?;
         if deps.is_empty() {
@@ -198,6 +221,7 @@ impl Project {
             root,
             lock,
             cache: store::home()?.join("blobs"),
+            user: false,
         }))
     }
     pub fn contains_source(&self, target: &Path) -> bool {
@@ -221,13 +245,19 @@ impl Project {
         });
         let head = module.split('.').next().unwrap();
         if let Some(spec) = deps.get(head) {
+            if owner.is_none() {
+                if self.user {
+                    if shadowed(dir, head, spec)?.is_some() {
+                        return Ok(None);
+                    }
+                } else {
+                    collision(dir, head, spec)?
+                }
+            }
             if head != module {
                 return Err(
                     format!("'{head}' exposes only lib.tara. Import its public names").into(),
                 );
-            }
-            if owner.is_none() {
-                collision(dir, head, spec)?
             }
             return Ok(Some((spec.origin(), "lib.tara".into())));
         }
@@ -247,15 +277,24 @@ impl Project {
     }
 }
 
-fn collision(root: &Path, name: &str, spec: &Spec) -> Result<()> {
+fn shadowed(root: &Path, name: &str, spec: &Spec) -> Result<Option<PathBuf>> {
     for file in [root.join(format!("{name}.tara")), root.join(name)] {
-        if file.try_exists()? && !matches!(spec,Spec::Local{path} if file==root.join(path)) {
-            return Err(format!(
-                "package '{name}' conflicts with {}. Choose another name with --as",
-                file.display()
-            )
-            .into());
+        if file.try_exists()?
+            && !matches!(spec,Spec::Local{path,base} if file==base.as_deref().unwrap_or(root).join(path))
+        {
+            return Ok(Some(file));
         }
+    }
+    Ok(None)
+}
+
+fn collision(root: &Path, name: &str, spec: &Spec) -> Result<()> {
+    if let Some(file) = shadowed(root, name, spec)? {
+        return Err(format!(
+            "package '{name}' conflicts with {}. Choose another name with --as",
+            file.display()
+        )
+        .into());
     }
     Ok(())
 }
@@ -263,13 +302,19 @@ fn collision(root: &Path, name: &str, spec: &Spec) -> Result<()> {
 fn edges(files: &BTreeMap<String, String>, spec: &Spec, cache: &Path) -> Result<Dependencies> {
     match files.get("tara.toml") {
         None => Ok(Dependencies::new()),
-        Some(key) => scoped_dependencies(
-            &store::blob(cache, key)?,
-            match spec {
-                Spec::Local { path } => Some(path),
-                _ => None,
-            },
-        ),
+        Some(key) => {
+            let text = store::blob(cache, key)?;
+            let Spec::Local { path, base } = spec else {
+                return scoped_dependencies(&text, None);
+            };
+            let mut deps = scoped_dependencies(&text, Some(path))?;
+            for child in deps.values_mut() {
+                if let Spec::Local { base: dir, .. } = child {
+                    *dir = base.clone();
+                }
+            }
+            Ok(deps)
+        }
     }
 }
 
@@ -301,7 +346,10 @@ fn snapshot(
         }
     }
     let (snap, revision) = match spec {
-        Spec::Local { path } => (store::local(root, path, cache)?, None),
+        Spec::Local { path, base } => (
+            store::local(base.as_deref().unwrap_or(root), path, cache)?,
+            None,
+        ),
         Spec::Github { .. } if offline => {
             return Err("unavailable offline. Run Tara install with network access".into())
         }
@@ -344,9 +392,8 @@ pub fn query(args: &[String]) -> Result<()> {
     let mut names = Symbols::new();
     if let Some(project) = Project::open(&parent)? {
         if let Some(name) = args.get(1) {
-            if let Some(spec) = project.lock.dependencies.get(name) {
-                collision(&parent, name, spec)?;
-                names = crate::project::Sources::package_symbols(&project, &spec.origin())?;
+            if let Some((id, _)) = project.resolve(None, name, &parent)? {
+                names = crate::project::Sources::package_symbols(&project, &id)?;
             }
         } else {
             for (name, spec) in &project.lock.dependencies {
@@ -393,9 +440,8 @@ fn list(root: &Path) -> Result<()> {
     Ok(())
 }
 
-fn add(doc: &mut DocumentMut, root: &Path, source: &str, rename: Option<&str>) -> Result<()> {
-    let mut item = InlineTable::new();
-    let default_name = if source.starts_with('.') {
+fn parse_source(root: &Path, source: &str, rename: Option<&str>) -> Result<(String, Spec)> {
+    let (default_name, spec) = if source.starts_with('.') {
         let path = Path::new(source);
         let absolute = std::env::current_dir()?.canonicalize()?.join(path);
         let relative = absolute
@@ -405,23 +451,51 @@ fn add(doc: &mut DocumentMut, root: &Path, source: &str, rename: Option<&str>) -
             .to_str()
             .ok_or("invalid package path")?
             .replace(std::path::MAIN_SEPARATOR, "/");
-        item.insert("path", Value::from(key.trim_start_matches("./")));
-        path.file_name()
+        let name = path
+            .file_name()
             .and_then(|p| p.to_str())
-            .ok_or("expected a package name")?
+            .ok_or("expected a package name")?;
+        (
+            name,
+            Spec::Local {
+                path: key.trim_start_matches("./").into(),
+                base: None,
+            },
+        )
     } else {
         let (repo, version) = source
             .split_once('@')
             .map_or((source, None), |(repo, v)| (repo, Some(v)));
         git::validate(repo, version)?;
-        item.insert("github", Value::from(repo.to_ascii_lowercase()));
-        if let Some(v) = version {
-            item.insert("version", Value::from(v));
-        }
-        repo.split_once('/').unwrap().1
+        (
+            repo.split_once('/').unwrap().1,
+            Spec::Github {
+                github: repo.to_ascii_lowercase(),
+                version: version.map(String::from),
+            },
+        )
     };
     let name = rename.unwrap_or(default_name);
+    spec.validate(false)?;
     alias(name)?;
+    Ok((name.into(), spec))
+}
+
+fn add(doc: &mut DocumentMut, root: &Path, source: &str, rename: Option<&str>) -> Result<()> {
+    let (name, spec) = parse_source(root, source, rename)?;
+    let name = name.as_str();
+    let mut item = InlineTable::new();
+    match spec {
+        Spec::Local { path, .. } => {
+            item.insert("path", Value::from(path));
+        }
+        Spec::Github { github, version } => {
+            item.insert("github", Value::from(github));
+            if let Some(v) = version {
+                item.insert("version", Value::from(v));
+            }
+        }
+    }
     if !doc.contains_key("dependencies") {
         doc["dependencies"] = Item::Table(Table::new())
     }
@@ -452,53 +526,60 @@ fn add(doc: &mut DocumentMut, root: &Path, source: &str, rename: Option<&str>) -
 
 const USAGE:&str="Tara install [./path | owner/repository[@version]] [--as name] [--locked] [--offline], Tara list, Tara update name, Tara uninstall name";
 
+#[derive(Clone, Copy)]
+enum Action<'a> {
+    Restore,
+    Locked,
+    Install(&'a str, Option<&'a str>),
+    Update(&'a str),
+    Uninstall(&'a str),
+}
+
 pub fn run(args: &[String]) -> Result<()> {
     let cwd = std::env::current_dir()?.canonicalize()?;
-    let root = discover(&cwd)?.unwrap_or(cwd);
     let command = args[0].as_str();
     let tail = &args[1..];
-    if command == "list" && tail.is_empty() {
-        return list(&root);
-    }
-    let writer = transaction::Writer::open(&root)?;
-    let manifest = root.join("tara.toml");
-    let original = if manifest.try_exists()? {
-        store::read(&manifest, store::MANIFEST)?
-    } else {
-        String::new()
-    };
-    let mut doc = original.parse::<DocumentMut>()?;
-    let mut update = None;
-    let mut locked = false;
     let mut rest = tail.iter().map(String::as_str).collect::<Vec<_>>();
     if command == "install" {
         rest.retain(|s| *s != "--offline")
     }
     let offline = rest.len() != tail.len();
-    match (command, rest.as_slice()) {
-        ("install", []) => {}
-        ("install", ["--locked"]) => locked = true,
-        ("install", [source]) => add(&mut doc, &root, source, None)?,
-        ("install", [source, "--as", alias]) => add(&mut doc, &root, source, Some(alias))?,
-        ("update" | "uninstall", [name]) => {
-            if !dependencies(&original)?.contains_key(*name) {
+    let action = match (command, rest.as_slice()) {
+        ("list", []) => return list(&cwd),
+        ("install", []) => Action::Restore,
+        ("install", ["--locked"]) => Action::Locked,
+        ("install", [source]) => Action::Install(source, None),
+        ("install", [source, "--as", alias]) => Action::Install(source, Some(alias)),
+        ("update", [name]) => Action::Update(name),
+        ("uninstall", [name]) => Action::Uninstall(name),
+        _ => return Err(USAGE.into()),
+    };
+    let Some(root) = discover(&cwd)? else {
+        return environment::run(&cwd, action, offline);
+    };
+    let writer = transaction::Writer::open(&root)?;
+    let original = store::read(&root.join("tara.toml"), store::MANIFEST)?;
+    let mut doc = original.parse::<DocumentMut>()?;
+    let mut update = None;
+    let locked = matches!(action, Action::Locked);
+    match action {
+        Action::Install(source, alias) => add(&mut doc, &root, source, alias)?,
+        Action::Update(name) | Action::Uninstall(name) => {
+            if !dependencies(&original)?.contains_key(name) {
                 return Err(format!("unknown dependency '{name}'").into());
             }
-            if command == "uninstall" {
+            if matches!(action, Action::Uninstall(_)) {
                 doc["dependencies"]
                     .as_table_like_mut()
                     .unwrap()
                     .remove(name);
             } else {
-                update = Some(*name)
+                update = Some(name)
             }
         }
-        _ => return Err(USAGE.into()),
+        _ => {}
     }
-    if !manifest.try_exists()? && doc.is_empty() {
-        return Err("no tara.toml. Install a package first".into());
-    }
-    let text = if command == "uninstall" || command == "install" && !rest.is_empty() && !locked {
+    let text = if matches!(action, Action::Install(..) | Action::Uninstall(_)) {
         doc.to_string()
     } else {
         original
@@ -531,7 +612,15 @@ pub fn run(args: &[String]) -> Result<()> {
             .into());
         }
     }
-    let project = graph::resolve(&root, deps, cache, previous.as_ref(), update, offline)?;
+    let project = graph::resolve(
+        &root,
+        deps,
+        cache,
+        previous.as_ref(),
+        update,
+        offline,
+        false,
+    )?;
     crate::project::Sources::validate_packages(&project)?;
     if locked {
         if previous.as_ref() != Some(&project.lock) {

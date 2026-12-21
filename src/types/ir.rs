@@ -19,6 +19,7 @@ struct Function<'a> {
     root: usize,
     parameters: Vec<Ty>,
     result: Ty,
+    bindings: BTreeSet<(usize, usize)>,
     registers: Vec<Ty>,
     blocks: Vec<Block<'a>>,
 }
@@ -143,6 +144,7 @@ impl<'p, 'a> Builder<'p, 'a> {
             root,
             parameters: plan.scopes[root].slots[..count].to_vec(),
             result: plan.results[index].ok_or("unresolved result")?,
+            bindings: BTreeSet::new(),
             registers: Vec::new(),
             blocks: vec![Block::default()],
         };
@@ -179,6 +181,12 @@ impl<'p, 'a> Builder<'p, 'a> {
         let id = self.function.blocks.len();
         self.function.blocks.push(Block::default());
         id
+    }
+    fn bind(&mut self, place: Place, r: Reg) {
+        self.function
+            .bindings
+            .insert((self.at, self.function.blocks[self.at].instructions.len()));
+        self.instruction(Instruction::Store(place, r));
     }
     fn instruction(&mut self, inst: Instruction<'a>) {
         self.function.blocks[self.at].instructions.push(inst);
@@ -277,7 +285,7 @@ impl<'p, 'a> Builder<'p, 'a> {
                     let inner = self.plan.children[&(scope, stmt.span.start, false)];
                     for (slot, arg) in args.iter().enumerate() {
                         let r = self.expr(scope, arg)?;
-                        self.instruction(Instruction::Store(Place { scope: inner, slot }, r));
+                        self.bind(Place { scope: inner, slot }, r);
                     }
                     self.statements(inner, body, args.len())?;
                 }
@@ -288,7 +296,7 @@ impl<'p, 'a> Builder<'p, 'a> {
                         continue;
                     }
                     let value = self.expr(scope, init)?;
-                    self.instruction(Instruction::Store(place, value));
+                    self.bind(place, value);
                     slot += 1;
                 }
                 StmtKind::FuncDef {
@@ -298,7 +306,7 @@ impl<'p, 'a> Builder<'p, 'a> {
                         return Err("expected function slot".into());
                     };
                     let f = self.emit(Op::Closure(def), Ty::Function(def));
-                    self.instruction(Instruction::Store(place, f));
+                    self.bind(place, f);
                     slot += 1;
                     if !generics.is_empty() {
                         continue;
@@ -375,13 +383,13 @@ impl<'p, 'a> Builder<'p, 'a> {
                         if let Some((_, tag)) = binding {
                             let ty = self.plan.scopes[inner].slots[0];
                             let r = self.emit(Op::Unpack(subject, tag), ty);
-                            self.instruction(Instruction::Store(
+                            self.bind(
                                 Place {
                                     scope: inner,
                                     slot: 0,
                                 },
                                 r,
-                            ));
+                            );
                         } else {
                             self.discard(subject);
                         }

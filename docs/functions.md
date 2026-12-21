@@ -41,7 +41,6 @@ can take its width from the parameter. A variable keeps its declared width.
 ### Public functions and captured variables
 
 ```tara
-# Interpreter only
 make health: int32 = 100
 
 public func damage(amount: int32): void {
@@ -58,7 +57,7 @@ show(health)
 
 `public` lets another file [import a function](modules.md). Only the
 entry file can have a top-level `make`. Here `health` is a
-captured variable. For a portable equivalent, [pass health as a parameter
+captured variable. You can also [pass health as a parameter
 and return the updated value](../examples/health.tara) or [make `damage` a method](records.md).
 
 The older `func int area(...)` syntax still parses for 0.5 sources. Use
@@ -201,18 +200,11 @@ show(calculate(7))
 49
 ```
 
-## Interpreter-only functions
-
-Run the remaining examples on this page with `Tara file.tara`. TVM requires
-statically resolved calls and cannot carry function values as ordinary
-data or access variables in another call frame. Using collection operations, structs, classes, enums or `match`
-anywhere in the program selects TVM. See the
-[execution modes](tools.md#choose-an-execution-mode) before mixing features.
+## First-class functions and closures
 
 ### Passing a function
 
 ```tara
-# Interpreter only
 func double(n) { return n * 2 }
 func apply_twice(operation, value) {
     return operation(operation(value))
@@ -227,12 +219,11 @@ show(apply_twice(double, 3))
 The first argument is the function itself. `apply_twice` first calculates
 `double(3)`, then passes the result to `double` again. A function can also
 be returned as a value. Store that result in a name before calling it.
-The interpreter displays a function value as `<func>`.
+Tara displays a function value as `<func>`.
 
 ### Reading and updating an outer variable
 
 ```tara
-# Interpreter only
 func count_from(start: int) {
     func next() {
         start = start + 1
@@ -251,10 +242,9 @@ count_from(8)
 the same binding. A function looks up names where it was declared, even
 if a caller has a local with the same name. This is lexical scope.
 
-### When the defining scope expires
+### Returning a closure
 
 ```tara
-# Interpreter only
 func make_reader(value) {
     func read() { return value }
     return read
@@ -263,9 +253,11 @@ make reader = make_reader(7)
 show(reader())
 ```
 
-**Runtime error** `E3001`. The call to `make_reader` has finished. Its
-local scope expired, so `reader` can no longer access `value`. Call `read`
-while the scope is active or return the data itself. For portable programs,
-pass the needed data as ordinary arguments.
+```text
+7
+```
+
+The returned closure retains the captured binding, so calling `reader`
+works even after `make_reader` returns.
 
 [Next → Arrays, text and ownership](collections.md)

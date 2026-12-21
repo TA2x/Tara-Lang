@@ -60,14 +60,13 @@ to standard error and exit 1. Program output goes to standard output.
 
 - Scalar values, typed and inferred functions, direct recursion, known
   function aliases, loops, conditions, printing, structs, classes, traits, enums, `match` and collections work on TVM.
-- Passing or returning functions, printing or comparing function values
-  and accessing a variable captured from an outer function or script
-  require the interpreter. See [interpreter-only functions](functions.md#interpreter-only-functions).
-- Using collection built-ins, structs, classes, traits, enums, `Option`, `Result`, `throws`, native declarations or `match` selects TVM for the entire project, even
-  with direct execution. Pass outer data explicitly to functions.
-- A scalar program can pass `check` and still depend on interpreter
-  features. Use `build` to confirm it can be shipped as bytecode.
-  Neither command proves the program can run without a runtime error.
+- [First-class functions and closures](functions.md#first-class-functions-and-closures)
+  can be passed, returned, stored and printed. A function retains its definition's
+  identity. Function comparison is unsupported.
+- Closures, collection built-ins, structs, classes, traits, enums, `Option`,
+  `Result`, `throws`, native declarations and `match` select TVM during direct execution.
+- Use `build` to confirm a program can ship as bytecode. Runtime errors
+  can still occur after a successful build.
 
 ## Work with a project
 
@@ -285,7 +284,7 @@ or recursive call that never stops.
 | Cargo cannot find `Cargo.toml` | Change into the `Tara-Lang` repository directory |
 | Native package requires explicit trust | [Review and approve the build](native.md#review-once-and-run) before running |
 | Unsupported TBC version | Rebuild the receiver's `tvm` from the compiler's source revision |
-| Captured variables require the interpreter | Pass the captured value as a parameter, or run a scalar file directly |
+| Cannot capture an owner or view | Pass the owned value explicitly or capture a scalar from it |
 | A path or extension fails | Verify the exact file name, quote paths with spaces and create the output directory first |
 
 [Next → Language reference](reference.md)

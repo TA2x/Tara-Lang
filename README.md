@@ -286,8 +286,7 @@ for upcoming work on functions and iterators.
 | Keywords, grammar, built-ins, and operation costs | [Language reference](docs/reference.md) |
 | Bytecode layout, verification, and execution limits | [TVM bytecode reference](docs/bytecode.md) |
 
-Tara 0.16.0 runs scripts and multi-file projects. Borrowed views stay within the function that creates them. Captures and
-higher-order functions currently require the interpreter. See
+Tara 0.16.0 runs scripts and multi-file projects. Borrowed views stay within the function that creates them. TVM supports [closures and higher-order functions](docs/functions.md#first-class-functions-and-closures). See
 [which programs compile to TVM](docs/tools.md#which-programs-can-i-compile)
 and the [current language limits](docs/reference.md#scope-of-this-version).
 

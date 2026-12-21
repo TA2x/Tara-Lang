@@ -1,4 +1,4 @@
-//! TBC 1.0 through 1.9. Every wire tag and width is explicit. Never transmute Rust layouts.
+//! TBC 1.0 through 1.10. Every wire tag and width is explicit. Never transmute Rust layouts.
 use crate::number::Number;
 use std::{io::Read, path::Path, rc::Rc};
 
@@ -304,6 +304,14 @@ impl Module {
                 .is_some_and(|h| h.supers.binary_search(&parent).is_ok())
     }
     pub fn minor(&self) -> u16 {
+        if self
+            .shapes
+            .iter()
+            .flatten()
+            .any(|k| matches!(k, Kind::Object(_)))
+        {
+            return 10;
+        }
         if self
             .functions
             .iter()
@@ -733,7 +741,7 @@ pub fn decode(bytes: &[u8]) -> Result<Module, String> {
     }
     let major = r.id()?;
     let minor = r.id()?;
-    if major != VERSION || minor > 9 {
+    if major != VERSION || minor > 10 {
         return Err("unsupported TBC version".into());
     }
     if r.id()? != 0 || r.id()? != 0 {

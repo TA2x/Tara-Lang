@@ -113,9 +113,9 @@ fn functions_see_definitions_and_never_unrelated_callers() {
         "make x=1 func f(){make x=2} f() show(x) func g(){x=3} g() show(x)",
         "1\n3\n",
     );
-    rejects(
-        "func f(x){func get(){return x} return get} make g=f(1) func h(x){return g()} h(2)",
-        "scope of 'g' has expired",
+    expect(
+        "func f(x){func get(){return x} return get} make g=f(1) func h(x){return g()} show(h(2))",
+        "1\n",
     );
 }
 

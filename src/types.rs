@@ -201,6 +201,9 @@ fn builtin_type(op: Builtin, args: &[Ty], empty: Option<Kind>) -> Option<Ty> {
 pub fn binary_result(op: &BinOp, left: Ty, right: Ty) -> Option<Ty> {
     use BinOp::*;
     use Ty::*;
+    if matches!(left, Function(_)) || matches!(right, Function(_)) {
+        return None;
+    }
     if matches!(left, Weak(_) | Sum(..)) || matches!(right, Weak(_) | Sum(..)) {
         return None;
     }
@@ -320,7 +323,7 @@ fn require(expected: Ty, actual: Ty, span: Span, context: &str) -> Result<(), Di
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, PartialOrd, Ord)]
 struct Place {
     scope: usize,
     slot: usize,
@@ -560,8 +563,26 @@ impl<'a> Checked<'a> {
         Ok(())
     }
 
-    fn reference_type(&self, ctx: Context, name: &Reference, span: Span) -> Result<Ty, Diagnostic> {
+    fn reference_type(
+        &mut self,
+        ctx: Context,
+        name: &Reference,
+        span: Span,
+    ) -> Result<Ty, Diagnostic> {
         let base = self.lookup(ctx.scope, name);
+        if ctx.function != 0 && self.place(ctx.scope, name).scope < self.roots[ctx.function] {
+            if base.collection() {
+                return Err(Diagnostic::new(
+                    "E4101",
+                    span,
+                    format!(
+                        "cannot capture owner or view '{}'. Pass an owned value explicitly",
+                        name.text
+                    ),
+                ));
+            }
+            self.collections = true;
+        }
         let Some(member) = &name.member else {
             return Ok(base);
         };
@@ -941,7 +962,7 @@ impl<'a> Checked<'a> {
                     self.methods.insert((receiver, method), id);
                 }
                 self.scopes[ctx.scope].slots.push(Ty::Function(id));
-                self.collections |= native.is_some();
+                self.collections |= native.is_some() || ctx.scope != 0;
                 self.definitions.push(Definition {
                     native: native.as_deref(),
                     generics,
@@ -1088,7 +1109,11 @@ impl<'a> Checked<'a> {
                 }
                 Ok(Ty::from(def.construction(*id)))
             }
-            ExprKind::Identifier(name) => self.reference_type(ctx, name, expr.span),
+            ExprKind::Identifier(name) => {
+                let ty = self.reference_type(ctx, name, expr.span)?;
+                self.collections |= matches!(ty, Ty::Function(_));
+                Ok(ty)
+            }
             ExprKind::Assignment { name, value } => {
                 let expected = self.reference_type(ctx, name, expr.span)?;
                 let actual = self.contextual(ctx, value, Some(expected))?;

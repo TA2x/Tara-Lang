@@ -39,15 +39,37 @@ pub fn verify_with_context(
     if entry.arity != 0 || entry.result != Kind::Nil {
         return Err("invalid entry signature".into());
     }
-    // Flat shapes exclude views and other records. No cyclic layouts,
-    // nested loans or unbounded recursion when copying and dropping fields.
+    // Closure environments may hold earlier object shapes. Include
+    // subtypes in this check: an upcast must not introduce a back edge.
+    let mut last: Vec<_> = (0..module.shapes.len()).collect();
+    for (i, h) in module.hierarchy.iter().enumerate() {
+        for &parent in &h.supers {
+            let slot = last.get_mut(parent as usize).ok_or("invalid supertype")?;
+            *slot = (*slot).max(i);
+        }
+    }
+    let mut depth = vec![0usize; module.shapes.len()];
     let mut resources = Vec::with_capacity(module.shapes.len());
-    for fields in &module.shapes {
+    for (i, fields) in module.shapes.iter().enumerate() {
         if fields.iter().any(|k| match k {
+            Kind::Object(t) => {
+                let t = *t as usize;
+                if t >= i || last[t] >= i {
+                    true
+                } else {
+                    depth[i] = depth[i].max(depth[t] + 1);
+                    depth[i] > 64
+                }
+            }
             Kind::Weak(id) => *id as usize >= module.shapes.len(),
             _ => k.shape().is_some() || k.sum().is_some() || k.view() || *k == Kind::Nil,
         }) {
             return Err("invalid struct field".into());
+        }
+        if let Some(h) = module.hierarchy.get(i) {
+            for &parent in &h.supers {
+                depth[parent as usize] = depth[parent as usize].max(depth[i]);
+            }
         }
         resources.push(fields.iter().any(|k| k.owned()));
     }

@@ -2731,3 +2731,59 @@ fn test_command_discovers_suites_and_reports_all_failures() {
         "E4",
     );
 }
+
+#[test]
+fn closures_escape_and_preserve_shared_bindings() {
+    let case = Case::new(
+        r#"
+        func Counter(start:int, step:int){
+            func Add(){start+=step}
+            func Next(){Add() return start}
+            return Next
+        }
+        func Twice(f) {show(f()," ",f())}
+        make a=Counter(10,2)
+        make b=Counter(5,1)
+        make alias=a
+        Twice(a)
+        Twice(b)
+        Twice(alias)
+        func id(f){return f}
+        func one(){return 1}
+        make f=id(one)
+        show(f, " ", f())
+        func power(base){
+            func call(n:int):int {if(n==0){return 1} return base*call(n-1)}
+            return call
+        }
+        make two=power(2)
+        show(two(8))
+    "#,
+    );
+    let mut bytes = fs::read(case.build()).unwrap();
+    let mut m = format::decode(&bytes).unwrap();
+    assert_eq!(m.minor(), 10);
+    bytes[6] = 9;
+    assert!(format::decode(&bytes).is_err());
+    // A closure graph cannot contain a strong cycle, even in forged bytecode.
+    m.shapes[0][0] = format::Kind::Object(0);
+    assert!(verify(m).is_err());
+    let out = case.compare();
+    success(&out);
+    assert_eq!(out.stdout, b"12 14\n6 7\n16 18\n<func> 1\n256\n");
+}
+
+#[test]
+fn captured_operands_are_snapshots_and_views_cannot_escape() {
+    let case = Case::new("make n=0 func inc(){n+=1 return n} show(n,inc(),n,inc(),n)");
+    let out = case.compare();
+    success(&out);
+    assert_eq!(out.stdout, b"01122\n");
+    for source in [
+        "make a=array(1) func read(){return get(a,0)} show(read())",
+        "make a=array(1) make v=view(a) func read(){return get(v,0)} show(read())",
+    ] {
+        let c = Case::new(source);
+        failure(&c.invoke(TARA, &["check", "input.tara"]), "E4101");
+    }
+}

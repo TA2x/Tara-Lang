@@ -1,5 +1,7 @@
 //! Translate verified IR into owned, densely numbered bytecode.
 use super::*;
+mod captures;
+use captures::Captures;
 use tara::format::{self as bc, Code, Id, Kind, Value, NONE};
 
 #[derive(Hash, Eq, PartialEq)]
@@ -148,14 +150,15 @@ fn kind(ty: Ty) -> Result<Kind, String> {
             .and_then(|a| a.borrow(true))
             .ok_or("invalid mutable slice type")?,
         Ty::TextSlice => Kind::TextSlice,
-        Ty::Function(_) => {
-            return Err("function values at scalar boundaries require the AST interpreter".into())
-        }
+        Ty::Function(_) => return Err("expected a data type, found a function".into()),
         Ty::Unknown => return Err("unresolved type".into()),
     })
 }
 
-struct Layout {
+struct Layout<'a> {
+    env: &'a Captures,
+    prologue: Vec<bc::Op>,
+    hidden: Option<Id>,
     slots: Vec<Kind>,
     regs: Vec<Id>,
     locals: HashMap<Place, Id>,
@@ -164,7 +167,7 @@ struct Layout {
     drops: HashMap<usize, Vec<Id>>,
 }
 
-impl Layout {
+impl<'a> Layout<'a> {
     fn allocate(&mut self, k: Kind) -> Result<Id, String> {
         let r = id(self.slots.len())?;
         self.slots.push(k);
@@ -174,8 +177,11 @@ impl Layout {
     // Pin values live across edges and every view definition. Inside a
     // block, recycle scalar and owner temporaries after their last use.
     // Views borrow only lexical owners, never these temporary slots.
-    fn new(plan: &Checked, f: &Function<'_>) -> Result<Self, String> {
+    fn new(plan: &Checked, f: &Function<'_>, env: &'a Captures) -> Result<Self, String> {
         let mut layout = Self {
+            env,
+            prologue: vec![],
+            hidden: None,
             slots: vec![],
             regs: vec![NONE; f.registers.len()],
             locals: HashMap::new(),
@@ -184,7 +190,7 @@ impl Layout {
             drops: HashMap::new(),
         };
         for (slot, &ty) in f.parameters.iter().enumerate() {
-            let r = layout.allocate(kind(ty)?)?;
+            let r = layout.allocate(env.kind(ty)?)?;
             layout.locals.insert(
                 Place {
                     scope: f.root,
@@ -192,6 +198,34 @@ impl Layout {
                 },
                 r,
             );
+        }
+        if let Some(d) = f.definition.filter(|d| env.handles.contains_key(d)) {
+            let slot = layout.allocate(env.handles[&d])?;
+            layout.hidden = Some(slot);
+            if let Some(&p) = env.declarations.get(&d) {
+                layout.locals.insert(p, slot);
+            }
+            let places = &env.free[&d];
+            for (i, &p) in places.iter().enumerate() {
+                let local = if places.len() == 1 {
+                    slot
+                } else {
+                    let k = env
+                        .cells
+                        .get(&p)
+                        .copied()
+                        .unwrap_or(env.kind(plan.scopes[p.scope].slots[p.slot])?);
+                    let a = layout.allocate(k)?;
+                    layout.prologue.push(bc::Op {
+                        code: Code::Field,
+                        a,
+                        b: slot,
+                        c: id(i)?,
+                    });
+                    a
+                };
+                layout.locals.insert(p, local);
+            }
         }
         // Pin init slots immediately after the parameters. Error reporting
         // can recover the field by slot even when verification fails at a join.
@@ -214,6 +248,7 @@ impl Layout {
             }
         }
         let mut discarded = vec![false; f.registers.len()];
+        let mut identity = vec![false; f.registers.len()];
         let mut ranges = vec![(usize::MAX, 0, 0); f.registers.len()];
         let mut pos = 0usize;
         let mut starts = Vec::with_capacity(f.blocks.len());
@@ -236,6 +271,7 @@ impl Layout {
                 pos += 1;
                 match inst {
                     Instruction::Release(_) => {}
+                    Instruction::Store(_, r) if env.erased(f.registers[*r]) => {}
                     Instruction::Store(_, r) => touch(*r, pos),
                     Instruction::Discard(r) => {
                         discarded[*r] = true;
@@ -248,6 +284,13 @@ impl Layout {
                     }
                     Instruction::Let(r, op) => {
                         touch(*r, pos);
+                        identity[*r] = matches!(op, Op::Load(_) | Op::Closure(_))
+                            && env.erased(f.registers[*r]);
+                        if let Op::Call { callee, .. } = op {
+                            if !env.erased(f.registers[*callee]) {
+                                touch(*callee, pos);
+                            }
+                        }
                         match op {
                             Op::Pack(_, Some(a))
                             | Op::IsCase(a, _)
@@ -349,7 +392,7 @@ impl Layout {
                             },
                             _ => None,
                         };
-                        if let Some(p) = alias {
+                        if let Some(p) = alias.filter(|p| !env.cells.contains_key(p)) {
                             layout.regs[*r] = layout.local(plan, f.root, p)?;
                         }
                     }
@@ -364,12 +407,12 @@ impl Layout {
         for r in order {
             if layout.unused_updates[r]
                 || layout.regs[r] != NONE
-                || matches!(f.registers[r], Ty::Function(_))
+                || (identity[r] && ranges[r].1 == ranges[r].2)
             {
                 continue;
             }
             let (block, start, end) = ranges[r];
-            let k = kind(f.registers[r])?;
+            let k = env.kind(f.registers[r])?;
             while let Some(&std::cmp::Reverse((last, slot))) = live.peek() {
                 if last >= start {
                     break;
@@ -407,9 +450,15 @@ impl Layout {
         while scope != root {
             scope = plan.scopes[scope]
                 .parent
-                .ok_or("captured variables require the AST interpreter")?;
+                .ok_or("missing lexical environment")?;
         }
-        let r = self.allocate(kind(plan.scopes[p.scope].slots[p.slot])?)?;
+        let k = self
+            .env
+            .cells
+            .get(&p)
+            .copied()
+            .unwrap_or(self.env.kind(plan.scopes[p.scope].slots[p.slot])?);
+        let r = self.allocate(k)?;
         self.locals.insert(p, r);
         Ok(r)
     }
@@ -493,7 +542,7 @@ fn list(layout: &Layout, lists: &mut Vec<Vec<Id>>, args: &[Reg]) -> Result<Id, S
     let index = id(lists.len())?;
     let values: Vec<_> = args.iter().map(|&r| layout.regs[r]).collect();
     if values.contains(&NONE) {
-        return Err("passing function values requires the AST interpreter".into());
+        return Err("missing argument slot".into());
     }
     lists.push(values);
     Ok(index)
@@ -518,15 +567,34 @@ fn function<'a>(
     pool: &mut Pool<'a>,
     ids: &HashMap<usize, Id>,
     spans: &mut HashMap<(usize, usize), Span>,
+    env: &Captures,
 ) -> Result<bc::Function, String> {
-    let mut layout = Layout::new(plan, f)?;
+    let mut layout = Layout::new(plan, f, env)?;
     let mut lists = vec![];
     let mut blocks = vec![];
-    let result = kind(f.result)?;
+    let result = env.kind(f.result)?;
+    for slot in 0..f.parameters.len() {
+        let p = Place {
+            scope: f.root,
+            slot,
+        };
+        if let Some(&k) = env.cells.get(&p) {
+            let a = layout.allocate(k)?;
+            layout.locals.insert(p, a);
+            layout.prologue.push(bc::Op {
+                code: Code::Construct,
+                a,
+                b: id(lists.len())?,
+                c: 0,
+            });
+            lists.push(vec![id(slot)?]);
+        }
+    }
     let mut position = 0;
     for block in &f.blocks {
         let mut ops = Vec::with_capacity(block.instructions.len());
-        for inst in &block.instructions {
+        ops.append(&mut layout.prologue);
+        for (index, inst) in block.instructions.iter().enumerate() {
             position += 1;
             if plan.collections {
                 match inst {
@@ -559,26 +627,61 @@ fn function<'a>(
                 Instruction::Store(p, r) => {
                     // Function identity was resolved statically. Calls refer to
                     // the concrete specialization directly, without a handle.
-                    if matches!(f.registers[*r], Ty::Function(_)) {
+                    if env.erased(f.registers[*r]) {
                         continue;
                     }
                     let a = layout.local(plan, f.root, *p)?;
-                    if a == layout.regs[*r] {
-                        continue;
-                    }
-                    ops.push(bc::Op {
-                        code: if f.registers[*r].owned() {
-                            Code::Take
+                    if env.cells.contains_key(p) {
+                        let src = layout.regs[*r];
+                        if f.bindings.contains(&(blocks.len(), index)) {
+                            ops.push(bc::Op {
+                                code: Code::Construct,
+                                a,
+                                b: id(lists.len())?,
+                                c: 0,
+                            });
+                            lists.push(vec![src]);
                         } else {
-                            Code::Move
-                        },
-                        a,
-                        b: layout.regs[*r],
-                        c: 0,
-                    });
+                            ops.push(bc::Op {
+                                code: Code::Update,
+                                a,
+                                b: 0,
+                                c: src,
+                            });
+                        }
+                    } else if a == layout.regs[*r] {
+                        continue;
+                    } else {
+                        ops.push(bc::Op {
+                            code: if f.registers[*r].owned() {
+                                Code::Take
+                            } else {
+                                Code::Move
+                            },
+                            a,
+                            b: layout.regs[*r],
+                            c: 0,
+                        });
+                    }
                 }
                 Instruction::Show(args, _) => {
-                    let a = list(&layout, &mut lists, args)?;
+                    let mut values = vec![];
+                    for &r in args {
+                        if matches!(f.registers[r], Ty::Function(_)) {
+                            let slot = layout.allocate(Kind::Str)?;
+                            ops.push(bc::Op {
+                                code: Code::Const,
+                                a: slot,
+                                b: pool.intern(Key::Str("<func>"))?,
+                                c: 0,
+                            });
+                            values.push(slot);
+                        } else {
+                            values.push(layout.regs[r]);
+                        }
+                    }
+                    let a = id(lists.len())?;
+                    lists.push(values);
                     ops.push(bc::Op {
                         code: Code::Show,
                         a,
@@ -629,7 +732,30 @@ fn function<'a>(
                             pool.intern(Key::Str(name))?,
                         ),
                         Op::Constant(lit) => (Code::Const, pool.constant(lit)?, 0),
-                        Op::Closure(_) | Op::Access(_) => continue,
+                        Op::Closure(_) | Op::Load(_) if env.erased(f.registers[*r]) => {
+                            if a == NONE {
+                                continue;
+                            }
+                            (Code::Const, pool.intern(Key::Nil)?, 0)
+                        }
+                        Op::Closure(d) => {
+                            let places = &env.free[d];
+                            let args = places
+                                .iter()
+                                .map(|p| layout.local(plan, f.root, *p))
+                                .collect::<Result<Vec<_>, _>>()?;
+                            if args.len() == 1 {
+                                (Code::Move, args[0], 0)
+                            } else {
+                                let idx = id(lists.len())?;
+                                lists.push(args);
+                                (Code::Construct, idx, 0)
+                            }
+                        }
+                        Op::Load(p) if env.cells.contains_key(p) => {
+                            (Code::Field, layout.local(plan, f.root, *p)?, 0)
+                        }
+                        Op::Access(_) => continue,
                         Op::Take(p, _) => (Code::Take, layout.local(plan, f.root, *p)?, 0),
                         Op::Builtin(op, args, field, _) => {
                             let code = match op {
@@ -693,7 +819,11 @@ fn function<'a>(
                             } else {
                                 Code::Call
                             };
-                            (code, ids[target], list(&layout, &mut lists, args)?)
+                            let index = list(&layout, &mut lists, args)?;
+                            if env.handles.contains_key(&def) {
+                                lists[index as usize].push(layout.regs[*callee]);
+                            }
+                            (code, ids[target], index)
                         }
                     };
                     if code != Code::Move || a != b {
@@ -722,7 +852,7 @@ fn function<'a>(
         .map_or("entry", |def| plan.definitions[def].name);
     Ok(bc::Function {
         name: name.into(),
-        arity: id(f.parameters.len())?,
+        arity: id(f.parameters.len() + usize::from(layout.hidden.is_some()))?,
         result,
         slots: layout.slots,
         lists,
@@ -749,6 +879,7 @@ pub(super) fn translate<'a>(
     sources: &crate::project::Sources,
 ) -> Result<tara::Verified, String> {
     let mut pool = Pool::default();
+    let env = Captures::analyze(plan, module)?;
     let ids = module
         .keys()
         .enumerate()
@@ -758,7 +889,7 @@ pub(super) fn translate<'a>(
     let functions = module
         .values()
         .zip(&mut spans)
-        .map(|(f, map)| function(plan, f, &mut pool, &ids, map))
+        .map(|(f, map)| function(plan, f, &mut pool, &ids, map, &env))
         .collect::<Result<_, _>>()?;
     tara::verify_with_context(
         bc::Module {
@@ -776,7 +907,8 @@ pub(super) fn translate<'a>(
             } else {
                 vec![]
             },
-            hierarchy: if plan.sums.iter().any(|s| !s.cases.is_empty())
+            hierarchy: if !env.shapes.is_empty()
+                || plan.sums.iter().any(|s| !s.cases.is_empty())
                 || !pool.dispatch.is_empty()
                 || plan
                     .records
@@ -789,6 +921,10 @@ pub(super) fn translate<'a>(
                         supers: r.supers.clone(),
                         abstract_type: r.abstract_type,
                     })
+                    .chain(env.shapes.iter().map(|_| bc::Hierarchy {
+                        supers: vec![],
+                        abstract_type: false,
+                    }))
                     .collect()
             } else {
                 vec![]
@@ -797,6 +933,7 @@ pub(super) fn translate<'a>(
                 .records
                 .iter()
                 .map(|def| def.fields.iter().map(|(_, t)| kind((*t).into())).collect())
+                .chain(env.shapes.into_iter().map(Ok))
                 .collect::<Result<_, _>>()?,
             dispatch: pool.dispatch,
             constants: pool.values,
@@ -876,9 +1013,7 @@ mod tests {
 
     #[test]
     fn never_silently_drops_captures() {
-        assert!(build("make x=1 func f(){return x} show(f())")
-            .err()
-            .unwrap()
-            .contains("captured"));
+        let program = build("make x=1 func f(){return x} show(f())").unwrap();
+        assert_eq!(program.module().functions[1].arity, 1);
     }
 }

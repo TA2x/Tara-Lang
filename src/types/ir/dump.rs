@@ -16,6 +16,7 @@ fn suffix(ty: Ty) -> &'static str {
         Ty::Char => "char",
         Ty::Str => "str",
         Ty::Nil => "nil",
+        Ty::Task(_) => "task",
         Ty::Function(_) => "fn",
         Ty::Array(_) => "array",
         Ty::Text => "text",
@@ -123,11 +124,16 @@ fn operation(out: &mut impl Write, op: &Op<'_>, ty: Ty) -> io::Result<()> {
             registers(out, args)
         }
         Op::Call {
+            spawn,
             target,
             callee,
             args,
         } => {
-            write!(out, "call @{target} via r{callee}")?;
+            write!(
+                out,
+                "{} @{target} via r{callee}",
+                if spawn.is_some() { "spawn" } else { "call" }
+            )?;
             registers(out, args)
         }
     }

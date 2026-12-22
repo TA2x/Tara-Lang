@@ -65,7 +65,7 @@ pub fn disassemble(program: &Verified, out: &mut impl Write) -> io::Result<()> {
                     }
                     Native => write!(out, "r{a}, #{b}.#{c}")?,
                     Const => write!(out, "r{a}, #{b}")?,
-                    Drop => write!(out, "r{a}")?,
+                    Yield | Drop => write!(out, "r{a}")?,
                     Pack if b == NONE => write!(out, "r{a}, unit, case {c}")?,
                     Pack | IsCase | Unpack => write!(out, "r{a}, r{b}, case {c}")?,
                     Field => write!(out, "r{a}, r{b}.{c}")?,
@@ -79,11 +79,11 @@ pub fn disassemble(program: &Verified, out: &mut impl Write) -> io::Result<()> {
                             write!(out, " field {}", c - 1)?;
                         }
                     }
-                    Cast | NegN | Take | Move | ToFloat | NegI | NegF | Not => {
+                    Await | Cast | NegN | Take | Move | ToFloat | NegI | NegF | Not => {
                         write!(out, "r{a}, r{b}")?
                     }
                     Show => args(out, &f.lists[a as usize])?,
-                    Invoke | Call | Dispatch => {
+                    Spawn | Invoke | Call | Dispatch => {
                         write!(out, "r{a}, @{b}")?;
                         args(out, &f.lists[c as usize])?;
                     }

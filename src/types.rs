@@ -35,6 +35,7 @@ pub enum Ty {
     TextSlice,
     MutSlice(Kind),
     Function(usize),
+    Task(Kind),
     // Exists only while checking a generic definition without actual arguments.
     Unknown,
 }
@@ -83,6 +84,7 @@ impl fmt::Display for Ty {
             Ty::Slice(k) => return write!(f, "Slice<{}>", Ty::element(*k)),
             Ty::TextSlice => "TextSlice",
             Ty::MutSlice(k) => return write!(f, "MutSlice<{}>", Ty::element(*k)),
+            Ty::Task(k) => return write!(f, "Task<{}>", Ty::from_task_result(*k)),
             Ty::Function(id) => return write!(f, "fn#{id}"),
             Ty::Unknown => "?",
         })
@@ -114,6 +116,32 @@ impl Ty {
             _ => return None,
         })
     }
+    fn spawned(self) -> Option<Self> {
+        let kind = match self {
+            Self::Unknown => return Some(Self::Unknown),
+            Self::Nil => Kind::Nil,
+            Self::Str => Kind::Str,
+            Self::Text => Kind::Text,
+            Self::Array(k) => k.array()?,
+            Self::Sum(id, false) => Kind::Sum(id),
+            Self::Sum(id, true) => Kind::OwnedSum(id),
+            _ => self.element_kind()?,
+        };
+        kind.task().map(|_| Self::Task(kind))
+    }
+    fn from_task_result(k: Kind) -> Self {
+        match k {
+            Kind::Nil => Self::Nil,
+            Kind::Str => Self::Str,
+            Kind::Text => Self::Text,
+            Kind::Sum(id) => Self::Sum(id, false),
+            Kind::OwnedSum(id) => Self::Sum(id, true),
+            _ => k
+                .element()
+                .map(Self::Array)
+                .unwrap_or_else(|| Self::element(k)),
+        }
+    }
     fn can_negate(self) -> bool {
         matches!(self, Ty::Int | Ty::Float | Ty::Unknown)
             || matches!(self,Ty::Fixed(k) if !k.unsigned())
@@ -133,7 +161,11 @@ impl Ty {
     fn owned(self) -> bool {
         matches!(
             self,
-            Self::Array(_) | Self::Text | Self::Record(_, true) | Self::Sum(_, true)
+            Self::Task(_)
+                | Self::Array(_)
+                | Self::Text
+                | Self::Record(_, true)
+                | Self::Sum(_, true)
         )
     }
     fn view(self) -> bool {
@@ -149,6 +181,9 @@ fn builtin_type(op: Builtin, args: &[Ty], empty: Option<Kind>) -> Option<Ty> {
     let int = |t: &Ty| matches!(t, Int | Unknown);
     let accepts = |k: Kind, x: Ty| x == Unknown || x == Ty::element(k);
     Some(match (op, args) {
+        (Builtin::Await, [Task(k)]) => Ty::from_task_result(*k),
+        (Builtin::Await, [Unknown]) => Unknown,
+        (Builtin::Yield, []) => Nil,
         (Builtin::Range, [end]) if int(end) => Array(Kind::Int),
         (Builtin::Range, [start, end]) if int(start) && int(end) => Array(Kind::Int),
         (Builtin::Contains, [Array(k) | Slice(k) | MutSlice(k), x]) if accepts(*k, *x) => Bool,
@@ -177,7 +212,8 @@ fn builtin_type(op: Builtin, args: &[Ty], empty: Option<Kind>) -> Option<Ty> {
         (Builtin::Clone, [Text | TextSlice]) => Text,
         (Builtin::Clone, [Unknown]) => Unknown,
         (Builtin::Len, [t])
-            if (t.collection() && !matches!(t, Record(..) | Sum(..))) || *t == Unknown =>
+            if (t.collection() && !matches!(t, Task(_) | Record(..) | Sum(..)))
+                || *t == Unknown =>
         {
             Int
         }
@@ -887,6 +923,13 @@ impl<'a> Checked<'a> {
             StmtKind::Show { args } => {
                 for arg in args {
                     let ty = self.expr(ctx, arg)?;
+                    if matches!(ty, Ty::Task(_)) {
+                        return Err(Diagnostic::new(
+                            "E4801",
+                            arg.span,
+                            "await the task before showing its result",
+                        ));
+                    }
                     if self.is_result(ty) {
                         return Err(Diagnostic::new("E4201",arg.span,"handle the Result first with try and catch, then show the success value or error"));
                     }
@@ -1185,6 +1228,30 @@ impl<'a> Checked<'a> {
             }
             ExprKind::Builtin { op, args } => {
                 self.collections = true;
+                if *op == Builtin::Spawn {
+                    let [call] = args.as_slice() else {
+                        return Err(Diagnostic::new(
+                            "E4801",
+                            expr.span,
+                            "spawn expects one function call",
+                        ));
+                    };
+                    if !matches!(&call.kind,ExprKind::Call {callee,..} if callee.member.is_none()) {
+                        return Err(Diagnostic::new(
+                            "E4801",
+                            call.span,
+                            "spawn expects a function call such as spawn compute(data)",
+                        ));
+                    }
+                    let result = self.expr(ctx, call)?;
+                    return result.spawned().ok_or_else(|| {
+                        Diagnostic::new(
+                            "E4801",
+                            call.span,
+                            format!("cannot return {result} from a task. Return independent data"),
+                        )
+                    });
+                }
                 if op.needs_place() && args.first().and_then(|arg| op.source(arg)).is_none() {
                     return Err(Diagnostic::new(
                         "E4100",
@@ -1232,6 +1299,17 @@ impl<'a> Checked<'a> {
                     }
                 }
                 builtin_type(*op, &types, element).ok_or_else(|| {
+                    if matches!(op, Builtin::Yield | Builtin::Await) {
+                        return Diagnostic::new(
+                            "E4801",
+                            expr.span,
+                            if *op == Builtin::Await {
+                                "await expects a task returned by spawn"
+                            } else {
+                                "yield() takes no arguments"
+                            },
+                        );
+                    }
                     Diagnostic::new(
                         "E4100",
                         expr.span,

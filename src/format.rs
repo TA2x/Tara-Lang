@@ -1,4 +1,4 @@
-//! TBC 1.0 through 1.10. Every wire tag and width is explicit. Never transmute Rust layouts.
+//! TBC 1.0 through 1.11. Every wire tag and width is explicit. Never transmute Rust layouts.
 use crate::number::Number;
 use std::{io::Read, path::Path, rc::Rc};
 
@@ -37,7 +37,7 @@ macro_rules! array_kinds {
         tags!(Kind {
             Nil=0, Int=1, Float=2, Bool=3, Str=4, Text=6, TextSlice=8,
             I8=10,I16=11,I32=12,I128=13,U8=14,U16=15,U32=16,U64=17,U128=18,F32=19,Char=20,
-            $($owner=$a, $shared=$s, $unique=$m,)+ ; Record(Id)=60, Resource(Id)=61, Object(Id)=62, Weak(Id)=63, Sum(Id)=64, OwnedSum(Id)=65
+            $($owner=$a, $shared=$s, $unique=$m,)+ ; Record(Id)=60, Resource(Id)=61, Object(Id)=62, Weak(Id)=63, Sum(Id)=64, OwnedSum(Id)=65, Task(Id)=66
         });
         impl Kind {
             pub fn array(self) -> Option<Self> {
@@ -57,7 +57,7 @@ macro_rules! array_kinds {
                 }
             }
             pub fn owned(self) -> bool {
-                matches!(self, Self::Text | Self::OwnedSum(_) | Self::Resource(_) $(| Self::$owner)+)
+                matches!(self, Self::Text | Self::Task(_) | Self::OwnedSum(_) | Self::Resource(_) $(| Self::$owner)+)
             }
             pub fn view(self) -> bool {
                 matches!(self, Self::TextSlice $(| Self::$shared | Self::$unique)+)
@@ -86,6 +86,26 @@ array_kinds! {
     Char => ArrayChar=57, SliceChar=58, MutSliceChar=59;
 }
 impl Kind {
+    // A task carries a compact description of its result. No recursive
+    // types or extra tables are needed for scalars, buffers or checked errors.
+    pub fn task(self) -> Option<Self> {
+        let result = match self {
+            Self::Sum(id) if id < 0x4000 => 0x8000 | id,
+            Self::OwnedSum(id) if id < 0x4000 => 0xc000 | id,
+            k if k.tag() < 60 && !k.view() => k.tag() as Id,
+            _ => return None,
+        };
+        Some(Self::Task(result))
+    }
+    pub fn task_result(self) -> Option<Self> {
+        let Self::Task(id) = self else { return None };
+        match id {
+            0x8000..=0xbfff => Some(Self::Sum(id & 0x3fff)),
+            0xc000..=0xffff => Some(Self::OwnedSum(id & 0x3fff)),
+            0..=59 => Self::try_from(id as u8).ok().filter(|k| !k.view()),
+            _ => None,
+        }
+    }
     pub fn sum(self) -> Option<Id> {
         match self {
             Self::Sum(id) | Self::OwnedSum(id) => Some(id),
@@ -119,7 +139,7 @@ tags!(Code {
     Get=48, Set=49, Push=50, Borrow=51, BorrowMut=52,
     Cast=53, NegN=54, AddN=55, SubN=56, MulN=57, DivN=58, RemN=59,
     LtN=60, LeN=61, GtN=62, GeN=63,
-    Construct=64, Field=65, Update=66, Invoke=67, Downgrade=68, Alive=69, Upgrade=70, Dispatch=71, Pack=72, IsCase=73, Unpack=74, Native=75, Service=76, Range=77, ArraySum=78, Contains=79, Reverse=80, Sort=81,
+    Construct=64, Field=65, Update=66, Invoke=67, Downgrade=68, Alive=69, Upgrade=70, Dispatch=71, Pack=72, IsCase=73, Unpack=74, Native=75, Service=76, Range=77, ArraySum=78, Contains=79, Reverse=80, Sort=81, Spawn=82, Await=83, Yield=84,
 });
 
 #[derive(Debug, Clone, PartialEq)]
@@ -193,6 +213,7 @@ pub enum Value {
     Bool(bool),
     Char(char),
     Str(Rc<str>),
+    Task(Id, Rc<std::cell::RefCell<Option<Value>>>),
     Owned(Box<Buffer>),
     Record(Kind, Rc<[Value]>),
     Object(Id, ObjectFields),
@@ -211,6 +232,7 @@ impl Value {
             | Self::CaseStr(k, ..)
             | Self::CaseBuffer(k, ..)
             | Self::CaseRef(k, ..) => k.kind,
+            Self::Task(id, _) => Kind::Task(*id),
             Self::Record(k, _) => *k,
             Self::Object(id, _) => Kind::Object(*id),
             Self::Weak(id, _) => Kind::Weak(*id),
@@ -304,6 +326,18 @@ impl Module {
                 .is_some_and(|h| h.supers.binary_search(&parent).is_ok())
     }
     pub fn minor(&self) -> u16 {
+        if self.functions.iter().any(|f| {
+            f.slots
+                .iter()
+                .chain([&f.result])
+                .any(|k| matches!(k, Kind::Task(_)))
+                || f.blocks
+                    .iter()
+                    .flat_map(|b| &b.ops)
+                    .any(|op| op.code.tag() >= Code::Spawn.tag())
+        }) {
+            return 11;
+        }
         if self
             .shapes
             .iter()
@@ -427,7 +461,9 @@ impl Writer {
     }
     fn kind(&mut self, k: Kind) {
         self.byte(k.tag());
-        if let Some(id) = k.shape().or_else(|| k.sum()) {
+        if let Kind::Task(id) = k {
+            self.id(id)
+        } else if let Some(id) = k.shape().or_else(|| k.sum()) {
             self.id(id);
         }
     }
@@ -658,6 +694,7 @@ impl<'a> Reader<'a> {
             63 => Ok(Kind::Weak(self.id()?)),
             64 => Ok(Kind::Sum(self.id()?)),
             65 => Ok(Kind::OwnedSum(self.id()?)),
+            66 => Ok(Kind::Task(self.id()?)),
             tag => Kind::try_from(tag),
         }
     }
@@ -741,7 +778,7 @@ pub fn decode(bytes: &[u8]) -> Result<Module, String> {
     }
     let major = r.id()?;
     let minor = r.id()?;
-    if major != VERSION || minor > 10 {
+    if major != VERSION || minor > 11 {
         return Err("unsupported TBC version".into());
     }
     if r.id()? != 0 || r.id()? != 0 {

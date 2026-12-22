@@ -28,6 +28,7 @@ pub fn verify_with_context(
             Value::Record(..)
                 | Value::Object(..)
                 | Value::Weak(..)
+                | Value::Task(..)
                 | Value::Owned(_)
                 | Value::Slice(_)
         ) || v.kind().sum().is_some()
@@ -61,6 +62,7 @@ pub fn verify_with_context(
                     depth[i] > 64
                 }
             }
+            Kind::Task(_) => true,
             Kind::Weak(id) => *id as usize >= module.shapes.len(),
             _ => k.shape().is_some() || k.sum().is_some() || k.view() || *k == Kind::Nil,
         }) {
@@ -79,6 +81,7 @@ pub fn verify_with_context(
             || variants.len() > 1024
             || variants.iter().any(|k| {
                 k.view()
+                    || matches!(k, Kind::Task(_))
                     || k.sum().is_some()
                     || k.shape().is_some_and(|id| {
                         id as usize >= resources.len()
@@ -97,6 +100,9 @@ pub fn verify_with_context(
     };
     for f in &module.functions {
         for k in f.slots.iter().chain([&f.result]) {
+            if matches!(k, Kind::Task(_)) && k.task_result().is_none_or(|r| invalid_sum(&r)) {
+                return Err("invalid task result type".into());
+            }
             if invalid_sum(k) {
                 return Err("invalid sum ownership or layout".into());
             }
@@ -163,6 +169,7 @@ pub fn verify_with_context(
         if base as usize >= module.hierarchy.len()
             || table.params.iter().chain([&table.result]).any(|k| {
                 k.view()
+                    || matches!(k, Kind::Task(_))
                     || invalid_sum(k)
                     || k.shape()
                         .is_some_and(|id| id as usize >= module.shapes.len())
@@ -247,7 +254,9 @@ fn kind(f: &Function, r: Id) -> Result<Kind, String> {
 fn read(f: &Function, bits: &[u64], r: Id) -> Result<Kind, String> {
     let k = kind(f, r)?;
     if bits[r as usize / 64] & (1u64 << (r % 64)) == 0 {
-        let reason = if k.owned() {
+        let reason = if matches!(k, Kind::Task(_)) {
+            "task already awaited, moved or not initialized in slot"
+        } else if k.owned() {
             "use after move or uninitialized owner"
         } else if k.view() {
             "invalidated or uninitialized view (conflicting access) in slot"
@@ -534,7 +543,12 @@ fn instruction(
                     .element()
                     .and_then(Kind::array)
                     .ok_or("invalid clone source")?,
-                (Len, 1) if !ty(0).scalar() && ty(0).shape().is_none() && ty(0).sum().is_none() => {
+                (Len, 1)
+                    if !matches!(ty(0), Task(_))
+                        && !ty(0).scalar()
+                        && ty(0).shape().is_none()
+                        && ty(0).sum().is_none() =>
+                {
                     Int
                 }
                 (Get, 2) if ty(1) == Int => ty(0).element().ok_or("invalid get source")?,
@@ -564,6 +578,9 @@ fn instruction(
             let args = list(a)?;
             charge(budget, args.len())?;
             for &r in args {
+                if matches!(kind(f, r)?, Task(_)) {
+                    return Err("await the task before showing its result".into());
+                }
                 if kind(f, r)?.shape().is_some() || kind(f, r)?.sum().is_some() {
                     return Err("show individual fields".into());
                 }
@@ -576,7 +593,21 @@ fn instruction(
             }
             return Ok(());
         }
-        Call | Invoke | Dispatch => {
+        Yield => {
+            if b != 0 || c != 0 {
+                return Err("reserved yield operands".into());
+            }
+            Nil
+        }
+        Await => {
+            if c != 0 {
+                return Err("reserved await operand".into());
+            }
+            let result = get(b)?.task_result().ok_or("await requires a task")?;
+            clear(bits, b);
+            result
+        }
+        Spawn | Call | Invoke | Dispatch => {
             let (params, result) = if code == Dispatch {
                 let table = m.dispatch.get(b as usize).ok_or("invalid dispatch table")?;
                 (table.params.as_slice(), table.result)
@@ -600,6 +631,20 @@ fn instruction(
                     clear(bits, r);
                 }
             }
+            if code == Spawn {
+                for &k in params.iter().chain([&result]) {
+                    if k.task().is_none() {
+                        return Err("spawn requires independent data. Pass scalars, strings or owned buffers and avoid capturing local variables".into());
+                    }
+                    if let Some(id) = k.sum() {
+                        let cases = &m.sums[id as usize];
+                        charge(budget, cases.len())?;
+                        if cases.iter().any(|k| k.shape().is_some()) {
+                            return Err("a task cannot share references through an enum".into());
+                        }
+                    }
+                }
+            }
             if code == Invoke {
                 let &receiver = args.first().ok_or("missing receiver")?;
                 if !matches!(kind(f, receiver)?, Record(_) | Resource(_)) {
@@ -607,7 +652,11 @@ fn instruction(
                 }
                 mark(bits, receiver);
             }
-            result
+            if code == Spawn {
+                result.task().ok_or("invalid task result")?
+            } else {
+                result
+            }
         }
         Cast => {
             let dest = kind(f, a)?;

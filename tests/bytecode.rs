@@ -2882,3 +2882,174 @@ fn for_in_evaluates_source_once_and_checks_callbacks() {
         failure(&case.invoke(TARA, &["check", "input.tara"]), error);
     }
 }
+
+#[test]
+fn tasks_schedule_fifo_and_move_results_across_suspension() {
+    let c = Case::new(
+        r#"
+        func worker(n:int):int {
+            show(n)
+            yield()
+            show(n+10)
+            return n
+        }
+        func join(job) {return await job}
+        make a=spawn worker(1)
+        make b=spawn worker(2)
+        show(join(b),await a)
+        func chain(n:int):int {
+            if(n==0){return 0}
+            make child=spawn chain(n-1)
+            return 1+await child
+        }
+        show(await spawn chain(1000))
+        func late(){yield() show("done")}
+        spawn late()
+    "#,
+    );
+    let out = c.compare();
+    success(&out);
+    assert_eq!(out.stdout, b"1\n2\n11\n12\n21\n1000\ndone\n");
+}
+
+#[test]
+fn tasks_support_generic_calls_owned_data_and_checked_errors() {
+    let c = Case::new(
+        r#"
+        import Strings
+        func copy<T>(v:T):T {return v}
+        func append(values:Array<int>):Array<int> throws {
+            push(values,3)
+            return values
+        }
+        make a=spawn copy<int32>(4)
+        make b=spawn append(array(1,2))
+        make c=spawn Strings.ParseInt("bad")
+        make d=spawn Strings.ParseInt("123")
+        yield()
+        show(await a)
+        try await b as data {show(data)} catch message {show(message)}
+        try await c as value {show(value)} catch message {show("caught")}
+        try await d as n {show(n)} catch message {show(message)}
+        make twice=x=>x*2
+        show(await spawn twice(7))
+    "#,
+    );
+    let out = c.compare();
+    success(&out);
+    assert_eq!(out.stdout, b"4\n[1, 2, 3]\ncaught\n123\n14\n");
+}
+
+#[test]
+fn invalid_tasks_fail_before_any_code_executes() {
+    for (src,message) in [
+        ("make t=spawn id(1) show(await t) show(await t)","already awaited"),
+        ("make t=spawn id(1) make u=t show(await t)","already awaited"),
+        ("make t=spawn id(1) show(t)","await the task"),
+        ("make x=1 show(await x)","await expects a task"),
+        ("make x=1 make t=spawn x","spawn expects a function call"),
+        ("make t=spawn id(array(2)) show(len(t))","E4100"),
+        ("make xs=array(1) make t=spawn id(xs) show(xs)","use after move"),
+        ("make xs=array(1) make s=view(xs) make t=spawn id(s)","view"),
+        ("make n=1 func f(){return n} make t=spawn f()","avoid capturing"),
+        ("class C { n:int init(n:int){self.n=n} } func getn(c:C){return 1} make t=spawn getn(C(1))","independent data"),
+        ("yield(1)","yield() takes no arguments"),
+    ] {
+        let c=Case::new(&format!("func id(x){{return x}} show(999) {src}"));
+        for mode in ["check","run","build"] {
+            let out=c.invoke(TARA,&[mode,"input.tara"]);
+            failure(&out,message);
+            assert!(out.stdout.is_empty());
+        }
+    }
+}
+
+#[test]
+fn task_limits_traps_and_fairness_are_program_wide() {
+    let c = Case::new(
+        r#"
+        func spin():void {make i=0 while(i<10000){i+=1} show("end")}
+        func quick():void {show("quick")}
+        make first=spawn spin()
+        make second=spawn quick()
+        await first
+        await second
+    "#,
+    );
+    let module = verify(format::read(&c.build()).unwrap()).unwrap();
+    let mut out = vec![];
+    execute(&module, Limits::default(), &mut out).unwrap();
+    assert_eq!(out, b"quick\nend\n");
+    for (limits, reason) in [
+        (
+            Limits {
+                frames: 2,
+                ..Limits::default()
+            },
+            "frame limit",
+        ),
+        (
+            Limits {
+                slots: module.module().functions[0].slots.len(),
+                ..Limits::default()
+            },
+            "slot limit",
+        ),
+        (
+            Limits {
+                fuel: 1000,
+                ..Limits::default()
+            },
+            "instruction limit",
+        ),
+        (
+            Limits {
+                output_bytes: 7,
+                ..Limits::default()
+            },
+            "output limit",
+        ),
+    ] {
+        let err = execute(&module, limits, &mut Vec::new()).unwrap_err();
+        assert!(err.contains(reason), "{err}");
+    }
+    let trap = Case::new("func fail(){return 1/0} spawn fail()");
+    failure(&trap.compare(), "division by zero");
+}
+
+#[test]
+fn task_bytecode_rejects_forged_handles_and_older_headers() {
+    use format::{Code, Kind};
+    let c = Case::new("func inc(n:int):int{return n+1} make t=spawn inc(3) show(await t)");
+    let mut bytes = fs::read(c.build()).unwrap();
+    let decode = || format::decode(&bytes).unwrap();
+    assert_eq!(decode().minor(), 11);
+    for code in [Code::Await, Code::Spawn] {
+        let mut m = decode();
+        let op = m.functions[0].blocks[0]
+            .ops
+            .iter_mut()
+            .find(|op| op.code == code)
+            .unwrap();
+        op.b = format::NONE;
+        assert!(verify(m).is_err());
+    }
+    for bad in [
+        Kind::Int,
+        Kind::Task(2),
+        Kind::Task(7),
+        Kind::Task(66),
+        Kind::Task(0xffff),
+    ] {
+        let mut m = decode();
+        let slot = m.functions[0]
+            .slots
+            .iter_mut()
+            .find(|k| matches!(k, Kind::Task(_)))
+            .unwrap();
+        *slot = bad;
+        assert!(verify(m).is_err());
+    }
+    bytes[6] = 10;
+    assert!(format::decode(&bytes).is_err());
+}

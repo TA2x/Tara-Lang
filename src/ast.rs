@@ -149,6 +149,9 @@ impl Expr {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Builtin {
+    Spawn,
+    Await,
+    Yield,
     Range,
     Sum,
     Contains,
@@ -172,6 +175,9 @@ pub enum Builtin {
 impl Builtin {
     pub fn named(name: &str) -> Option<Self> {
         Some(match name {
+            "spawn" | "#spawn" => Self::Spawn,
+            "await" | "#await" => Self::Await,
+            "yield" => Self::Yield,
             "#Collections.Range" => Self::Range,
             "#Collections.Sum" => Self::Sum,
             "#Collections.Contains" => Self::Contains,
@@ -212,7 +218,15 @@ impl Builtin {
     pub fn needs_place(self) -> bool {
         !matches!(
             self,
-            Self::Range | Self::Array | Self::Text | Self::Weak | Self::Alive | Self::Upgrade
+            Self::Spawn
+                | Self::Await
+                | Self::Yield
+                | Self::Range
+                | Self::Array
+                | Self::Text
+                | Self::Weak
+                | Self::Alive
+                | Self::Upgrade
         )
     }
 }

@@ -3,6 +3,7 @@
 mod buffer;
 mod standard;
 mod sum;
+mod tasks;
 use crate::{format::*, number::Number, Verified};
 use std::{fmt::Write as _, io::Write};
 
@@ -159,15 +160,16 @@ pub(crate) fn execute_bound(
     mut bindings: crate::native::Bindings,
     host_io: bool,
 ) -> Result<(), String> {
-    let mut pc = Frame::default();
+    let mut active = tasks::Stack::default();
     let result = dispatch(
         program.module(),
         &mut limits,
         out,
-        &mut pc,
+        &mut active,
         &mut bindings,
         host_io,
     );
+    let pc = active.pc;
     result.map_err(|reason| {
         format!(
             "function {} block {} instruction {}: {reason}",
@@ -182,7 +184,7 @@ fn dispatch(
     m: &Module,
     limits: &mut Limits,
     out: &mut impl Write,
-    pc: &mut Frame,
+    active: &mut tasks::Stack,
     bindings: &mut crate::native::Bindings,
     host_io: bool,
 ) -> Result<(), String> {
@@ -192,10 +194,17 @@ fn dispatch(
     if limits.frames == 0 || size > limits.slots {
         return Err("entry frame exceeds limits".into());
     }
-    let mut slots = vec![Nil; size];
-    let mut callers: Vec<(Frame, Id, Option<Id>)> = Vec::new();
+    // Charge all suspended and runnable stacks against one set of limits.
+    limits.frames -= 1;
+    limits.slots -= size;
+    active.slots = vec![Nil; size];
+    let mut scheduler = tasks::Scheduler::default();
     let mut line = String::new();
     'dispatch: loop {
+        scheduler.tick(active, limits.fuel);
+        let tasks::Stack {
+            pc, slots, callers, ..
+        } = active;
         let f = &m.functions[pc.function];
         let block = &f.blocks[pc.block];
         while pc.ip < block.ops.len() {
@@ -438,8 +447,17 @@ fn dispatch(
                     show(&mut line, args, frame, &mut limits.output_bytes, out)?;
                     continue;
                 }
-                Call | Invoke | Dispatch => {
-                    if callers.len() + 1 >= limits.frames {
+                Yield => {
+                    frame[a as usize] = Nil;
+                    scheduler.rotate(active, limits.fuel);
+                    continue 'dispatch;
+                }
+                Await => {
+                    scheduler.join(active, a, b, limits.fuel)?;
+                    continue 'dispatch;
+                }
+                Spawn | Call | Invoke | Dispatch => {
+                    if limits.frames == 0 {
                         return Err("frame limit exceeded".into());
                     }
                     let args = &f.lists[c as usize];
@@ -458,13 +476,27 @@ fn dispatch(
                     let target = &m.functions[b as usize];
                     let base = slots.len();
                     let size = target.slots.len();
-                    if size > limits.slots - base {
+                    if size > limits.slots {
                         return Err("slot limit exceeded".into());
                     }
                     limits.fuel = limits
                         .fuel
                         .checked_sub(size as u64)
                         .ok_or("instruction limit exceeded")?;
+                    limits.frames -= 1;
+                    limits.slots -= size;
+                    if code == Spawn {
+                        let handle = scheduler.spawn(
+                            b,
+                            &mut slots[pc.base..],
+                            args,
+                            size,
+                            f.slots[a as usize],
+                            limits.fuel,
+                        );
+                        slots[pc.base + a as usize] = handle;
+                        continue;
+                    }
                     slots.reserve(size);
                     let receiver = (code == Invoke).then(|| args[0]);
                     for &arg in args {
@@ -503,7 +535,12 @@ fn dispatch(
                 }
             }
             End::Return(r) => {
+                limits.frames += 1;
+                limits.slots += f.slots.len();
                 let Some((caller, dst, receiver)) = callers.pop() else {
+                    if scheduler.finish(active, r, limits.fuel)? {
+                        continue 'dispatch;
+                    }
                     return Ok(());
                 };
                 if let Some(slot) = receiver {

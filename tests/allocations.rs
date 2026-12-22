@@ -752,3 +752,35 @@ fn lazy_pipeline_reuses_frames_and_closure_cells() {
     println!("1 and 10000 lazy results (allocations, peak bytes): {short:?}, {long:?}");
     assert_eq!(short, long);
 }
+
+#[test]
+fn tasks_reuse_small_stacks_and_transfer_one_owned_buffer() {
+    let measure = |rounds: usize| {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("app.tara"),
+            format!(
+                r#"
+            import Collections
+            func relay(data:Array<int>):Array<int> {{yield() return data}}
+            make values=Collections.Range(0,1024)
+            make i=0
+            while(i<{rounds}) {{
+                make pending=spawn relay(values)
+                values=await pending
+                i+=1
+            }}
+            if (get(values,1023)!=1023) {{show(1/0)}}
+        "#
+            ),
+        )
+        .unwrap();
+        let (_, counts, peak) = package_cost(dir.path(), false);
+        assert_eq!(counts.buffers, 1);
+        (counts.allocations, peak)
+    };
+    let short = measure(1);
+    let long = measure(10000);
+    println!("1 and 10000 tasks (allocations, peak bytes): {short:?}, {long:?}");
+    assert_eq!(short, long);
+}

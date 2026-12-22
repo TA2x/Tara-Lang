@@ -97,7 +97,7 @@ impl Checked<'_> {
         }
         if cases
             .iter()
-            .any(|t| t.view() || matches!(t, Ty::Function(_) | Ty::Sum(..)))
+            .any(|t| t.view() || matches!(t, Ty::Task(_) | Ty::Function(_) | Ty::Sum(..)))
         {
             return Err(Diagnostic::new(
                 "E4600",

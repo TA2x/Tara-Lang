@@ -125,6 +125,7 @@ impl<'a> Pool<'a> {
 
 fn kind(ty: Ty) -> Result<Kind, String> {
     Ok(match ty {
+        Ty::Task(k) => k.task().ok_or("invalid task result")?,
         Ty::Sum(id, true) => Kind::OwnedSum(id),
         Ty::Sum(id, false) => Kind::Sum(id),
         Ty::Enum(_) => Kind::Str,
@@ -602,6 +603,9 @@ fn function<'a>(
                         _,
                         Op::Field(_, _, span)
                         | Op::Update(_, _, _, span)
+                        | Op::Call {
+                            spawn: Some(span), ..
+                        }
                         | Op::Take(_, span)
                         | Op::Builtin(_, _, _, span),
                     )
@@ -760,6 +764,10 @@ fn function<'a>(
                         }
                         Op::Access(_) => continue,
                         Op::Take(p, _) => (Code::Take, layout.local(plan, f.root, *p)?, 0),
+                        Op::Builtin(Builtin::Await, args, _, _) => {
+                            (Code::Await, layout.regs[args[0]], 0)
+                        }
+                        Op::Builtin(Builtin::Yield, ..) => (Code::Yield, 0, 0),
                         Op::Builtin(op, args, field, _) => {
                             let code = match op {
                                 Builtin::Range => Code::Range,
@@ -779,7 +787,10 @@ fn function<'a>(
                                 Builtin::Len => Code::Len,
                                 Builtin::Push => Code::Push,
                                 Builtin::Clone => Code::CopyBuffer,
-                                Builtin::Move => return Err("unlowered move".into()),
+                                Builtin::Spawn
+                                | Builtin::Await
+                                | Builtin::Yield
+                                | Builtin::Move => return Err("unlowered built-in".into()),
                             };
                             (
                                 code,
@@ -808,6 +819,7 @@ fn function<'a>(
                             (code, target, list(&layout, &mut lists, args)?)
                         }
                         Op::Call {
+                            spawn,
                             target,
                             callee,
                             args,
@@ -815,7 +827,9 @@ fn function<'a>(
                             let Ty::Function(def) = f.registers[*callee] else {
                                 unreachable!()
                             };
-                            let code = if plan.definitions[def].name.contains('.')
+                            let code = if spawn.is_some() {
+                                Code::Spawn
+                            } else if plan.definitions[def].name.contains('.')
                                 && matches!(f.registers[args[0]], Ty::Record(..))
                             {
                                 Code::Invoke

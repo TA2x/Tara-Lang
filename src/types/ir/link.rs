@@ -55,7 +55,7 @@ pub(super) fn trim(verified: Verified) -> Result<Verified, String> {
             .flat_map(|b| &b.ops)
         {
             match op.code {
-                Code::Call | Code::Invoke => enqueue(op.b),
+                Code::Spawn | Code::Call | Code::Invoke => enqueue(op.b),
                 Code::Dispatch if dispatch.mark(op.b) => {
                     for &(_, target) in &module.dispatch[op.b as usize].targets {
                         enqueue(target);
@@ -91,7 +91,7 @@ pub(super) fn trim(verified: Verified) -> Result<Verified, String> {
         .flat_map(|b| &mut b.ops)
     {
         match op.code {
-            Code::Call | Code::Invoke => functions.remap(&mut op.b),
+            Code::Spawn | Code::Call | Code::Invoke => functions.remap(&mut op.b),
             Code::Dispatch => dispatch.remap(&mut op.b),
             Code::Native => {
                 constants.remap(&mut op.b);

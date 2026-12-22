@@ -60,6 +60,7 @@ enum Op<'a> {
     Unary(&'a UnOp, Reg),
     Binary(&'a BinOp, Reg, Reg),
     Call {
+        spawn: Option<Span>,
         target: usize,
         callee: Reg,
         args: Vec<Reg>,
@@ -509,6 +510,35 @@ impl<'p, 'a> Builder<'p, 'a> {
         Ok(())
     }
 
+    fn direct_call(
+        &mut self,
+        scope: usize,
+        callee: &Reference,
+        args: &'a [Expr],
+        span: Span,
+        spawn: Option<Span>,
+    ) -> Result<Reg, String> {
+        let callee = self.load(scope, callee, span);
+        let Ty::Function(def) = self.ty(callee) else {
+            return Err("invalid call target".into());
+        };
+        let args = self.args(scope, args)?;
+        let target = self.call_target(def, span)?;
+        let mut ty = self.plan.results[target].ok_or("unresolved call result")?;
+        if spawn.is_some() {
+            ty = ty.spawned().ok_or("invalid task result")?;
+        }
+        Ok(self.emit(
+            Op::Call {
+                spawn,
+                target,
+                callee,
+                args,
+            },
+            ty,
+        ))
+    }
+
     fn builtin(
         &mut self,
         scope: usize,
@@ -517,6 +547,17 @@ impl<'p, 'a> Builder<'p, 'a> {
         place: Option<&Reference>,
         span: Span,
     ) -> Result<Reg, String> {
+        if op == Builtin::Spawn {
+            let ExprKind::Call {
+                callee,
+                args: params,
+                ..
+            } = &args[0].kind
+            else {
+                return Err("missing task call".into());
+            };
+            return self.direct_call(scope, callee, params, args[0].span, Some(span));
+        }
         let mut regs = Vec::with_capacity(args.len());
         let mut projection = None;
         if let Some(name) = place {
@@ -733,6 +774,7 @@ impl<'p, 'a> Builder<'p, 'a> {
                     let ty = self.plan.results[target].ok_or("unresolved method result")?;
                     return Ok(self.emit(
                         Op::Call {
+                            spawn: None,
                             target,
                             callee: callee_reg,
                             args: regs,
@@ -740,21 +782,7 @@ impl<'p, 'a> Builder<'p, 'a> {
                         ty,
                     ));
                 }
-                let callee = self.load(scope, callee, expr.span);
-                let Ty::Function(def) = self.ty(callee) else {
-                    return Err("invalid call target".into());
-                };
-                let args = self.args(scope, args)?;
-                let target = self.call_target(def, expr.span)?;
-                let ty = self.plan.results[target].ok_or("unresolved call result")?;
-                self.emit(
-                    Op::Call {
-                        target,
-                        callee,
-                        args,
-                    },
-                    ty,
-                )
+                self.direct_call(scope, callee, args, expr.span, None)?
             }
         })
     }

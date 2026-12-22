@@ -1,0 +1,12 @@
+import Collections
+
+func Total(name: String, scores: Array<int>): int {
+    show("Starting ", name)
+    yield()
+    return Collections.Sum(scores)
+}
+
+make morning = spawn Total("morning", array(10, 20))
+make evening = spawn Total("evening", array(15, 25))
+
+show("Total: ", await morning + await evening)

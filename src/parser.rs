@@ -1338,6 +1338,26 @@ impl<'src> Parser<'src> {
     }
 
     fn parse_unary_inner(&mut self) -> Result<Expr, Diagnostic> {
+        // Contextual prefixes leave ordinary identifiers and calls intact.
+        if (self.word("spawn") || self.word("await"))
+            && matches!(self.next_kind(), TokenKind::Identifier(_))
+        {
+            let op = if self.word("spawn") {
+                "#spawn"
+            } else {
+                "#await"
+            };
+            let span = self.advance().span;
+            let operand = self.parse_unary()?;
+            return Ok(Expr::new(
+                span,
+                ExprKind::Call {
+                    callee: Reference::from(Rc::from(op)),
+                    args: vec![operand],
+                    type_args: Box::default(),
+                },
+            ));
+        }
         if self.word("try") {
             match self.next_kind() {
                 TokenKind::Identifier(_) => {

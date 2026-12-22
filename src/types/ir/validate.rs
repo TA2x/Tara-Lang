@@ -340,6 +340,7 @@ fn function(plan: &Checked<'_>, module: &Module<'_>, f: &Function<'_>) -> Result
                             Ty::from(spec.result.ok_or("untyped virtual result")?)
                         }
                         Op::Call {
+                            spawn,
                             target,
                             callee,
                             args,
@@ -355,7 +356,11 @@ fn function(plan: &Checked<'_>, module: &Module<'_>, f: &Function<'_>) -> Result
                                     return Err("call argument mismatch".into());
                                 }
                             }
-                            to.result
+                            if spawn.is_some() {
+                                to.result.spawned().ok_or("invalid task result")?
+                            } else {
+                                to.result
+                            }
                         }
                     };
                     if f.registers[*r] != expected {

@@ -142,7 +142,7 @@ Try this example outside a manifest project. It uses the
 The alias `ScoreParser` lets you keep the local `scores` example installed.
 
 ```sh
-Tara install TA2x/Tara-Lang/examples/packages/libs/scores@integration/tara-0.18 --as ScoreParser
+Tara install TA2x/Tara-Lang/examples/packages/libs/scores@master --as ScoreParser
 ```
 
 Save this as `app.tara` and run `Tara app.tara` to print `85`.
@@ -211,7 +211,7 @@ the folder, and `version` accepts the same selector you would place after `@`.
 
 ```toml
 [dependencies]
-ScoreParser = { github = "TA2x/Tara-Lang/examples/packages/libs/scores", version = "integration/tara-0.18" }
+ScoreParser = { github = "TA2x/Tara-Lang/examples/packages/libs/scores", version = "master" }
 ```
 
 New unversioned entries follow the default branch on update. Existing

@@ -46,7 +46,7 @@ If Tara 0.18.0 is on the editor's `PATH`, you're ready. Otherwise, install
 [Rust](https://rustup.rs/) and run these commands from a terminal.
 
 ```sh
-git clone --branch integration/tara-0.18 https://github.com/TA2x/Tara-Lang.git
+git clone https://github.com/TA2x/Tara-Lang.git
 cd Tara-Lang
 cargo build --locked --release --bin Tara
 ```
@@ -93,11 +93,11 @@ Tara reports `E4102` in the Problems panel because assigning `scores` to
 - Use **Toggle Line Comment** to add or remove `#`. File icons depend on
   the active icon theme.
 
-Type `import ` to suggest the seven [standard modules](https://github.com/TA2x/Tara-Lang/blob/integration/tara-0.18/docs/standard.md).
+Type `import ` to suggest the seven [standard modules](https://github.com/TA2x/Tara-Lang/blob/master/docs/standard.md).
 Type `forin` for an iterator loop or `lambda` for an arrow function.
 After `import Iter`, type `Iter.` to complete `Range`, `Map`, `Filter` and `Take`.
 After `import IO`, type `IO.` to choose `Input`, `ReadLine` or `Write`.
-The [scorebook project](https://github.com/TA2x/Tara-Lang/blob/integration/tara-0.18/docs/scorebook.md)
+The [scorebook project](https://github.com/TA2x/Tara-Lang/blob/master/docs/scorebook.md)
 walks through entering numbers, saving a file and testing the result.
 Using `import Strings as s` makes `s.` suggest `Upper`, `Trim` and
 other text operations. Type `std.Math` to select the bundled math module
@@ -109,11 +109,11 @@ active test. The task runs from the directory containing that file.
 Type `task` to insert a `spawn` and `await` pair. Hover over `spawn`,
 `await`, `yield` or `sleep` to see usage and ownership details. The
 compiler marks a second await or use of a transferred array in the editor.
-See [Tara tasks](https://github.com/TA2x/Tara-Lang/blob/integration/tara-0.18/docs/tasks.md).
+See [Tara tasks](https://github.com/TA2x/Tara-Lang/blob/master/docs/tasks.md).
 
 ### Installed packages
 
-See the [package guide](https://github.com/TA2x/Tara-Lang/blob/integration/tara-0.18/docs/packages.md) for examples.
+See the [package guide](https://github.com/TA2x/Tara-Lang/blob/master/docs/packages.md) for examples.
 Run `Tara install owner/repository` in the terminal. The compiler uses your
 user installation unless a `tara.toml` selects an isolated project.
 Type `import ` to see direct dependencies alongside standard modules.
@@ -132,7 +132,7 @@ Use **Tara: Review Native Libraries** to inspect the builds. Only after
 review, choose **Tara: Trust Reviewed Libraries for File**. Run rechecks
 the approved builds. Use **Tara: Revoke Library Trust for File** to remove
 approval. Native code has your OS permissions. See the
-[native guide](https://github.com/TA2x/Tara-Lang/blob/integration/tara-0.18/docs/native.md).
+[native guide](https://github.com/TA2x/Tara-Lang/blob/master/docs/native.md).
 
 The `public` snippet inserts a free function with a trailing return type.
 For example, this program works with both **Run** and **Build**.
@@ -153,7 +153,7 @@ Type `import` or `from` for import snippets. Use `Ctrl+Space` after a
 module name and a dot, or after `from player import `, to see public
 declarations in the saved module. Completion scans one import per line
 and reads modules up to 2 MiB in trusted workspaces. See the
-[module guide](https://github.com/TA2x/Tara-Lang/blob/integration/tara-0.18/docs/modules.md).
+[module guide](https://github.com/TA2x/Tara-Lang/blob/master/docs/modules.md).
 
 ### Options and errors
 
@@ -167,7 +167,7 @@ Complete `Option` or `Result` after a type colon. Type `matchoption` or
 `matchresult` for both arms of a match. Payload names appear in completion
 inside their arm. Hover over `Some`, `Ok` or `Err` for examples of their
 signatures. The formatter keeps `?` next to its operand.
-See the [error handling guide](https://github.com/TA2x/Tara-Lang/blob/integration/tara-0.18/docs/results.md).
+See the [error handling guide](https://github.com/TA2x/Tara-Lang/blob/master/docs/results.md).
 
 ### Generic functions
 
@@ -187,7 +187,7 @@ show(twice<float32>(1.25))
 2.5
 ```
 
-See the [generics guide](https://github.com/TA2x/Tara-Lang/blob/integration/tara-0.18/docs/generics.md).
+See the [generics guide](https://github.com/TA2x/Tara-Lang/blob/master/docs/generics.md).
 
 ### Classes and weak references
 
@@ -196,7 +196,7 @@ method. Inside a class, `self.` suggests its fields and methods. Outside,
 member suggestions for a known class show public members. The compiler
 checks private access and missing field initialization as you edit.
 Complete `Weak` after a type colon. Hover over `weak`, `alive` or `upgrade`
-for lifetime guidance. See the [language guide](https://github.com/TA2x/Tara-Lang/blob/integration/tara-0.18/docs/classes.md)
+for lifetime guidance. See the [language guide](https://github.com/TA2x/Tara-Lang/blob/master/docs/classes.md)
 for runnable examples.
 
 ### Inheritance and traits
@@ -205,7 +205,7 @@ Use the `trait`, `abstract` and `override` snippets to declare typed
 contracts. In `class Captain: Player, Named`, completion includes public
 members from `Player` and `Named`. Live diagnostics catch missing methods,
 invalid overrides and incompatible trait signatures. Try the
-[polymorphism example](https://github.com/TA2x/Tara-Lang/blob/integration/tara-0.18/examples/polymorphism.tara).
+[polymorphism example](https://github.com/TA2x/Tara-Lang/blob/master/examples/polymorphism.tara).
 
 ### Packed arrays
 
@@ -239,7 +239,7 @@ save the current file first and display results in a task terminal.
 | Revoke Library Trust for File | Remove the saved approval for this entry. |
 
 See the
-[execution modes](https://github.com/TA2x/Tara-Lang/blob/integration/tara-0.18/docs/tools.md#choose-an-execution-mode)
+[execution modes](https://github.com/TA2x/Tara-Lang/blob/master/docs/tools.md#choose-an-execution-mode)
 if a program runs directly but fails to build.
 
 ## Settings

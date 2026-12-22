@@ -76,7 +76,7 @@ first build. Run these commands in PowerShell or a Linux
 or macOS terminal.
 
 ```sh
-git clone --branch integration/tara-0.18 https://github.com/TA2x/Tara-Lang.git
+git clone https://github.com/TA2x/Tara-Lang.git
 cd Tara-Lang
 cargo build --locked --release
 cargo run --locked --release -- examples/demo.tara
@@ -192,7 +192,7 @@ You can also pick a branch, a folder, or both. For example, install this
 repository's score parser directly and use `import scores`.
 
 ```sh
-Tara install TA2x/Tara-Lang/examples/packages/libs/scores@integration/tara-0.18
+Tara install TA2x/Tara-Lang/examples/packages/libs/scores@master
 ```
 
 Projects with `tara.toml` keep their own dependencies. See the

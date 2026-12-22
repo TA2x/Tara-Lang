@@ -184,6 +184,7 @@ fn builtin_type(op: Builtin, args: &[Ty], empty: Option<Kind>) -> Option<Ty> {
         (Builtin::Await, [Task(k)]) => Ty::from_task_result(*k),
         (Builtin::Await, [Unknown]) => Unknown,
         (Builtin::Yield, []) => Nil,
+        (Builtin::Sleep, [Int | Unknown]) => Nil,
         (Builtin::Range, [end]) if int(end) => Array(Kind::Int),
         (Builtin::Range, [start, end]) if int(start) && int(end) => Array(Kind::Int),
         (Builtin::Contains, [Array(k) | Slice(k) | MutSlice(k), x]) if accepts(*k, *x) => Bool,
@@ -1299,6 +1300,13 @@ impl<'a> Checked<'a> {
                     }
                 }
                 builtin_type(*op, &types, element).ok_or_else(|| {
+                    if *op == Builtin::Sleep {
+                        return Diagnostic::new(
+                            "E4801",
+                            expr.span,
+                            "sleep expects an int duration in milliseconds",
+                        );
+                    }
                     if matches!(op, Builtin::Yield | Builtin::Await) {
                         return Diagnostic::new(
                             "E4801",

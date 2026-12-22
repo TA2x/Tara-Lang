@@ -4,8 +4,9 @@
 use super::*;
 use std::{
     cell::RefCell,
-    collections::{HashMap, VecDeque},
+    collections::{BTreeMap, HashMap, VecDeque},
     rc::Rc,
+    time::{Duration, Instant},
 };
 
 type Completion = Rc<RefCell<Option<Value>>>;
@@ -36,6 +37,9 @@ pub(super) struct Scheduler {
     // The producer owns the Rc until completion. Its address is stable and
     // used only for identity, never dereferenced.
     waiting: HashMap<*const RefCell<Option<Value>>, (Stack, usize)>,
+    // Remaining fuel strictly decreases, so its inverse breaks ties in
+    // insertion order even with a low-resolution monotonic clock.
+    timers: BTreeMap<(Instant, u64), Stack>,
     deadline: u64,
     // Cache at most one small, empty stack for a spawn/await loop.
     spare: Stack,
@@ -77,18 +81,72 @@ impl Scheduler {
         Value::Task(id, completion)
     }
 
+    fn wake(&mut self) {
+        if self.timers.is_empty() {
+            return;
+        }
+        let now = Instant::now();
+        while self
+            .timers
+            .first_key_value()
+            .is_some_and(|((at, _), _)| *at <= now)
+        {
+            self.ready.push_back(self.timers.pop_first().unwrap().1);
+        }
+    }
+
+    // Only park the VM thread if no task can run. Yield never waits here.
+    fn next(&mut self) -> Option<Stack> {
+        loop {
+            self.wake();
+            if let Some(next) = self.ready.pop_front() {
+                return Some(next);
+            }
+            let ((at, _), _) = self.timers.first_key_value()?;
+            std::thread::sleep(at.saturating_duration_since(Instant::now()));
+        }
+    }
+
+    pub fn sleep(
+        &mut self,
+        current: &mut Stack,
+        ms: i64,
+        limits: &mut Limits,
+    ) -> Result<(), String> {
+        if !(0..=60_000).contains(&ms) {
+            return Err("sleep expects 0 to 60000 milliseconds".into());
+        }
+        if ms == 0 {
+            self.rotate(current, limits.fuel);
+            return Ok(());
+        }
+        // A loop of short timers must also respect a finite execution budget.
+        limits.fuel = limits
+            .fuel
+            .checked_sub(ms as u64 * 1000)
+            .ok_or("instruction limit exceeded")?;
+        let at = Instant::now() + Duration::from_millis(ms as u64);
+        current.suspend();
+        self.timers
+            .insert((at, !limits.fuel), std::mem::take(current));
+        *current = self.next().expect("a timer was just inserted");
+        self.deadline = limits.fuel.saturating_sub(Self::QUANTUM);
+        Ok(())
+    }
+
     #[inline]
     pub fn tick(&mut self, current: &mut Stack, fuel: u64) {
-        if fuel <= self.deadline && !self.ready.is_empty() {
+        if fuel <= self.deadline && (!self.ready.is_empty() || !self.timers.is_empty()) {
             self.rotate(current, fuel);
         }
     }
 
     pub fn rotate(&mut self, current: &mut Stack, fuel: u64) {
+        self.wake();
+        self.deadline = fuel.saturating_sub(Self::QUANTUM);
         if let Some(next) = self.ready.pop_front() {
             current.suspend();
             self.ready.push_back(std::mem::replace(current, next));
-            self.deadline = fuel.saturating_sub(Self::QUANTUM);
         }
     }
 
@@ -103,7 +161,7 @@ impl Scheduler {
         if let Some(result) = cell.borrow_mut().take() {
             current.slots[dest] = result;
         } else {
-            let next = self.ready.pop_front().ok_or("no runnable task")?;
+            let next = self.next().ok_or("no runnable task")?;
             current.suspend();
             let suspended = std::mem::replace(current, next);
             self.waiting.insert(Rc::as_ptr(&cell), (suspended, dest));
@@ -129,7 +187,7 @@ impl Scheduler {
                 current.completion = Some(cell);
             }
         }
-        if let Some(next) = self.ready.pop_front() {
+        if let Some(next) = self.next() {
             let mut finished = std::mem::replace(current, next);
             if finished.slots.capacity() <= 256 && finished.callers.capacity() <= 16 {
                 finished.slots.clear();

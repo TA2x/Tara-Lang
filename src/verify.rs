@@ -593,6 +593,13 @@ fn instruction(
             }
             return Ok(());
         }
+        Sleep => {
+            if c != 0 {
+                return Err("reserved sleep operand".into());
+            }
+            expect(get(b)?, Int)?;
+            Nil
+        }
         Yield => {
             if b != 0 || c != 0 {
                 return Err("reserved yield operands".into());

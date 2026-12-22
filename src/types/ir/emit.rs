@@ -767,6 +767,9 @@ fn function<'a>(
                         Op::Builtin(Builtin::Await, args, _, _) => {
                             (Code::Await, layout.regs[args[0]], 0)
                         }
+                        Op::Builtin(Builtin::Sleep, args, _, _) => {
+                            (Code::Sleep, layout.regs[args[0]], 0)
+                        }
                         Op::Builtin(Builtin::Yield, ..) => (Code::Yield, 0, 0),
                         Op::Builtin(op, args, field, _) => {
                             let code = match op {
@@ -789,6 +792,7 @@ fn function<'a>(
                                 Builtin::Clone => Code::CopyBuffer,
                                 Builtin::Spawn
                                 | Builtin::Await
+                                | Builtin::Sleep
                                 | Builtin::Yield
                                 | Builtin::Move => return Err("unlowered built-in".into()),
                             };

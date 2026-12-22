@@ -2,7 +2,7 @@ import Collections
 
 func Total(name: String, scores: Array<int>): int {
     show("Starting ", name)
-    yield()
+    sleep(1)
     return Collections.Sum(scores)
 }
 

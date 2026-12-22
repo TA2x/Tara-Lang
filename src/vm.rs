@@ -447,6 +447,15 @@ fn dispatch(
                     show(&mut line, args, frame, &mut limits.output_bytes, out)?;
                     continue;
                 }
+                Sleep => {
+                    let ms = integer(left());
+                    frame[a as usize] = Nil;
+                    if ms > 0 && !host_io {
+                        return Err("host timers are disabled".into());
+                    }
+                    scheduler.sleep(active, ms, limits)?;
+                    continue 'dispatch;
+                }
                 Yield => {
                     frame[a as usize] = Nil;
                     scheduler.rotate(active, limits.fuel);

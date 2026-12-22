@@ -3053,3 +3053,35 @@ fn task_bytecode_rejects_forged_handles_and_older_headers() {
     bytes[6] = 10;
     assert!(format::decode(&bytes).is_err());
 }
+
+#[test]
+fn task_timers_suspend_only_the_caller_and_charge_fuel() {
+    let c = Case::new(
+        r#"
+        func later(n:int):int {sleep(2) show("woke") return n}
+        func now():int {show("ready") return 3}
+        make a=spawn later(4)
+        make b=spawn now()
+        sleep(0)
+        show(await a + await b)
+    "#,
+    );
+    let file = c.build();
+    let module = verify(format::read(&file).unwrap()).unwrap();
+    assert!(execute(&module, Limits::default(), &mut vec![])
+        .unwrap_err()
+        .contains("host timers are disabled"));
+    failure(
+        &c.invoke(TVM, &["input.tbc", "--fuel", "1000"]),
+        "instruction limit",
+    );
+    let out = c.compare();
+    success(&out);
+    assert_eq!(out.stdout, b"ready\nwoke\n7\n");
+    for n in ["-1", "60001"] {
+        let c = Case::new(&format!("sleep({n})"));
+        failure(&c.invoke(TARA, &["run", "input.tara"]), "0 to 60000");
+    }
+    let c = Case::new("sleep(1.5)");
+    failure(&c.invoke(TARA, &["check", "input.tara"]), "milliseconds");
+}

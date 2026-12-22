@@ -79,7 +79,7 @@ pub fn disassemble(program: &Verified, out: &mut impl Write) -> io::Result<()> {
                             write!(out, " field {}", c - 1)?;
                         }
                     }
-                    Await | Cast | NegN | Take | Move | ToFloat | NegI | NegF | Not => {
+                    Await | Sleep | Cast | NegN | Take | Move | ToFloat | NegI | NegF | Not => {
                         write!(out, "r{a}, r{b}")?
                     }
                     Show => args(out, &f.lists[a as usize])?,

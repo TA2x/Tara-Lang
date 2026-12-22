@@ -139,7 +139,7 @@ tags!(Code {
     Get=48, Set=49, Push=50, Borrow=51, BorrowMut=52,
     Cast=53, NegN=54, AddN=55, SubN=56, MulN=57, DivN=58, RemN=59,
     LtN=60, LeN=61, GtN=62, GeN=63,
-    Construct=64, Field=65, Update=66, Invoke=67, Downgrade=68, Alive=69, Upgrade=70, Dispatch=71, Pack=72, IsCase=73, Unpack=74, Native=75, Service=76, Range=77, ArraySum=78, Contains=79, Reverse=80, Sort=81, Spawn=82, Await=83, Yield=84,
+    Construct=64, Field=65, Update=66, Invoke=67, Downgrade=68, Alive=69, Upgrade=70, Dispatch=71, Pack=72, IsCase=73, Unpack=74, Native=75, Service=76, Range=77, ArraySum=78, Contains=79, Reverse=80, Sort=81, Spawn=82, Await=83, Yield=84, Sleep=85,
 });
 
 #[derive(Debug, Clone, PartialEq)]

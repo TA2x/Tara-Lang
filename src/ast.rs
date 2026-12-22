@@ -152,6 +152,7 @@ pub enum Builtin {
     Spawn,
     Await,
     Yield,
+    Sleep,
     Range,
     Sum,
     Contains,
@@ -178,6 +179,7 @@ impl Builtin {
             "spawn" | "#spawn" => Self::Spawn,
             "await" | "#await" => Self::Await,
             "yield" => Self::Yield,
+            "sleep" => Self::Sleep,
             "#Collections.Range" => Self::Range,
             "#Collections.Sum" => Self::Sum,
             "#Collections.Contains" => Self::Contains,
@@ -221,6 +223,7 @@ impl Builtin {
             Self::Spawn
                 | Self::Await
                 | Self::Yield
+                | Self::Sleep
                 | Self::Range
                 | Self::Array
                 | Self::Text

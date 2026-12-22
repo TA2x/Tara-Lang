@@ -1,6 +1,6 @@
 [Guide](README.md) / Language reference · [Commands and errors](tools.md)
 
-# Tara 0.17.2 language reference
+# Tara 0.18.0 language reference
 
 Use this page to look up syntax while writing a program. For complete
 examples, start with the [score report](README.md#build-a-score-report).
@@ -36,6 +36,13 @@ show(len(4))
 
 Prefer distinct names if the program also uses the built-in operation.
 
+## Task expressions
+
+`spawn Work(input)` queues a function call and returns an inferred task
+handle. `await job` consumes it. Both words are contextual. The built-ins
+`yield()` and `sleep(milliseconds)` return `void`. See
+[concurrent tasks](tasks.md) for transferable types and checked errors.
+
 ## Operator precedence
 
 Rows run from tightest to loosest binding. Parentheses override grouping.
@@ -44,7 +51,7 @@ Rows run from tightest to loosest binding. Parentheses override grouping.
 | --- | --- | --- |
 | `name(...)`, `name.member`, `name.method(...)`, `(...)` | Call, constructor, member access or grouped expression | Innermost first |
 | `expr?` | Unwrap success or return a failure | Postfix |
-| `try`, `-`, `!` | Propagate a checked error, numeric negation, Boolean negation | Right |
+| `spawn`, `await`, `try`, `-`, `!` | Start or await a task, propagate a checked error, negate a number or Boolean | Right |
 | `*`, `/`, `%` | Multiply, divide, remainder | Left |
 | `+`, `-` | Add numbers or join strings, subtract numbers | Left |
 | `==`, `!=`, `<`, `<=`, `>`, `>=` | Equality and numeric ordering | Left |
@@ -168,7 +175,7 @@ conjunction = comparison {("and" | "&&") comparison} ;
 comparison  = sum {("==" | "!=" | "<" | "<=" | ">" | ">=") sum} ;
 sum         = product {("+" | "-") product} ;
 product     = unary {("*" | "/" | "%") unary} ;
-unary       = ("-" | "!") unary | "try" named | primary ["?"] ;
+unary       = ("-" | "!" | "try" | "await") unary | "spawn" named | primary ["?"] ;
 primary     = integer | float | string | character | numeric "(" expr ")" | "true" | "false" | "nil"
             | named | "(" expr ")" ;
 named       = name ["." name] [[typeArgs] "(" [arguments] ")"] ;
@@ -254,7 +261,7 @@ capacity, descriptors, stacks and other allocations. See
 A program has one `.tara` entry file and optional local modules or [installed packages](packages.md).
 [Native adapters](native.md) require a trusted build for each target.
 Multiple base classes, nested structs, nested payload enums, binary file I/O
-and native executable generation are outside 0.17. The compiler emits
+and native executable generation are outside 0.18. The compiler emits
 portable `.tbc` files. For the distribution format, see the
 [TBC 1.0 specification](bytecode.md#wire-format) and
 [TBC extensions](bytecode.md#tbc-11-extension).

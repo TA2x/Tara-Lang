@@ -168,7 +168,7 @@ show(same(a, b))
 - The usual [array and view rules](collections.md) apply. An `Array<T>`
   requires a numeric, Boolean or character element. Views stay in the
   function that borrowed them.
-- In 0.17, functions and ordinary methods can declare type parameters.
+- In 0.18, functions and ordinary methods can declare type parameters.
   Classes, structs, traits, constructors and virtual signatures remain
   concrete. Nested functions declare their own type parameters.
   See [compiler limits](reference.md#implementation-limits).

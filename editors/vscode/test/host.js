@@ -32,7 +32,7 @@ async function run() {
   const position = new vscode.Position(1, 7);
   const items = await commands.executeCommand('vscode.executeCompletionItemProvider', doc.uri, position);
   assert.ok(items.items.some(i => i.label === 'scores'));
-  for (const label of ['view_mut', 'int32', 'float32', 'char', 'Text', 'public', 'const', 'struct', 'match', 'enum', 'class', 'init', 'private', 'weak', 'alive', 'upgrade', 'trait', 'abstract', 'override', 'virtual', 'super']) {
+  for (const label of ['spawn', 'await', 'yield', 'sleep', 'view_mut', 'int32', 'float32', 'char', 'Text', 'public', 'const', 'struct', 'match', 'enum', 'class', 'init', 'private', 'weak', 'alive', 'upgrade', 'trait', 'abstract', 'override', 'virtual', 'super']) {
     assert.ok(items.items.some(i => i.label === label), label);
   }
   const hovers = await commands.executeCommand('vscode.executeHoverProvider', doc.uri, new vscode.Position(0,14));
@@ -45,8 +45,12 @@ async function run() {
   assert.ok(doc.getText().includes('make scores = array(1, 2)'));
   const replace = source => editor.edit(edit => edit.replace(
     new vscode.Range(doc.positionAt(0), doc.positionAt(doc.getText().length)), source));
+  await replace('func work():int{sleep(1) return 3}\nmake job=spawn work()\nshow(await job)\nshow(await job)');
+  await waitFor(() => diagnostics().some(d => d.code === 'E4102' && d.range.start.line === 3), 'task consumed twice');
+  const taskHelp = await commands.executeCommand('vscode.executeHoverProvider', doc.uri, new vscode.Position(1, 11));
+  assert.ok(taskHelp.length);
   await replace('make a=array(1)\nmake b=a\nshow(a)');
-  await waitFor(() => diagnostics().some(d => d.code === 'E4102'), 'live ownership check');
+  await waitFor(() => diagnostics().some(d => d.code === 'E4102' && d.range.start.line === 2), 'live ownership check');
   assert.equal(diagnostics()[0].range.start.line, 2);
   assert.equal(await fs.readFile(file, 'utf8'), original);
   await replace('show("🎉", missing)');

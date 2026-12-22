@@ -142,7 +142,7 @@ Try this example outside a manifest project. It uses the
 The alias `ScoreParser` lets you keep the local `scores` example installed.
 
 ```sh
-Tara install TA2x/Tara-Lang/examples/packages/libs/scores@integration/tara-0.17 --as ScoreParser
+Tara install TA2x/Tara-Lang/examples/packages/libs/scores@integration/tara-0.18 --as ScoreParser
 ```
 
 Save this as `app.tara` and run `Tara app.tara` to print `85`.
@@ -211,7 +211,7 @@ the folder, and `version` accepts the same selector you would place after `@`.
 
 ```toml
 [dependencies]
-ScoreParser = { github = "TA2x/Tara-Lang/examples/packages/libs/scores", version = "integration/tara-0.17" }
+ScoreParser = { github = "TA2x/Tara-Lang/examples/packages/libs/scores", version = "integration/tara-0.18" }
 ```
 
 New unversioned entries follow the default branch on update. Existing
@@ -320,7 +320,7 @@ review the builds and only then use `Tara trust app.tara`. See the
 | Cannot fetch a branch | Check the branch name and capitalization. Everything after `@` belongs to the branch, including slashes. |
 | Cannot read a package folder or missing `lib.tara` | Check that the selected branch contains `folder/lib.tara`. Pass the directory path, omitting the filename. |
 | Missing tag | Omit `@version` to install from the default branch. Check that the repository is public. |
-| Works in a terminal but not the editor | Select the same 0.17 compiler in VS Code and ensure both processes use the same `TARA_HOME`. |
+| Works in a terminal but not the editor | Select the same 0.18 compiler in VS Code and ensure both processes use the same `TARA_HOME`. |
 
 ## Measure the cost
 

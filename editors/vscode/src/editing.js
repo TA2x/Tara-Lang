@@ -4,6 +4,8 @@
 // is normal while editing. The compiler remains responsible for validation.
 const containers = new Set(['Array', 'Weak', 'Option', 'Result']);
 const builtins = {
+  yield: ['yield()', 'Give the next ready task a turn.'],
+  sleep: ['sleep(milliseconds: int)', 'Pause only the current task for 0 to 60000 milliseconds.'],
   Some: ['Some(value) → Option<T>', 'Wrap a value that is present. Use None for a missing value.'],
   Ok: ['Ok(value) → Result<T, E>', 'Return a successful result. Use Ok() for Result<void>.'],
   Err: ['Err(error) → Result<T, E>', 'Report a failure. Result<T> uses String errors.'],
@@ -23,7 +25,7 @@ const builtins = {
   push: ['push(owner, value) → nil', 'Append a matching element to an array or an immutable string to owned text.'],
 };
 const types = new Set('int int8 int16 int32 int64 int128 uint8 uint16 uint32 uint64 uint128 byte float float32 float64 bool char String Text void'.split(' '));
-const keywords = [...'import from as make const public native private abstract virtual override trait super func class init struct enum match self if else for in while return throws throw try catch and or true false nil None'.split(' '), ...types];
+const keywords = [...'import from as make const public native private abstract virtual override trait super func class init struct enum match self if else for in while return throws throw try catch spawn await and or true false nil None'.split(' '), ...types];
 const identifier = /^[A-Za-z_][A-Za-z_0-9]*$/;
 const token = /[a-zA-Z_][a-zA-Z_0-9]*|\d+(?:\.\d+)?|&&|\|\||=>|[-+*/%]=|[=!<>]=?|\S/y;
 

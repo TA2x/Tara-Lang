@@ -5,6 +5,8 @@ const { imports, members, standard } = require('./modules');
 const { builtins, contextAt, format, keywords, types } = require('./editing');
 
 const keywordHelp = {
+  spawn: ['make job = spawn Total(scores)', 'Queue a function call. An owned array or Text moves into the task.'],
+  await: ['make total = await job', 'Wait for this task and consume its handle once. Use try await for checked errors.'],
   native: ['public native "math" func sqrt(value: float): float throws', 'Declare a function supplied by a native package. Review with Tara libs, then approve once with Tara trust. Use --trust for a single run. Native code runs with your operating system permissions.'],
   throws: ['func read(): int throws', 'Returns an int on success or a String on failure. Add an error type after throws to choose another type.'],
   throw: ['throw "Invalid input"', 'Stop this function and return the error to the caller.'],

@@ -1,4 +1,4 @@
-# The Tara 0.17.2 language guide
+# The Tara 0.18.0 language guide
 
 Tara runs a UTF-8 entry file from top to bottom. You can start with
 one line, add types to functions where they help, and compile a program to
@@ -14,6 +14,7 @@ portable bytecode when you want to share it.
 | Work with numbers, strings and variables | [Values and expressions](values.md) |
 | Choose between paths or repeat work | [Control flow and scope](control-flow.md) |
 | Transform a sequence lazily | [Iterators](standard.md#iter) · [Lambdas](functions.md#lambdas) |
+| Start background work and wait for a result | [Concurrent tasks](tasks.md) |
 | Write reusable code | [Functions and types](functions.md) |
 | Require matching types or a trait | [Generic functions and methods](generics.md) |
 | Share an object and control access | [Classes and weak references](classes.md) |
@@ -51,7 +52,7 @@ For a fresh checkout, run these commands in PowerShell or in a Linux or
 macOS shell.
 
 ```sh
-git clone --branch integration/tara-0.17 https://github.com/TA2x/Tara-Lang.git
+git clone --branch integration/tara-0.18 https://github.com/TA2x/Tara-Lang.git
 cd Tara-Lang
 cargo build --locked --release
 ```
@@ -61,7 +62,7 @@ update the branch and rebuild the compiler and runner together.
 
 ```sh
 git fetch --prune origin
-git switch integration/tara-0.17
+git switch integration/tara-0.18
 git pull --ff-only
 cargo build --locked --release
 ```

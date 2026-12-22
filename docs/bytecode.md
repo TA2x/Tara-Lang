@@ -7,14 +7,15 @@ Tara compiles an entry file and its imports into a portable binary with the exte
 execution. The file contains no host pointers, native memory offsets or source
 paths. The bytecode version is independent of the language version.
 
-Tara 0.17 writes the lowest required version. The original scalar operations
+Tara 0.18 writes the lowest required version. The original scalar operations
 use TBC 1.0, text and `int64` arrays use [TBC 1.1](#tbc-11-extension), and fixed-width
 numbers, casts and characters use [TBC 1.2](#tbc-12-extension). Other array types
 require [TBC 1.3](#tbc-13-extension). Structs require [TBC 1.4](#tbc-14-extension). Classes and weak references use [TBC 1.5](#tbc-15-extension). Inheritance, abstract types and dispatch use [TBC 1.6](#tbc-16-extension).
 Payload enums use [TBC 1.7](#tbc-17-extension).
 Native calls require [TBC 1.8](#tbc-18-extension). Standard services and
 array algorithms require [TBC 1.9](#tbc-19-extension). Environments with
-strong object fields use [TBC 1.10](#tbc-110-extension).
+strong object fields use [TBC 1.10](#tbc-110-extension). Tasks and timers
+use [TBC 1.11](#tbc-111-extension).
 See [execution modes](tools.md#choose-an-execution-mode)
 for supported programs and [the disassembly example](tools.md#read-the-intermediate-representation)
 to follow a program from source to instructions.
@@ -33,7 +34,7 @@ to the same declaration. The VM receives direct call indices or existing
 dispatch tables. Module constants use the regular constant pool.
 
 After verification, the linker for multi-file or native projects walks calls from entry function
-zero, including struct method calls and every target of a reachable
+zero, including spawned calls, struct method calls and every target of a reachable
 dispatch table. It removes unreachable functions, unused tables and
 their unused constants, preserves declaration order, rewrites indices
 and verifies the compacted module again. Shape, hierarchy and variant
@@ -52,7 +53,7 @@ are consecutive and must consume the whole file.
 | --- | --- |
 | 0 | Four bytes 54 42 43 00 in hexadecimal |
 | 4 | Major u16 = 1 |
-| 6 | Minor u16 from 0 through 9 |
+| 6 | Minor u16 from 0 through 11 |
 | 8 | Flags u16 = 0 |
 | 10 | Entry function u16 = 0 |
 | 12 | Constant section byte length u32, including its count |
@@ -451,6 +452,46 @@ share an environment built with `Construct`. Reading and writing captured
 scalars uses `Field` and `Update`. TVM copies handles on assignment and
 releases them on drop or frame exit. The compiler specializes the function
 identity at each call site. A stateless callback needs no heap environment.
+
+## TBC 1.11 extension
+
+[Concurrent tasks](tasks.md) add four instructions. Each uses the same
+seven-byte layout. All reserved operands must be zero.
+
+| Opcode | A | B | C |
+| --- | --- | --- | --- |
+| 82 Spawn | Task destination | Function index | Argument list |
+| 83 Await | Result destination | Task slot to consume | 0 |
+| 84 Yield | Nil destination | 0 | 0 |
+| 85 Sleep | Nil destination | Int milliseconds slot | 0 |
+
+Task kind 66 carries a u16 describing the result. Values 0 through 59
+denote the corresponding simple kind, excluding views. Values `0x8000`
+through `0xbfff` select a copyable sum and `0xc000` through `0xffff` an
+owned sum. The low 14 bits index the sum table. Other encodings are
+invalid. A task cannot appear in a constant, shape field or sum payload.
+
+`Spawn` uses direct call argument checks and consumes owners. The verifier
+also rejects views, task handles, shape references and sums containing
+shape references at that boundary. The handle is move-only. `Await`
+invalidates its source and requires the declared result kind at A.
+Control-flow joins use the same initialization checks as other owners.
+
+TVM queues runnable stacks in FIFO order. An unfinished await parks one
+stack until its producer returns. The scheduler polls for a switch at
+block and call boundaries after 256 fuel units. `Yield` and `Sleep` can
+also switch in the middle of a block. Timers use monotonic deadlines.
+A positive sleep requires CLI host access, costs 1,000 fuel units per
+requested millisecond and accepts at most 60,000 milliseconds. Zero
+yields. Sleeping and suspended stacks still count toward both the frame
+and slot limits. All tasks share one fuel and output budget.
+
+TVM reuses one small stack and completion cell when available.
+`cargo test --release --locked --test allocations tasks_ -- --nocapture`
+compares one round trip of a 1,024-element integer array with 10,000
+sequential round trips. On Linux x86-64 both runs took seven allocations
+and 9,396 peak live heap bytes during execution, including one array payload.
+Concurrent live tasks each require their own stack.
 
 ## Validation and limits
 

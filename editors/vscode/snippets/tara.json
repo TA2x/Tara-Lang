@@ -1,4 +1,8 @@
 {
+  "Start a task and wait for its result": {
+    "prefix": "task",
+    "body": ["make ${1:job} = spawn ${2:Total}(${3:scores})", "make ${4:result} = await $1$0"]
+  },
   "Loop over an iterator": {
     "prefix": "forin",
     "body": ["for ${1:item} in ${2:source} {", "\t${3:show($1)}", "}$0"]

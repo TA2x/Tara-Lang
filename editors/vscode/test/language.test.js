@@ -18,6 +18,9 @@ test('TextMate recognizes Tara types, functions, comments, and multiline strings
     state = result.ruleStack;
     return result.tokens.map(t => [line.slice(t.startIndex, t.endIndex), t.scopes.at(-1)]);
   }
+  const tasks = Object.fromEntries(lex('make j = spawn work(5) yield() sleep(2) show(await j)'));
+  for (const word of ['spawn', 'await']) assert.equal(tasks[word], 'keyword.control.tara');
+  for (const word of ['sleep', 'yield']) assert.equal(tasks[word], 'support.function.builtin.tara');
   const native = Object.fromEntries(lex('public native "math" func sqrt(n: float): float throws'));
   assert.equal(native.native, 'storage.type.tara');
   assert.equal(native.sqrt, 'entity.name.function.tara');

@@ -4,7 +4,7 @@ See [Tara’s design principles and library plan](philosophy.md) for the decisio
 
 Tara supports procedural, object-oriented, functional, and generic programming
 as a design goal. The [language reference](reference.md) describes the syntax
-available in 0.17. Later entries here are plans, and their order may change.
+available in 0.18. Later entries here are plans, and their order may change.
 
 ## 0.6 · Scalar types and function signatures
 
@@ -124,11 +124,20 @@ need no project files. Existing manifest projects remain isolated.
 `Tara install owner/repository/libs/Kit@dev`. Multiple libraries can share
 one repository and update independently.
 
-## 0.18 onward · Libraries and production readiness
+## 0.18 · Concurrent tasks
+
+[Tasks](tasks.md) use `spawn`, `await`, `yield()` and `sleep(ms)`. TVM schedules
+independent stacks on one thread. The compiler and verifier check ownership
+at task boundaries. [TBC 1.11](bytecode.md#tbc-111-extension) carries these
+operations to the standalone runner. Try the [task example](../examples/tasks.tara).
+
+Future concurrency work includes asynchronous host I/O, cancellation and
+parallel CPU execution. Existing file and native calls remain synchronous.
+
+## 0.19 onward · Libraries and production readiness
 
 | Milestone | Focus |
 | --- | --- |
-| 0.18 | Concurrency and asynchronous programming with explicit ownership rules |
 | 0.19 | Networking, HTTP, JSON and database integration |
 | 0.20 | Profiling, optimization and groundwork for native compilation |
 | 0.21 onward | Security, compatibility, tooling and production application trials |

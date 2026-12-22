@@ -76,7 +76,7 @@ first build. Run these commands in PowerShell or a Linux
 or macOS terminal.
 
 ```sh
-git clone --branch integration/tara-0.17 https://github.com/TA2x/Tara-Lang.git
+git clone --branch integration/tara-0.18 https://github.com/TA2x/Tara-Lang.git
 cd Tara-Lang
 cargo build --locked --release
 cargo run --locked --release -- examples/demo.tara
@@ -192,7 +192,7 @@ You can also pick a branch, a folder, or both. For example, install this
 repository's score parser directly and use `import scores`.
 
 ```sh
-Tara install TA2x/Tara-Lang/examples/packages/libs/scores@integration/tara-0.17
+Tara install TA2x/Tara-Lang/examples/packages/libs/scores@integration/tara-0.18
 ```
 
 Projects with `tara.toml` keep their own dependencies. See the
@@ -213,7 +213,32 @@ The app prints `85`. Running and building stay offline. A pure Tara
 package compiles into the caller's bytecode, so the receiving machine
 needs only TVM.
 
-## Explore Tara 0.17.2
+## Concurrent tasks
+
+Use `spawn` to queue an ordinary function call and `await` to collect its
+result. Both calls below can be in progress at once. The compiler checks
+that each array moves to one task and each handle is awaited at most once.
+
+```tara
+func Total(scores: Array<int>): int {
+    sleep(1)
+    return get(scores, 0) + get(scores, 1)
+}
+
+make morning = spawn Total(array(10, 20))
+make evening = spawn Total(array(15, 25))
+show(await morning + await evening)
+```
+
+```text
+70
+```
+
+TVM schedules tasks on one thread. A timer pauses only its caller.
+Read the [task guide](docs/tasks.md) for ownership and error handling,
+or run [examples/tasks.tara](examples/tasks.tara).
+
+## Explore Tara 0.18.0
 
 The [standard library](docs/standard.md) ships with Tara. Import `IO`,
 `File`, `Math`, `Strings`, `Collections`, `Iter` or `Testing` directly.
@@ -321,7 +346,7 @@ for upcoming work on concurrency and asynchronous programming.
 | Keywords, grammar, built-ins, and operation costs | [Language reference](docs/reference.md) |
 | Bytecode layout, verification, and execution limits | [TVM bytecode reference](docs/bytecode.md) |
 
-Tara 0.17.2 runs scripts and multi-file projects. Borrowed views stay within the function that creates them. TVM supports [closures and higher-order functions](docs/functions.md#first-class-functions-and-closures). See
+Tara 0.18.0 runs scripts and multi-file projects. Borrowed views stay within the function that creates them. TVM supports [closures and higher-order functions](docs/functions.md#first-class-functions-and-closures). See
 [which programs compile to TVM](docs/tools.md#which-programs-can-i-compile)
 and the [current language limits](docs/reference.md#scope-of-this-version).
 

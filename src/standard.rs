@@ -78,6 +78,19 @@ services! {
     Remove = 69, Dict.Remove(data:Json,key:Str) -> Json, true;
     Keys = 70, Dict.Keys(data:Json) -> Json, true;
     Null = 71, JSON.Null() -> Json, false;
+    TcpListen = 80, TCP.Listen(address:Str) -> Int, true;
+    TcpConnect = 81, TCP.Connect(address:Str) -> Int, true;
+    TcpAccept = 82, TCP.Accept(listener:Int) -> Int, true;
+    TcpAddress = 83, TCP.Address(socket:Int) -> Str, true;
+    TcpRead = 84, TCP.ReadLine(socket:Int) -> Str, true;
+    TcpWrite = 85, TCP.Write(socket:Int,message:Str) -> Nil, true;
+    TcpClose = 86, TCP.Close(socket:Int) -> Nil, true;
+    UdpBind = 90, UDP.Bind(address:Str) -> Int, true;
+    UdpAddress = 91, UDP.Address(socket:Int) -> Str, true;
+    UdpSend = 92, UDP.Send(socket:Int,address:Str,message:Str) -> Nil, true;
+    UdpReceive = 93, UDP.Receive(socket:Int) -> Str, true;
+    UdpClose = 94, UDP.Close(socket:Int) -> Nil, true;
+    UdpFrom = 95, UDP.ReceiveFrom(socket:Int) -> Json, true;
     Expect = 40, Testing.Expect(condition:Bool, message:Str) -> Nil, false;
 }
 

@@ -3119,3 +3119,36 @@ try Demo() catch error { show(error) }
         b"falsetrue\n[\"key\"]\n{}\ntrue\nindex\nmissing\ntype\ninvalid\n"
     );
 }
+
+#[test]
+fn local_sockets_yield_to_peers_and_require_host_access() {
+    let c = Case::new(include_str!("../examples/network/echo.tara"));
+    let m = verify(format::decode(&fs::read(c.build()).unwrap()).unwrap()).unwrap();
+    assert!(execute(&m, Limits::default(), &mut Vec::new())
+        .unwrap_err()
+        .contains("disabled"));
+    let out = c.compare();
+    success(&out);
+    assert_eq!(out.stdout, b"Hello over TCP\nHello over UDP\n");
+}
+
+#[test]
+fn socket_handles_reject_invalid_types_and_reuse() {
+    let c = Case::new(
+        r#"
+import TCP
+import UDP
+func Check(): void throws {
+    make sock = try UDP.Bind("127.0.0.1:0")
+    try TCP.Close(sock) catch error { show("wrong kind") }
+    try UDP.Close(sock)
+    try UDP.Close(sock) catch error { show("closed") }
+    try TCP.Connect("bad address") as unused { show("unexpected") } catch error { show("address") }
+}
+try Check() catch error { show(error) }
+"#,
+    );
+    let out = c.compare();
+    success(&out);
+    assert_eq!(out.stdout, b"wrong kind\nclosed\naddress\n");
+}

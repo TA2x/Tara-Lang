@@ -200,11 +200,16 @@ fn dispatch(
     limits.slots -= size;
     active.slots = vec![Nil; size];
     let mut scheduler = tasks::Scheduler::default();
+    let mut host = standard::host::Host::default();
     let mut line = String::new();
     'dispatch: loop {
         scheduler.tick(active, limits.fuel);
         let tasks::Stack {
-            pc, slots, callers, ..
+            pc,
+            slots,
+            callers,
+            reply,
+            ..
         } = active;
         let f = &m.functions[pc.function];
         let block = &f.blocks[pc.block];
@@ -221,6 +226,28 @@ fn dispatch(
             let left = || &frame[b as usize];
             let right = || &frame[c as usize];
             let value = match code {
+                Service if b >= 80 => {
+                    if !host_io {
+                        return Err("host networking and database access are disabled".into());
+                    }
+                    let result = if let Some(done) = reply.take() {
+                        *done
+                    } else {
+                        let service =
+                            crate::standard::Service::decode(b).expect("verified service");
+                        match host.start(service, frame, limits) {
+                            Ok(job) => match scheduler.submit(job, active, limits.fuel) {
+                                Ok(()) => continue 'dispatch,
+                                Err(e) => Err(e),
+                            },
+                            Err(e) => Err(e),
+                        }
+                    };
+                    let kind = m.functions[active.pc.function].result;
+                    let value = host.finish(result, kind, limits)?;
+                    active.slots[active.pc.base + a as usize] = value;
+                    continue 'dispatch;
+                }
                 Service => standard::invoke(b, f, frame, limits, out, host_io)?,
                 Native => {
                     let (tag, value) = bindings.invoke(pc.function, f, frame, limits)?;

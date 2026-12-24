@@ -2,6 +2,65 @@
 //! only one handle can consume it. Keep waiters outside the cells so
 //! dropping a long chain of suspended tasks never recurses in Rust.
 use super::*;
+use standard::host::{Job, Reply};
+use std::sync::mpsc;
+type CompletionMessage = (usize, Result<Reply, String>);
+
+struct Workers {
+    senders: Vec<mpsc::Sender<Job>>,
+    pending: HashMap<usize, Stack>,
+    tx: mpsc::Sender<CompletionMessage>,
+    rx: mpsc::Receiver<CompletionMessage>,
+}
+
+impl Workers {
+    fn new() -> Self {
+        let (tx, rx) = mpsc::channel();
+        Self {
+            senders: Vec::new(),
+            pending: HashMap::new(),
+            tx,
+            rx,
+        }
+    }
+
+    fn submit(&mut self, job: Job, current: &mut Stack) -> Result<(), String> {
+        let id = (0..8)
+            .find(|i| !self.pending.contains_key(i))
+            .ok_or("too many concurrent I/O operations")?;
+        if id == self.senders.len() {
+            let (jobs, inbox) = mpsc::channel::<Job>();
+            let tx = self.tx.clone();
+            std::thread::Builder::new()
+                .name("tara-io".into())
+                .spawn(move || {
+                    while let Ok(run) = inbox.recv() {
+                        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(run))
+                            .unwrap_or_else(|_| Err("I/O worker failed".into()));
+                        if tx.send((id, result)).is_err() {
+                            break;
+                        }
+                    }
+                })
+                .map_err(|e| e.to_string())?;
+            self.senders.push(jobs);
+        }
+        self.senders[id]
+            .send(job)
+            .map_err(|_| "I/O worker stopped")?;
+        current.suspend();
+        // Replay only the service opcode to pack the result on the TVM thread.
+        current.pc.ip -= 1;
+        self.pending.insert(id, std::mem::take(current));
+        Ok(())
+    }
+    fn complete(&mut self, (id, reply): CompletionMessage) -> Stack {
+        let mut stack = self.pending.remove(&id).expect("pending operation");
+        stack.reply = Some(Box::new(reply));
+        stack
+    }
+}
+
 use std::{
     cell::RefCell,
     collections::{BTreeMap, HashMap, VecDeque},
@@ -13,6 +72,7 @@ type Completion = Rc<RefCell<Option<Value>>>;
 
 #[derive(Default)]
 pub(super) struct Stack {
+    pub reply: Option<Box<Result<Reply, String>>>,
     pub pc: Frame,
     pub slots: Vec<Value>,
     pub callers: Vec<(Frame, Id, Option<Id>)>,
@@ -33,6 +93,7 @@ impl Stack {
 
 #[derive(Default)]
 pub(super) struct Scheduler {
+    workers: Option<Box<Workers>>,
     ready: VecDeque<Stack>,
     // The producer owns the Rc until completion. Its address is stable and
     // used only for identity, never dereferenced.
@@ -81,7 +142,20 @@ impl Scheduler {
         Value::Task(id, completion)
     }
 
+    pub fn submit(&mut self, job: Job, current: &mut Stack, fuel: u64) -> Result<(), String> {
+        let workers = self.workers.get_or_insert_with(|| Box::new(Workers::new()));
+        workers.submit(job, current)?;
+        *current = self.next().expect("pending I/O");
+        self.deadline = fuel.saturating_sub(Self::QUANTUM);
+        Ok(())
+    }
+
     fn wake(&mut self) {
+        if let Some(w) = &mut self.workers {
+            while let Ok(message) = w.rx.try_recv() {
+                self.ready.push_back(w.complete(message));
+            }
+        }
         if self.timers.is_empty() {
             return;
         }
@@ -102,8 +176,21 @@ impl Scheduler {
             if let Some(next) = self.ready.pop_front() {
                 return Some(next);
             }
-            let ((at, _), _) = self.timers.first_key_value()?;
-            std::thread::sleep(at.saturating_duration_since(Instant::now()));
+            let wait = self
+                .timers
+                .first_key_value()
+                .map(|((at, _), _)| at.saturating_duration_since(Instant::now()));
+            if let Some(w) = self.workers.as_mut().filter(|w| !w.pending.is_empty()) {
+                let message = match wait {
+                    Some(duration) => w.rx.recv_timeout(duration).ok(),
+                    None => w.rx.recv().ok(),
+                };
+                if let Some(message) = message {
+                    return Some(w.complete(message));
+                }
+            } else {
+                std::thread::sleep(wait?);
+            }
         }
     }
 
@@ -136,7 +223,11 @@ impl Scheduler {
 
     #[inline]
     pub fn tick(&mut self, current: &mut Stack, fuel: u64) {
-        if fuel <= self.deadline && (!self.ready.is_empty() || !self.timers.is_empty()) {
+        if fuel <= self.deadline
+            && (!self.ready.is_empty()
+                || !self.timers.is_empty()
+                || self.workers.as_ref().is_some_and(|w| !w.pending.is_empty()))
+        {
             self.rotate(current, fuel);
         }
     }

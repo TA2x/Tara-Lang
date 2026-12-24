@@ -9,6 +9,8 @@ const MODULES: &[(&str, &str)] = &[
     ("Iter", include_str!("../../stdlib/Iter.tara")),
     ("JSON", include_str!("../../stdlib/JSON.tara")),
     ("Dict", include_str!("../../stdlib/Dict.tara")),
+    ("TCP", include_str!("../../stdlib/TCP.tara")),
+    ("UDP", include_str!("../../stdlib/UDP.tara")),
     ("Collections", ""),
 ];
 

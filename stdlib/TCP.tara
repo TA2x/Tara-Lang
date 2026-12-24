@@ -1,0 +1,11 @@
+public native "TCP" func Listen(address: String): int throws
+public native "TCP" func Connect(address: String): int throws
+public native "TCP" func Accept(listener: int): int throws
+public native "TCP" func Address(socket: int): String throws
+public native "TCP" func ReadLine(socket: int): String throws
+public native "TCP" func Write(socket: int, message: String): void throws
+public native "TCP" func Close(socket: int): void throws
+
+public func WriteLine(socket: int, message: String): void throws {
+    try Write(socket, message + "\n")
+}

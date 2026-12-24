@@ -1,5 +1,6 @@
 //! Built-in services run only after verification. No dynamic library lookup.
 mod files;
+pub(super) mod host;
 mod json;
 use super::*;
 use crate::standard::Service;
@@ -50,7 +51,7 @@ pub(super) fn invoke(
     let other = || string(&frame[1]).as_ref();
     let x = || float(&frame[0]);
     let value = match service {
-        _ if id >= 50 => match json::run(service, frame, limits) {
+        _ if (50..80).contains(&id) => match json::run(service, frame, limits) {
             Ok(value) => value,
             Err(e) if service.signature().throws => {
                 return sum::pack(f.result, 1, text(limits, &e)?, limits)

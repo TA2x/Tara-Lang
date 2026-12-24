@@ -1,0 +1,6 @@
+public native "UDP" func Bind(address: String): int throws
+public native "UDP" func Address(socket: int): String throws
+public native "UDP" func Send(socket: int, address: String, message: String): void throws
+public native "UDP" func Receive(socket: int): String throws
+public native "UDP" func Close(socket: int): void throws
+public native "UDP" func ReceiveFrom(socket: int): Json throws

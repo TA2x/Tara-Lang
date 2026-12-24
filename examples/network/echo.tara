@@ -1,0 +1,35 @@
+import TCP
+import UDP
+
+func Echo(listener: int): void throws {
+    make peer = try TCP.Accept(listener)
+    make line = try TCP.ReadLine(peer)
+    try TCP.WriteLine(peer, line)
+    try TCP.Close(peer)
+}
+
+func Demo(): void throws {
+    make listener = try TCP.Listen("127.0.0.1:0")
+    make address = try TCP.Address(listener)
+    make server = spawn Echo(listener)
+    sleep(1)
+    make client = try TCP.Connect(address)
+    try TCP.WriteLine(client, "Hello over TCP")
+    show(try TCP.ReadLine(client))
+    try await server
+    try TCP.Close(client)
+    try TCP.Close(listener)
+
+    make inbox = try UDP.Bind("127.0.0.1:0")
+    make sender = try UDP.Bind("127.0.0.1:0")
+    make target = try UDP.Address(inbox)
+    make message = spawn UDP.Receive(inbox)
+    try UDP.Send(sender, target, "Hello over UDP")
+    show(try await message)
+    try UDP.Close(inbox)
+    try UDP.Close(sender)
+}
+
+try Demo() catch error {
+    show(error)
+}

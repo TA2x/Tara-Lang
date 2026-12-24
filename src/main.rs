@@ -1,3 +1,4 @@
+mod aot;
 mod ast;
 mod diagnostic;
 mod interpreter;
@@ -139,18 +140,20 @@ fn main() {
         [command, path]
             if matches!(
                 command.as_str(),
-                "check" | "ir" | "build" | "run" | "profile" | "libs" | "trust"
+                "check" | "ir" | "build" | "native" | "run" | "profile" | "libs" | "trust"
             ) =>
         {
             (path, command.as_str(), None)
         }
         [command, path, flag] if command == "check" && flag == "--stdin" => (path, "check", None),
-        [command, path, flag, out] if command == "build" && flag == "-o" => {
-            (path, "build", Some(out))
+        [command, path, flag, out]
+            if matches!(command.as_str(), "build" | "native") && flag == "-o" =>
+        {
+            (path, command.as_str(), Some(out))
         }
         _ => {
             eprintln!(
-                "Usage: {} [check|ir|run|build] <file.tara> [-o file.tbc] or run|verify|disassemble <file.tbc>\nTests: Tara test [file.tara|directory]\nPackages: Tara install|list|update|uninstall\nNative libraries: Tara libs|trust|untrust <file.tara|file.tbc>\nProfile: Tara profile <file.tara|file.tbc> [--json]\nFor run or profile, add --trust <manifest> per trusted native package",
+                "Usage: {} [check|ir|run|build] <file.tara> [-o file.tbc] or run|verify|disassemble <file.tbc>\nNative executable: Tara native <file.tara> [-o program]\nTests: Tara test [file.tara|directory]\nPackages: Tara install|list|update|uninstall\nNative libraries: Tara libs|trust|untrust <file.tara|file.tbc>\nProfile: Tara profile <file.tara|file.tbc> [--json]\nFor run or profile, add --trust <manifest> per trusted native package",
                 args[0]
             );
             process::exit(1);
@@ -203,6 +206,19 @@ fn main() {
             process::exit(1);
         }
     };
+    if mode == "native" {
+        let dest = output.map_or_else(
+            || Path::new(path).with_extension(env::consts::EXE_EXTENSION),
+            Into::into,
+        );
+        let result =
+            types::ir::bytecode(&checked, &sources).and_then(|program| aot::build(&program, &dest));
+        if let Err(e) = result {
+            eprintln!("{path}: native build failed: {e}");
+            process::exit(1);
+        }
+        return;
+    }
     if mode == "build" {
         let destination = output.map_or_else(|| Path::new(path).with_extension("tbc"), Into::into);
         if destination.extension().is_none_or(|ext| ext != "tbc") {

@@ -3378,3 +3378,55 @@ fn range_sum_checks_prefix_overflow_and_preserves_other_uses() {
         failure(&c.compare(), "integer overflow");
     }
 }
+
+#[test]
+fn native_scalars_match_tvm_after_sources_are_removed() {
+    for source in [
+        include_str!("../examples/performance.tara"),
+        r#"
+        func Step(value:int):int {
+            if(value%2==0){return value/2}
+            return value*3+1
+        }
+        make n=27
+        make steps=0
+        while(n!=1 and steps<1000){ n=Step(n) steps+=1 }
+        show("π \"{value}\" \\ ", steps," ",steps<=1000," ", 1.5/2.0, 'Ω')
+        "#,
+        "show(1) make x=9223372036854775807 show(x+1)",
+        "make n=0 show(8/n)",
+    ] {
+        let c = Case::new(source);
+        let tvm = c.invoke(TARA, &["run", "input.tara"]);
+        let exe = c.0.join(format!("input{}", std::env::consts::EXE_SUFFIX));
+        success(&c.invoke(TARA, &["native", "input.tara"]));
+        failure(&c.invoke(TARA, &["native", "input.tara"]), "already exists");
+        fs::remove_file(c.0.join("input.tara")).unwrap();
+        let output = Command::new(exe).current_dir(&c.0).output().unwrap();
+        assert_eq!(output.status.code(), tvm.status.code());
+        assert_eq!(output.stdout, tvm.stdout);
+        if !tvm.status.success() {
+            let reason = String::from_utf8_lossy(&output.stderr);
+            assert!(String::from_utf8_lossy(&tvm.stderr)
+                .contains(reason.trim().strip_prefix("Tara: ").unwrap()));
+        }
+    }
+}
+
+#[test]
+fn native_refuses_unsupported_programs_without_publishing_outputs() {
+    for (source, reason) in [
+        (
+            "func recurse(n:int):int {if(n==0){return 0} return recurse(n-1)} show(recurse(2))",
+            "acyclic",
+        ),
+        ("make a=array(1,2) show(a)", "unsupported native"),
+        ("import IO\nIO.Write(\"skip\")", "unsupported native"),
+    ] {
+        let c = Case::new(source);
+        let output = c.invoke(TARA, &["native", "input.tara", "-o", "program.exe"]);
+        failure(&output, reason);
+        assert!(!c.0.join("program.exe").exists());
+        assert!(output.stdout.is_empty());
+    }
+}

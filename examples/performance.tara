@@ -1,0 +1,8 @@
+import Collections
+
+func Total(limit: int): int {
+    return Collections.Sum(Collections.Range(1, limit + 1))
+}
+
+make n = 1000000
+show("Sum from 1 to ", n, " = ", Total(n))

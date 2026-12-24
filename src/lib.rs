@@ -1,4 +1,5 @@
 //! Portable Tara bytecode. This crate has no dependency on the source compiler.
+pub mod cli;
 pub mod format;
 pub mod inspect;
 pub mod native;

@@ -3483,3 +3483,113 @@ fn inspect_reports_host_calls_in_tasks_and_library_helpers() {
         assert!(String::from_utf8_lossy(&version.stdout).contains(env!("CARGO_PKG_VERSION")));
     }
 }
+
+#[test]
+fn restricted_execution_precedes_all_program_effects() {
+    let c = Case::new(
+        r#"
+import File
+import IO
+show("start")
+try File.Write("audit.txt","ok") catch error {show(error)}
+if(false) { try IO.ReadLine() as line {show(line)} catch error {show(error)} }
+"#,
+    );
+    c.build();
+    for denied in [
+        c.invoke(TARA, &["run", "input.tara", "--allow", "write"]),
+        c.invoke(TARA, &["profile", "input.tbc", "--allow", "stdin"]),
+        c.invoke(TVM, &["input.tbc", "--allow", "none", "--profile-json"]),
+    ] {
+        failure(&denied, "host access denied before execution");
+        assert!(denied.stdout.is_empty());
+        assert!(!c.0.join("audit.txt").exists());
+    }
+    let allowed = c.invoke(TVM, &["input.tbc", "--allow", "write,stdin"]);
+    success(&allowed);
+    assert_eq!(allowed.stdout, b"start\n");
+    assert_eq!(fs::read(c.0.join("audit.txt")).unwrap(), b"ok");
+}
+
+#[test]
+fn explicit_permissions_do_not_replace_native_trust() {
+    let c = Case::new("native \"missing\" func test():int show(test())");
+    failure(
+        &c.invoke(TARA, &["run", "input.tara", "--allow", "none"]),
+        "host access denied",
+    );
+    failure(
+        &c.invoke(
+            TARA,
+            &[
+                "run",
+                "input.tara",
+                "--allow",
+                "none",
+                "--trust",
+                "missing.manifest",
+            ],
+        ),
+        "--trust requires native",
+    );
+    failure(
+        &c.invoke(TARA, &["run", "input.tara", "--allow", "native"]),
+        "requires explicit trust",
+    );
+}
+
+#[test]
+fn run_and_profile_share_resource_limits_and_permission_syntax() {
+    let c = Case::new("make xs=array(1,2,3) show(xs)");
+    c.build();
+    for (flag, n, reason) in [
+        ("--frames", "0", "entry frame"),
+        ("--slots", "0", "entry frame"),
+        ("--fuel", "1", "instruction limit"),
+        ("--buffer-bytes", "23", "buffer limit"),
+        ("--output-bytes", "3", "output limit"),
+        ("--allow", "net", "unknown permission"),
+        ("--allow", "none,read", "unknown permission"),
+        ("--allow", "read,read", "duplicate permission"),
+    ] {
+        failure(&c.invoke(TARA, &["run", "input.tara", flag, n]), reason);
+        failure(&c.invoke(TVM, &["input.tbc", "--profile", flag, n]), reason);
+    }
+    let result = c.invoke(
+        TARA,
+        &[
+            "profile",
+            "input.tara",
+            "--json",
+            "--buffer-bytes",
+            "24",
+            "--allow",
+            "none",
+        ],
+    );
+    success(&result);
+    assert_eq!(result.stdout, b"[1, 2, 3]\n");
+    failure(
+        &c.invoke(TVM, &["input.tbc", "--allow", "none", "--allow", "read"]),
+        "duplicate option",
+    );
+    let text = Case::new("show(\"T\"+\"ara\")");
+    failure(
+        &text.invoke(TARA, &["run", "input.tara", "--string-bytes", "3"]),
+        "string limit",
+    );
+}
+
+#[test]
+fn network_and_sqlite_are_separate_and_optional() {
+    let c = Case::new(include_str!("../examples/network/books.tara"));
+    c.build();
+    for (allowed, missing) in [("network", "sqlite"), ("sqlite", "network")] {
+        let out = c.invoke(TVM, &["input.tbc", "--allow", allowed]);
+        failure(&out, &format!("denied before execution: {missing}"));
+        assert!(out.stdout.is_empty());
+    }
+    let result = c.invoke(TVM, &["input.tbc", "--allow", "network,sqlite"]);
+    success(&result);
+    assert!(result.stdout.starts_with(b"201 "));
+}

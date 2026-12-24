@@ -64,32 +64,17 @@ fn main() {
         }
         return;
     }
-    let mut grants = Vec::new();
+    let mut options = tara::cli::RunOptions::default();
     let mut json = false;
     if matches!(&args[1..],[cmd,_,flag] if cmd=="inspect" && flag=="--json") {
         json = true;
         args.pop();
     }
-    if args
-        .get(1)
-        .is_some_and(|cmd| matches!(cmd.as_str(), "run" | "profile"))
-        && args.len() > 3
-    {
-        let mut options = args[3..].iter();
-        while let Some(flag) = options.next() {
-            if flag == "--json" && args[1] == "profile" && !json {
-                json = true;
-                continue;
-            }
-            if flag == "--trust" {
-                if let Some(path) = options.next() {
-                    grants.push(std::path::PathBuf::from(path));
-                    continue;
-                }
-            }
-            eprintln!("Usage: Tara run|profile file.tara|file.tbc [--trust manifest]... (profile accepts --json)");
+    if args.len() >= 3 && matches!(args[1].as_str(), "run" | "profile") {
+        options = tara::cli::RunOptions::parse(&args[1], &args[3..]).unwrap_or_else(|e| {
+            eprintln!("Tara {}: {e}", args[1]);
             process::exit(1);
-        }
+        });
         args.truncate(3);
     }
 
@@ -104,11 +89,8 @@ fn main() {
             "check" => project::check(program, entry, false),
             // SAFETY: only the operator may approve adapters via trust or
             // --trust. The CLI keeps approvals outside the project.
-            "profile" => unsafe {
-                project::profile(program, tara::Limits::default(), entry, &grants, json)
-            },
             "trust" => unsafe { project::trust(program, entry) },
-            _ => unsafe { project::run(program, tara::Limits::default(), entry, &grants) },
+            _ => unsafe { options.execute(program, entry) },
         }
     };
     if let [command, path] = &args[1..] {
@@ -176,8 +158,8 @@ fn main() {
         }
         _ => {
             eprintln!(
-                "Usage: {} [check|ir|run|build] <file.tara> [-o file.tbc] or run|verify|disassemble <file.tbc>\nInspect: Tara inspect <file.tara|file.tbc> [--json]\nNative executable: Tara native <file.tara> [-o program]\nTests: Tara test [file.tara|directory]\nPackages: Tara install|list|update|uninstall\nNative libraries: Tara libs|trust|untrust <file.tara|file.tbc>\nProfile: Tara profile <file.tara|file.tbc> [--json]\nFor run or profile, add --trust <manifest> per trusted native package",
-                args[0]
+                "Usage: {} [check|ir|run|build] <file.tara> [-o file.tbc] or run|verify|disassemble <file.tbc>\nInspect: Tara inspect <file.tara|file.tbc> [--json]\nNative executable: Tara native <file.tara> [-o program]\nTests: Tara test [file.tara|directory]\nPackages: Tara install|list|update|uninstall\nNative libraries: Tara libs|trust|untrust <file.tara|file.tbc>\nProfile: Tara profile <file.tara|file.tbc> [--json]\nRun and profile controls: {}",
+                args[0],tara::cli::FLAGS
             );
             process::exit(1);
         }

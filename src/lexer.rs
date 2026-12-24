@@ -269,6 +269,7 @@ impl<'src> Lexer<'src> {
             "bool" => TokenKind::TypeBool,
             "Text" => TokenKind::TypeText,
             "char" => TokenKind::TypeChar,
+            "Json" => TokenKind::TypeJson,
             "String" => TokenKind::TypeString,
             "void" => TokenKind::TypeVoid,
             _ => {

@@ -18,7 +18,7 @@ pub(super) fn pack(
         Char(x) => CaseChar(key, x),
         Str(x) => CaseStr(key, x),
         Owned(x) => CaseBuffer(key, x),
-        Object(..) | Weak(..) | Record(..) => {
+        Json(_) | Object(..) | Weak(..) | Record(..) => {
             buffer::charge(
                 limits,
                 2 * std::mem::size_of::<usize>() + std::mem::size_of::<Value>(),

@@ -36,6 +36,7 @@ pub enum TypeAnnotation {
     Float,
     Bool,
     Str,
+    Json,
     Char,
     Text,
     Void,

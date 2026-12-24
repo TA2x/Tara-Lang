@@ -1,5 +1,6 @@
 //! Built-in services run only after verification. No dynamic library lookup.
 mod files;
+mod json;
 use super::*;
 use crate::standard::Service;
 use std::rc::Rc;
@@ -49,6 +50,13 @@ pub(super) fn invoke(
     let other = || string(&frame[1]).as_ref();
     let x = || float(&frame[0]);
     let value = match service {
+        _ if id >= 50 => match json::run(service, frame, limits) {
+            Ok(value) => value,
+            Err(e) if service.signature().throws => {
+                return sum::pack(f.result, 1, text(limits, &e)?, limits)
+            }
+            Err(e) => return Err(e),
+        },
         Expect => {
             if !boolean(&frame[0]) {
                 return Err(format!("assertion failed: {}", other()));
@@ -197,6 +205,7 @@ pub(super) fn invoke(
             }
         }
         FromInt => text(limits, &integer(&frame[0]).to_string())?,
+        _ => unreachable!("verified service"),
     };
     if f.result.sum().is_some() {
         sum::pack(f.result, 0, value, limits)

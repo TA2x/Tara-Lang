@@ -27,6 +27,7 @@ pub enum Ty {
     Float,
     Bool,
     Str,
+    Json,
     Char,
     Nil,
     Array(Kind),
@@ -59,6 +60,7 @@ impl From<TypeAnnotation> for Ty {
             TypeAnnotation::Char => Ty::Char,
             TypeAnnotation::Text => Ty::Text,
             TypeAnnotation::Str => Ty::Str,
+            TypeAnnotation::Json => Ty::Json,
             TypeAnnotation::Void => Ty::Nil,
         }
     }
@@ -78,6 +80,7 @@ impl fmt::Display for Ty {
             Ty::Bool => "bool",
             Ty::Char => "char",
             Ty::Str => "String",
+            Ty::Json => "Json",
             Ty::Nil => "nil",
             Ty::Array(k) => return write!(f, "Array<{}>", Ty::element(*k)),
             Ty::Text => "Text",
@@ -121,6 +124,7 @@ impl Ty {
             Self::Unknown => return Some(Self::Unknown),
             Self::Nil => Kind::Nil,
             Self::Str => Kind::Str,
+            Self::Json => Kind::Json,
             Self::Text => Kind::Text,
             Self::Array(k) => k.array()?,
             Self::Sum(id, false) => Kind::Sum(id),
@@ -133,6 +137,7 @@ impl Ty {
         match k {
             Kind::Nil => Self::Nil,
             Kind::Str => Self::Str,
+            Kind::Json => Self::Json,
             Kind::Text => Self::Text,
             Kind::Sum(id) => Self::Sum(id, false),
             Kind::OwnedSum(id) => Self::Sum(id, true),

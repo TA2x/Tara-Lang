@@ -1,4 +1,4 @@
-//! TBC 1.0 through 1.11. Every wire tag and width is explicit. Never transmute Rust layouts.
+//! TBC 1.0 through 1.12. Every wire tag and width is explicit. Never transmute Rust layouts.
 use crate::number::Number;
 use std::{io::Read, path::Path, rc::Rc};
 
@@ -35,7 +35,7 @@ macro_rules! tags {
 macro_rules! array_kinds {
     ($($element:ident => $owner:ident=$a:literal, $shared:ident=$s:literal, $unique:ident=$m:literal;)+) => {
         tags!(Kind {
-            Nil=0, Int=1, Float=2, Bool=3, Str=4, Text=6, TextSlice=8,
+            Nil=0, Int=1, Float=2, Bool=3, Str=4, Json=67, Text=6, TextSlice=8,
             I8=10,I16=11,I32=12,I128=13,U8=14,U16=15,U32=16,U64=17,U128=18,F32=19,Char=20,
             $($owner=$a, $shared=$s, $unique=$m,)+ ; Record(Id)=60, Resource(Id)=61, Object(Id)=62, Weak(Id)=63, Sum(Id)=64, OwnedSum(Id)=65, Task(Id)=66
         });
@@ -92,7 +92,7 @@ impl Kind {
         let result = match self {
             Self::Sum(id) if id < 0x4000 => 0x8000 | id,
             Self::OwnedSum(id) if id < 0x4000 => 0xc000 | id,
-            k if k.tag() < 60 && !k.view() => k.tag() as Id,
+            k if (k.tag() < 60 || k == Self::Json) && !k.view() => k.tag() as Id,
             _ => return None,
         };
         Some(Self::Task(result))
@@ -102,7 +102,7 @@ impl Kind {
         match id {
             0x8000..=0xbfff => Some(Self::Sum(id & 0x3fff)),
             0xc000..=0xffff => Some(Self::OwnedSum(id & 0x3fff)),
-            0..=59 => Self::try_from(id as u8).ok().filter(|k| !k.view()),
+            0..=59 | 67 => Self::try_from(id as u8).ok().filter(|k| !k.view()),
             _ => None,
         }
     }
@@ -213,6 +213,7 @@ pub enum Value {
     Bool(bool),
     Char(char),
     Str(Rc<str>),
+    Json(Rc<serde_json::Value>),
     Task(Id, Rc<std::cell::RefCell<Option<Value>>>),
     Owned(Box<Buffer>),
     Record(Kind, Rc<[Value]>),
@@ -243,6 +244,7 @@ impl Value {
             Self::Char(_) => Kind::Char,
             Self::Bool(_) => Kind::Bool,
             Self::Str(_) => Kind::Str,
+            Self::Json(_) => Kind::Json,
             Self::Slice(v) => v.kind,
             Self::Owned(buffer) => match **buffer {
                 Buffer::Array(_) => Kind::Array,
@@ -326,6 +328,23 @@ impl Module {
                 .is_some_and(|h| h.supers.binary_search(&parent).is_ok())
     }
     pub fn minor(&self) -> u16 {
+        let new_kind = |k: &Kind| matches!(k, Kind::Json | Kind::Task(67));
+        if self
+            .shapes
+            .iter()
+            .flatten()
+            .chain(self.sums.iter().flatten())
+            .any(new_kind)
+            || self.functions.iter().any(|f| {
+                f.slots.iter().chain([&f.result]).any(new_kind)
+                    || f.blocks
+                        .iter()
+                        .flat_map(|b| &b.ops)
+                        .any(|op| op.code == Code::Service && op.b >= 50)
+            })
+        {
+            return 12;
+        }
         if self.functions.iter().any(|f| {
             f.slots
                 .iter()
@@ -778,7 +797,7 @@ pub fn decode(bytes: &[u8]) -> Result<Module, String> {
     }
     let major = r.id()?;
     let minor = r.id()?;
-    if major != VERSION || minor > 11 {
+    if major != VERSION || minor > 12 {
         return Err("unsupported TBC version".into());
     }
     if r.id()? != 0 || r.id()? != 0 {

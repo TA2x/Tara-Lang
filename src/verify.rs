@@ -28,6 +28,7 @@ pub fn verify_with_context(
             Value::Record(..)
                 | Value::Object(..)
                 | Value::Weak(..)
+                | Value::Json(_)
                 | Value::Task(..)
                 | Value::Owned(_)
                 | Value::Slice(_)

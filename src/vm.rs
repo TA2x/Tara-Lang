@@ -81,6 +81,7 @@ fn show(
                     line.push_str(s);
                 }
             },
+            Value::Json(v) => write!(line, "{v}").unwrap(),
             Value::Str(v) => {
                 if v.len() >= remaining.saturating_sub(line.len()) {
                     return Err(error.into());

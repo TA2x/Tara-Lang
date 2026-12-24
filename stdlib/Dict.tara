@@ -1,0 +1,6 @@
+public native "Dict" func New(): Json
+public native "Dict" func Get(data: Json, key: String): Json throws
+public native "Dict" func Set(data: Json, key: String, value: Json): Json throws
+public native "Dict" func Has(data: Json, key: String): bool
+public native "Dict" func Remove(data: Json, key: String): Json throws
+public native "Dict" func Keys(data: Json): Json throws

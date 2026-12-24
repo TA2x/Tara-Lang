@@ -294,7 +294,9 @@ impl<'src> Parser<'src> {
 
     fn native_declaration(&mut self, span: Span, public: bool) -> Result<Stmt, Diagnostic> {
         use TypeAnnotation::*;
+        let standard = self.module.exports.standard;
         let supported = |ty| match ty {
+            Json => standard,
             Int | Float | Bool | Char | Str => true,
             Fixed(kind) => tara::native::scalar(kind),
             _ => false,

@@ -1,0 +1,16 @@
+import JSON
+import Dict
+
+func Profile(): void throws {
+    make data = try JSON.Parse("{\"name\":\"Tara\",\"versions\":[18,19]}")
+    make name = try Dict.Get(data, "name")
+    make versions = try Dict.Get(data, "versions")
+    make latest = try JSON.At(versions, 1)
+    show(try JSON.AsString(name), " ", try JSON.AsInt(latest))
+    make updated = try Dict.Set(data, "active", JSON.FromBool(true))
+    show(JSON.Stringify(updated))
+}
+
+try Profile() catch error {
+    show(error)
+}

@@ -15,6 +15,7 @@ fn suffix(ty: Ty) -> &'static str {
         Ty::Bool => "bool",
         Ty::Char => "char",
         Ty::Str => "str",
+        Ty::Json => "json",
         Ty::Nil => "nil",
         Ty::Task(_) => "task",
         Ty::Function(_) => "fn",

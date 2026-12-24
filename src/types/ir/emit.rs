@@ -139,6 +139,7 @@ fn kind(ty: Ty) -> Result<Kind, String> {
         Ty::Bool => Kind::Bool,
         Ty::Char => Kind::Char,
         Ty::Str => Kind::Str,
+        Ty::Json => Kind::Json,
         Ty::Nil => Kind::Nil,
         Ty::Array(k) => k.array().ok_or("invalid element type")?,
         Ty::Text => Kind::Text,

@@ -7,6 +7,8 @@ const MODULES: &[(&str, &str)] = &[
     ("Strings", include_str!("../../stdlib/Strings.tara")),
     ("Testing", include_str!("../../stdlib/Testing.tara")),
     ("Iter", include_str!("../../stdlib/Iter.tara")),
+    ("JSON", include_str!("../../stdlib/JSON.tara")),
+    ("Dict", include_str!("../../stdlib/Dict.tara")),
     ("Collections", ""),
 ];
 
@@ -42,6 +44,7 @@ fn bundled_declarations_match_tvm_services() {
             Kind::Nil => "void",
             Kind::Bool => "bool",
             Kind::Str => "String",
+            Kind::Json => "Json",
             Kind::Int => "int",
             Kind::Float => "float",
             _ => panic!("unsupported standard type"),

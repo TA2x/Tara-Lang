@@ -56,6 +56,28 @@ services! {
     WriteFile = 31, File.Write(path:Str, value:Str) -> Nil, true;
     Append = 32, File.Append(path:Str, value:Str) -> Nil, true;
     Exists = 33, File.Exists(path:Str) -> Bool, false;
+    Parse = 50, JSON.Parse(source:Str) -> Json, true;
+    Stringify = 51, JSON.Stringify(value:Json) -> Str, false;
+    AsString = 52, JSON.AsString(value:Json) -> Str, true;
+    AsInt = 53, JSON.AsInt(value:Json) -> Int, true;
+    AsFloat = 54, JSON.AsFloat(value:Json) -> Float, true;
+    AsBool = 55, JSON.AsBool(value:Json) -> Bool, true;
+    IsNull = 56, JSON.IsNull(value:Json) -> Bool, false;
+    At = 57, JSON.At(value:Json,index:Int) -> Json, true;
+    Count = 58, JSON.Count(value:Json) -> Int, true;
+    FromString = 59, JSON.FromString(value:Str) -> Json, false;
+    JsonInt = 60, JSON.FromInt(value:Int) -> Json, false;
+    JsonFloat = 61, JSON.FromFloat(value:Float) -> Json, true;
+    JsonBool = 62, JSON.FromBool(value:Bool) -> Json, false;
+    NewArray = 63, JSON.NewArray() -> Json, false;
+    Add = 64, JSON.Add(items:Json,value:Json) -> Json, true;
+    New = 65, Dict.New() -> Json, false;
+    Get = 66, Dict.Get(data:Json,key:Str) -> Json, true;
+    Set = 67, Dict.Set(data:Json,key:Str,value:Json) -> Json, true;
+    Has = 68, Dict.Has(data:Json,key:Str) -> Bool, false;
+    Remove = 69, Dict.Remove(data:Json,key:Str) -> Json, true;
+    Keys = 70, Dict.Keys(data:Json) -> Json, true;
+    Null = 71, JSON.Null() -> Json, false;
     Expect = 40, Testing.Expect(condition:Bool, message:Str) -> Nil, false;
 }
 

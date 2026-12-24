@@ -3085,3 +3085,37 @@ fn task_timers_suspend_only_the_caller_and_charge_fuel() {
     let c = Case::new("sleep(1.5)");
     failure(&c.invoke(TARA, &["check", "input.tara"]), "milliseconds");
 }
+
+#[test]
+fn json_documents_are_immutable_checked_and_versioned() {
+    let case = Case::new(
+        r#"
+import JSON
+import Dict
+func Demo(): void throws {
+    make before = Dict.New()
+    make after = try Dict.Set(before, "key", JSON.FromString("Tara"))
+    show(Dict.Has(before, "key"), Dict.Has(after, "key"))
+    show(try Dict.Keys(after))
+    show(try Dict.Remove(after, "key"))
+    make items = try JSON.Add(JSON.NewArray(), JSON.Null())
+    show(JSON.IsNull(try JSON.At(items, 0)))
+    try JSON.At(items, -1) as unused { show("unexpected") } catch error { show("index") }
+    try Dict.Get(before, "key") as unused { show("unexpected") } catch error { show("missing") }
+    try JSON.AsInt(after) as unused { show("unexpected") } catch error { show("type") }
+    try JSON.Parse("[") as unused { show("unexpected") } catch error { show("invalid") }
+}
+try Demo() catch error { show(error) }
+"#,
+    );
+    let mut bytes = fs::read(case.build()).unwrap();
+    assert_eq!(format::decode(&bytes).unwrap().minor(), 12);
+    bytes[6] = 11;
+    assert!(format::decode(&bytes).is_err());
+    let out = case.compare();
+    success(&out);
+    assert_eq!(
+        out.stdout,
+        b"falsetrue\n[\"key\"]\n{}\ntrue\nindex\nmissing\ntype\ninvalid\n"
+    );
+}

@@ -1,0 +1,16 @@
+public native "JSON" func Parse(source: String): Json throws
+public native "JSON" func Stringify(value: Json): String
+public native "JSON" func AsString(value: Json): String throws
+public native "JSON" func AsInt(value: Json): int throws
+public native "JSON" func AsFloat(value: Json): float throws
+public native "JSON" func AsBool(value: Json): bool throws
+public native "JSON" func IsNull(value: Json): bool
+public native "JSON" func At(value: Json, index: int): Json throws
+public native "JSON" func Count(value: Json): int throws
+public native "JSON" func FromString(value: String): Json
+public native "JSON" func FromInt(value: int): Json
+public native "JSON" func FromFloat(value: float): Json throws
+public native "JSON" func FromBool(value: bool): Json
+public native "JSON" func NewArray(): Json
+public native "JSON" func Add(items: Json, value: Json): Json throws
+public native "JSON" func Null(): Json

@@ -1176,6 +1176,7 @@ impl<'src> Parser<'src> {
             TokenKind::TypeBool => TypeAnnotation::Bool,
             TokenKind::TypeChar => TypeAnnotation::Char,
             TokenKind::TypeText => TypeAnnotation::Text,
+            TokenKind::TypeJson => TypeAnnotation::Json,
             TokenKind::TypeString => TypeAnnotation::Str,
             TokenKind::TypeVoid => TypeAnnotation::Void,
             _ => {
@@ -1666,6 +1667,7 @@ impl<'src> Parser<'src> {
                 | TokenKind::TypeBool
                 | TokenKind::TypeChar
                 | TokenKind::TypeText
+                | TokenKind::TypeJson
                 | TokenKind::TypeString
                 | TokenKind::TypeVoid
         )

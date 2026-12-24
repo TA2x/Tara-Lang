@@ -232,6 +232,8 @@ fn dispatch(
                     }
                     let result = if let Some(done) = reply.take() {
                         *done
+                    } else if scheduler.io_full() {
+                        Err("too many concurrent I/O operations".into())
                     } else {
                         let service =
                             crate::standard::Service::decode(b).expect("verified service");

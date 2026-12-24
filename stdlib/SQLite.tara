@@ -1,4 +1,4 @@
-import JSON
+import std.JSON as JSON
 
 public native "SQLite" func Open(path: String): int throws
 public native "SQLite" func Close(db: int): void throws

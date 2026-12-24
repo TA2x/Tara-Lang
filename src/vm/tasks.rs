@@ -4,6 +4,7 @@
 use super::*;
 use standard::host::{Job, Reply};
 use std::sync::mpsc;
+const MAX_WORKERS: usize = 8;
 type CompletionMessage = (usize, Result<Reply, String>);
 
 struct Workers {
@@ -25,7 +26,7 @@ impl Workers {
     }
 
     fn submit(&mut self, job: Job, current: &mut Stack) -> Result<(), String> {
-        let id = (0..8)
+        let id = (0..MAX_WORKERS)
             .find(|i| !self.pending.contains_key(i))
             .ok_or("too many concurrent I/O operations")?;
         if id == self.senders.len() {
@@ -140,6 +141,12 @@ impl Scheduler {
             unreachable!("verified task handle")
         };
         Value::Task(id, completion)
+    }
+
+    pub fn io_full(&self) -> bool {
+        self.workers
+            .as_ref()
+            .is_some_and(|w| w.pending.len() == MAX_WORKERS)
     }
 
     pub fn submit(&mut self, job: Job, current: &mut Stack, fuel: u64) -> Result<(), String> {

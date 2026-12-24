@@ -84,12 +84,33 @@ fn stream(s: TcpStream) -> io::Result<Reply> {
 }
 
 fn read_line(reader: &mut BufReader<TcpStream>) -> io::Result<Reply> {
-    let mut line = String::new();
-    let len = reader.take(MAX_BYTES as u64 + 1).read_line(&mut line)?;
-    if len > MAX_BYTES {
-        return Err(io::Error::other("TCP line exceeds 1 MiB"));
+    let deadline = Instant::now() + TIMEOUT;
+    let mut bytes = Vec::new();
+    loop {
+        let wait = deadline
+            .checked_duration_since(Instant::now())
+            .ok_or_else(|| io::Error::other("TCP read timed out"))?;
+        if reader.buffer().is_empty() {
+            reader.get_ref().set_read_timeout(Some(wait))?;
+        }
+        let chunk = reader.fill_buf()?;
+        if chunk.is_empty() {
+            break;
+        }
+        let newline = chunk.iter().position(|&b| b == b'\n');
+        let n = newline.map_or(chunk.len(), |i| i + 1);
+        if bytes.len() + n > MAX_BYTES {
+            reader.consume(n);
+            return Err(io::Error::other("TCP line exceeds 1 MiB"));
+        }
+        bytes.extend_from_slice(&chunk[..n]);
+        reader.consume(n);
+        if newline.is_some() {
+            break;
+        }
     }
-    if len == 0 {
+    let mut line = String::from_utf8(bytes).map_err(io::Error::other)?;
+    if line.is_empty() {
         return Err(io::Error::other("end of TCP stream"));
     }
     if line.ends_with('\n') {

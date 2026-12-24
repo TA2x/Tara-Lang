@@ -3155,7 +3155,7 @@ try Check() catch error { show(error) }
 
 #[test]
 fn http_client_returns_status_and_body_and_checks_invalid_urls() {
-    use std::io::{Read, Write};
+    use std::io::{BufRead, BufReader, Write};
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
     let c = Case::new(&format!(
@@ -3171,9 +3171,17 @@ try HTTP.Get("invalid") as unexpected {{ show("unexpected") }} catch error {{ sh
     let _ = c.build();
     let server = std::thread::spawn(move || {
         let (mut stream, _) = listener.accept().unwrap();
-        let mut buf = [0; 2048];
-        let n = stream.read(&mut buf).unwrap();
-        assert!(buf[..n].starts_with(b"GET /missing "));
+        let mut reader = BufReader::new(&stream);
+        let mut line = String::new();
+        reader.read_line(&mut line).unwrap();
+        assert!(line.starts_with("GET /missing "));
+        loop {
+            line.clear();
+            assert!(reader.read_line(&mut line).unwrap() > 0);
+            if line == "\r\n" {
+                break;
+            }
+        }
         stream
             .write_all(
                 b"HTTP/1.1 404 Not Found\r\nContent-Length: 4\r\nConnection: close\r\n\r\nnone",
@@ -3242,4 +3250,27 @@ try Demo() catch error { show(error) }
         b"1\n[{\"body\":\"Tara's guide\"}]\nreadonly\nattach\nmultiple\ncolumns\npath\nclosed\n"
     );
     assert!(!c.0.join("other.db").exists());
+}
+
+#[test]
+fn bundled_http_and_sqlite_dependencies_ignore_local_modules() {
+    let c = Case::new(
+        r#"
+import std.HTTP as Web
+import std.SQLite as DB
+func Demo(): void throws {
+    make db = try DB.Open(":memory:")
+    show(try DB.Query(db, "SELECT 1 AS n"))
+    try DB.Close(db)
+    try Web.Get("invalid") as response { show(response.Status) } catch error { show("caught") }
+}
+try Demo() catch error { show(error) }
+"#,
+    );
+    for name in ["Dict.tara", "JSON.tara"] {
+        fs::write(c.0.join(name), "invalid local module").unwrap();
+    }
+    let out = c.compare();
+    success(&out);
+    assert_eq!(out.stdout, b"[{\"n\":1}]\ncaught\n");
 }

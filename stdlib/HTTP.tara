@@ -1,5 +1,5 @@
-import Dict
-import JSON
+import std.Dict as Dict
+import std.JSON as JSON
 
 native "HTTP" func _get(url: String): Json throws
 native "HTTP" func _post(url: String, body: String, contentType: String): Json throws

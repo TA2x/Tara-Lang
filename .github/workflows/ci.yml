@@ -19,6 +19,7 @@ jobs:
       - run: cargo +stable test --locked --release
       - run: cargo +stable build --locked --release
       - run: ./target/release/Tara test examples/standard
+      - run: python ci/performance.py --native --rounds 1
       - run: python ci/packages.py
       - run: python ci/portable.py build
       - run: python ci/native.py build
@@ -49,6 +50,8 @@ jobs:
             done
             exit 1
           }
+      - name: Compare native scalar executables with TVM
+        run: cargo +stable test --locked --test bytecode native_scalars_match_tvm_after_sources_are_removed
       - name: Install and run the package example without a project manifest
         working-directory: examples/packages
         run: |

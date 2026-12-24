@@ -98,6 +98,10 @@ services! {
     HttpAccept = 104, HTTP._accept(server:Int) -> Json, true;
     HttpRespond = 105, HTTP._respond(request:Int,status:Int,body:Str,isJSON:Bool) -> Nil, true;
     HttpClose = 106, HTTP.Close(server:Int) -> Nil, true;
+    DbOpen = 110, SQLite.Open(path:Str) -> Int, true;
+    DbClose = 111, SQLite.Close(db:Int) -> Nil, true;
+    DbExecute = 112, SQLite.ExecuteWith(db:Int,sql:Str,params:Json) -> Int, true;
+    DbQuery = 113, SQLite.QueryWith(db:Int,sql:Str,params:Json) -> Json, true;
     Expect = 40, Testing.Expect(condition:Bool, message:Str) -> Nil, false;
 }
 

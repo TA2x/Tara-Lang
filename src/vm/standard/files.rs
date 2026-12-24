@@ -11,7 +11,7 @@ const MAX_LINE: usize = 1024 * 1024;
 
 // Refuse links, special files and traversal. This is a guard against mistakes,
 // not isolation against another process concurrently changing the directory.
-fn path(name: &str) -> io::Result<PathBuf> {
+pub(super) fn path(name: &str) -> io::Result<PathBuf> {
     let mut result = PathBuf::new();
     let mut parts = Path::new(name).components().peekable();
     while let Some(part) = parts.next() {

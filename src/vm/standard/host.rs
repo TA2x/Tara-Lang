@@ -1,6 +1,7 @@
 //! Per-execution handles stay on the TVM thread. Workers receive owned
 //! arguments and OS handles only, never Tara slots or reference counts.
 mod http;
+mod sqlite;
 use super::*;
 use std::{
     collections::HashMap,
@@ -18,6 +19,7 @@ type Result<T> = std::result::Result<T, String>;
 pub(in crate::vm) type Job = Box<dyn FnOnce() -> Result<Reply> + Send>;
 
 pub(in crate::vm) enum Resource {
+    Database(Arc<Mutex<rusqlite::Connection>>),
     Server(Arc<TcpListener>),
     Request(TcpStream),
     Listener(Arc<TcpListener>),
@@ -27,6 +29,7 @@ pub(in crate::vm) enum Resource {
 pub(in crate::vm) enum Reply {
     Open(Resource),
     Incoming(TcpStream, serde_json::Value),
+    Count(i64),
     Text(String),
     Data(serde_json::Value),
     Done,
@@ -128,6 +131,7 @@ impl Host {
                 self.handles.insert(self.next, resource);
                 Value::Int(self.next)
             }
+            Ok(Reply::Count(n)) => Value::Int(n),
             Ok(Reply::Text(s)) => text(limits, &s)?,
             Ok(Reply::Data(data)) => json::wrap(data, limits)?,
             Ok(Reply::Done) => Value::Nil,
@@ -156,6 +160,37 @@ impl Host {
         let id = || integer(&args[0]);
         let handle = || self.handles.get(&id()).ok_or("invalid or closed handle");
         match service {
+            DbOpen => {
+                let path = s(0).to_owned();
+                Ok(Box::new(move || sqlite::open(&path)))
+            }
+            DbExecute | DbQuery => {
+                let Database(conn) = handle()? else {
+                    return Err("expected a database".into());
+                };
+                let conn = conn.clone();
+                let sql = s(1).to_owned();
+                let params = sqlite::parameters(json::document(&args[2]), limits)?;
+                Ok(Box::new(move || {
+                    let conn = conn.try_lock().map_err(|_| "database connection is busy")?;
+                    sqlite::run(&conn, &sql, params, service == DbQuery)
+                }))
+            }
+            DbClose => {
+                let Database(conn) = handle()? else {
+                    return Err("expected a database".into());
+                };
+                if Arc::strong_count(conn) > 1 {
+                    return Err("database connection is busy".into());
+                }
+                let Some(Database(conn)) = self.handles.remove(&id()) else {
+                    unreachable!()
+                };
+                job(move || {
+                    drop(conn);
+                    Ok(Reply::Done)
+                })
+            }
             HttpGet | HttpPost => {
                 let url = s(0).to_owned();
                 let body = if service == HttpPost {

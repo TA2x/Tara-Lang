@@ -3193,3 +3193,53 @@ fn http_routes_json_over_loopback() {
     success(&out);
     assert_eq!(out.stdout, b"201 {\"language\":\"Tara\"}\n");
 }
+
+#[test]
+fn local_json_api_round_trips_bound_sql_parameters() {
+    let c = Case::new(include_str!("../examples/network/books.tara"));
+    let out = c.compare();
+    success(&out);
+    assert_eq!(
+        out.stdout,
+        b"201 [{\"id\":1,\"title\":\"A Reader's Guide\"}]\n"
+    );
+}
+
+#[test]
+fn sqlite_transactions_persistence_and_checked_failures() {
+    let c = Case::new(
+        r#"
+import SQLite
+import JSON
+func Demo(): void throws {
+    make db = try SQLite.Open("notes.db")
+    try SQLite.Execute(db, "CREATE TABLE notes (body TEXT)")
+    try SQLite.Execute(db, "BEGIN")
+    try SQLite.Execute(db, "INSERT INTO notes VALUES ('temporary')")
+    try SQLite.Execute(db, "ROLLBACK")
+    make args = try JSON.Add(JSON.NewArray(), JSON.FromString("Tara's guide"))
+    show(try SQLite.ExecuteWith(db, "INSERT INTO notes VALUES (?)", args))
+    try SQLite.Close(db)
+    make other = try SQLite.Open("notes.db")
+    show(try SQLite.QueryWith(other, "SELECT body FROM notes WHERE body = ?", args))
+    try SQLite.Query(other, "DELETE FROM notes") as unused { show("unexpected") } catch error { show("readonly") }
+    try SQLite.Execute(other, "ATTACH 'other.db' AS other") as unused { show("unexpected") } catch error { show("attach") }
+    try SQLite.Execute(other, "DELETE FROM notes; DROP TABLE notes") as unused { show("unexpected") } catch error { show("multiple") }
+    try SQLite.Query(other, "SELECT 1 AS x, 2 AS x") as unused { show("unexpected") } catch error { show("columns") }
+    try SQLite.Open("../outside.db") as unused { show("unexpected") } catch error { show("path") }
+    try SQLite.Close(other)
+    try SQLite.Close(other) catch error { show("closed") }
+}
+try Demo() catch error { show(error) }
+"#,
+    );
+    let _ = c.build();
+    assert!(!c.0.join("notes.db").exists());
+    let out = c.invoke(TVM, &["input.tbc"]);
+    success(&out);
+    assert_eq!(
+        out.stdout,
+        b"1\n[{\"body\":\"Tara's guide\"}]\nreadonly\nattach\nmultiple\ncolumns\npath\nclosed\n"
+    );
+    assert!(!c.0.join("other.db").exists());
+}

@@ -1,0 +1,34 @@
+import HTTP
+import SQLite
+import JSON
+import Dict
+
+func Books(): void throws {
+    make db = try SQLite.Open(":memory:")
+    try SQLite.Execute(db, "CREATE TABLE books (id INTEGER PRIMARY KEY, title TEXT NOT NULL)")
+    make server = try HTTP.Listen("127.0.0.1:0")
+    make address = try HTTP.Address(server)
+    make book = try Dict.Set(Dict.New(), "title", JSON.FromString("A Reader's Guide"))
+    make client = spawn HTTP.PostJSON("http://" + address + "/books", book)
+
+    make request = try HTTP.Accept(server)
+    if (HTTP.Route(request, "POST", "/books")) {
+        make data = try JSON.Parse(request.Body)
+        make title = try Dict.Get(data, "title")
+        make params = try JSON.Add(JSON.NewArray(), title)
+        try SQLite.ExecuteWith(db, "INSERT INTO books(title) VALUES (?)", params)
+        make books = try SQLite.Query(db, "SELECT id, title FROM books ORDER BY id")
+        try HTTP.RespondJSON(request, 201, books)
+    } else {
+        try HTTP.Respond(request, 404, "Not found")
+    }
+
+    make response = try await client
+    show(response.Status, " ", response.Body)
+    try HTTP.Close(server)
+    try SQLite.Close(db)
+}
+
+try Books() catch error {
+    show(error)
+}

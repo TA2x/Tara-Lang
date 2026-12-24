@@ -1,0 +1,14 @@
+import JSON
+
+public native "SQLite" func Open(path: String): int throws
+public native "SQLite" func Close(db: int): void throws
+public native "SQLite" func ExecuteWith(db: int, sql: String, params: Json): int throws
+public native "SQLite" func QueryWith(db: int, sql: String, params: Json): Json throws
+
+public func Execute(db: int, sql: String): int throws {
+    return try ExecuteWith(db, sql, JSON.NewArray())
+}
+
+public func Query(db: int, sql: String): Json throws {
+    return try QueryWith(db, sql, JSON.NewArray())
+}

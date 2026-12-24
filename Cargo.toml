@@ -19,3 +19,4 @@ tempfile = "3.23"
 toml_edit = { version = "0.25.22", features = ["serde"] }
 ureq = { version = "3.3", default-features = false, features = ["rustls"] }
 httparse = "1.10"
+rusqlite = { version = "0.37", features = ["bundled", "hooks", "limits", "extra_check"] }

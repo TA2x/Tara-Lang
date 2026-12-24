@@ -3694,3 +3694,39 @@ fn target_version_rejects_incompatible_builds_before_publishing() {
     assert_eq!(report["tbc"], "1.2");
     assert_eq!(report["minimum_tbc"], "1.0");
 }
+
+#[test]
+fn test_suites_enforce_controls_in_each_child() {
+    let c = Case::new("");
+    fs::write(
+        c.0.join("audit_test.tara"),
+        r#"import File
+try File.Write("marker","ran") catch error { show(error) }"#,
+    )
+    .unwrap();
+    for exe in [TARA, TVM] {
+        let help = c.invoke(exe, &["--help"]);
+        success(&help);
+        let text = String::from_utf8(help.stdout).unwrap();
+        assert!(text.contains("inspect") && text.contains("--allow"));
+    }
+    failure(
+        &c.invoke(TARA, &["test", "--allow", "none"]),
+        "host access denied",
+    );
+    failure(
+        &c.invoke(TARA, &["test", ".", "--trust", "lib"]),
+        "invalid test option",
+    );
+    failure(
+        &c.invoke(TARA, &["run", "audit_test.tara", "--trust", "--allow"]),
+        "needs a value",
+    );
+    failure(
+        &c.invoke(TARA, &["test", ".", "--fuel", "0"]),
+        "instruction limit exceeded",
+    );
+    assert!(!c.0.join("marker").exists());
+    success(&c.invoke(TARA, &["test", ".", "--allow", "write"]));
+    assert_eq!(fs::read(c.0.join("marker")).unwrap(), b"ran");
+}

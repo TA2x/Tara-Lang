@@ -14,12 +14,22 @@ fn main() -> ExitCode {
 
 fn start() -> Result<(), String> {
     let args: Vec<_> = env::args().skip(1).collect();
-    let Some((path, flags)) = args.split_first() else {
-        return Err(format!(
-            "usage: tvm file.tbc [--inspect|--inspect-json] [--profile|--profile-json] {}",
+    let usage = || {
+        format!(
+            "usage: tvm --version | --help
+  tvm file.tbc --inspect|--inspect-json
+  tvm file.tbc [--profile|--profile-json] [--trust manifest] [controls]
+Controls: {}",
             tara::cli::FLAGS
-        ));
+        )
     };
+    let Some((path, flags)) = args.split_first() else {
+        return Err(usage());
+    };
+    if matches!(path.as_str(), "--help" | "-h") && flags.is_empty() {
+        println!("{}", usage());
+        return Ok(());
+    }
     if matches!(path.as_str(), "--version" | "-V") && flags.is_empty() {
         println!("{}", tara::inspect::version("tvm"));
         return Ok(());

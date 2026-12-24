@@ -21,11 +21,11 @@ fn collect(dir: &Path, files: &mut Vec<PathBuf>) -> io::Result<()> {
 }
 
 pub fn run(args: &[String]) -> Result<(), String> {
-    let root = match args {
-        [] => Path::new("."),
-        [path] => Path::new(path),
-        _ => return Err("usage: Tara test [file.tara|directory]".into()),
+    let (root, flags) = match args {
+        [path, flags @ ..] if !path.starts_with("--") => (Path::new(path), flags),
+        _ => (Path::new("."), args),
     };
+    tara::cli::RunOptions::parse("test", flags)?;
     let mut files = vec![];
     if root.is_dir() {
         collect(root, &mut files).map_err(|e| e.to_string())?;
@@ -56,6 +56,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         let status = Command::new(&exe)
             .arg("run")
             .arg(file)
+            .args(flags)
             .stdin(Stdio::null())
             .status()
             .map_err(|e| e.to_string())?;

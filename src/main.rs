@@ -45,9 +45,31 @@ fn build_target(value: &str) -> Result<u16, String> {
         })
 }
 
+fn usage(exe: &str) -> String {
+    format!(
+        "Usage: {exe} <file.tara> | --version | --help
+  check|ir <file.tara>
+  build <file.tara> [-o file.tbc] [--target-tbc 1.N]
+  native <file.tara> [-o program]
+  inspect <file.tara|file.tbc> [--json]
+  verify|disassemble <file.tbc>
+  run <file.tara|file.tbc> [controls] [--trust manifest]
+  profile <file.tara|file.tbc> [--json] [controls] [--trust manifest]
+  test [file.tara|directory] [controls]
+  install|list|update|uninstall|packages
+  libs|trust|untrust <file.tara|file.tbc>
+Controls: {}",
+        tara::cli::FLAGS
+    )
+}
+
 fn main() {
     let mut args: Vec<String> = env::args().collect();
-    if matches!(&args[1..],[flag] if flag=="--version" || flag=="-V") {
+    if matches!(&args[1..], [flag] if flag == "--help" || flag == "-h") {
+        println!("{}", usage(&args[0]));
+        return;
+    }
+    if matches!(&args[1..], [flag] if flag == "--version" || flag=="-V") {
         println!("{}", tara::inspect::version("Tara"));
         return;
     }
@@ -183,10 +205,7 @@ fn main() {
             (path, command.as_str(), Some(out))
         }
         _ => {
-            eprintln!(
-                "Usage: {} [check|ir|run|build] <file.tara> [-o file.tbc] [--target-tbc 1.N] or run|verify|disassemble <file.tbc>\nInspect: Tara inspect <file.tara|file.tbc> [--json]\nNative executable: Tara native <file.tara> [-o program]\nTests: Tara test [file.tara|directory]\nPackages: Tara install|list|update|uninstall\nNative libraries: Tara libs|trust|untrust <file.tara|file.tbc>\nProfile: Tara profile <file.tara|file.tbc> [--json]\nRun and profile controls: {}",
-                args[0],tara::cli::FLAGS
-            );
+            eprintln!("{}", usage(&args[0]));
             process::exit(1);
         }
     };

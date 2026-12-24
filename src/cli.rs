@@ -10,7 +10,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub const FLAGS:&str="--allow none|stdin,read,write,network,sqlite,timer,native  --fuel N  --frames N  --slots N  --buffer-bytes N  --string-bytes N  --output-bytes N  --trust manifest";
+pub const FLAGS: &str = "--allow none|stdin,read,write,network,sqlite,timer,native  --fuel N  --frames N  --slots N  --buffer-bytes N  --string-bytes N  --output-bytes N";
 
 #[derive(Default)]
 pub struct RunOptions {
@@ -27,9 +27,10 @@ fn parse_permissions(list: &str) -> Result<BTreeSet<Permission>, String> {
     }
     for name in list.split(',') {
         use Permission::*;
-        let p=[Stdin,Read,Write,Network,SQLite,Timer,Native].into_iter()
-            .find(|p|p.name()==name)
-            .ok_or_else(||format!("unknown permission {name:?}. Use none or a comma-separated list of stdin, read, write, network, sqlite, timer, native"))?;
+        let p = [Stdin, Read, Write, Network, SQLite, Timer, Native]
+            .into_iter()
+            .find(|p| p.name() == name)
+            .ok_or_else(|| format!("unknown permission {name:?}. Use none or a comma-separated list of stdin, read, write, network, sqlite, timer, native"))?;
         if !permissions.insert(p) {
             return Err(format!("duplicate permission {name}"));
         }
@@ -49,7 +50,11 @@ impl RunOptions {
             if flag != "--trust" && !seen.insert(flag.as_str()) {
                 return Err(format!("duplicate option {flag}"));
             }
-            let mut value = || iter.next().ok_or_else(|| format!("{flag} needs a value"));
+            let mut value = || {
+                iter.next()
+                    .filter(|v| !v.starts_with("--"))
+                    .ok_or_else(|| format!("{flag} needs a value"))
+            };
             let number = || format!("{flag} needs a nonnegative whole number");
             let limits = &mut options.limits;
             match flag.as_str() {
@@ -58,7 +63,7 @@ impl RunOptions {
                 }
                 "--json" if command == "profile" => options.profile = Some(true),
                 "--allow" => options.allowed = Some(parse_permissions(value()?)?),
-                "--trust" => options.grants.push(value()?.into()),
+                "--trust" if command != "test" => options.grants.push(value()?.into()),
                 "--fuel" => limits.fuel = value()?.parse().map_err(|_| number())?,
                 "--slots" => limits.slots = value()?.parse().map_err(|_| number())?,
                 "--frames" => limits.frames = value()?.parse().map_err(|_| number())?,

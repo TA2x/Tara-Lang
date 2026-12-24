@@ -12,12 +12,14 @@ const actions = {
   run: ['Run File', []],
   build: ['Build Bytecode', ['build']],
   runTvm: ['Run File on TVM', ['run']],
+  inspect: ['Inspect Program', ['inspect']],
+  runRestricted: ['Run with Restricted Access', ['run'], ['--allow', 'none']],
   profile: ['Profile File', ['profile']],
   native: ['Build Native Executable', ['native']],
   ir: ['Show Intermediate Representation', ['ir']],
 };
 
-async function runTask(command, label, args) {
+async function runTask(command, label, args, flags = []) {
   const doc = vscode.window.activeTextEditor?.document;
   if (!vscode.workspace.isTrusted || doc?.languageId !== 'tara') return;
   if (doc.uri.scheme !== 'file' || !doc.uri.fsPath.endsWith('.tara')) {
@@ -40,7 +42,7 @@ async function runTask(command, label, args) {
     // Separate arguments keep spaces and shell punctuation in filenames intact.
     const task = new vscode.Task(
       { type: 'tara', command, file }, scope, label, 'Tara',
-      new vscode.ProcessExecution(compiler, [...args, file], { cwd: path.dirname(file) }),
+      new vscode.ProcessExecution(compiler, [...args, file, ...flags], { cwd: path.dirname(file) }),
     );
     task.presentationOptions = {
       reveal: vscode.TaskRevealKind.Always,
@@ -78,9 +80,9 @@ async function selectCompiler() {
 
 function registerCommands(context) {
   context.subscriptions.push(vscode.commands.registerCommand('tara.selectCompiler', selectCompiler));
-  for (const [command, [label, args]] of Object.entries(actions)) {
+  for (const [command, [label, args, flags]] of Object.entries(actions)) {
     context.subscriptions.push(vscode.commands.registerCommand('tara.' + command,
-      () => runTask(command, label, args)));
+      () => runTask(command, label, args, flags)));
   }
   context.subscriptions.push(vscode.tasks.onDidEndTaskProcess(event => {
     const def = event.execution.task.definition;

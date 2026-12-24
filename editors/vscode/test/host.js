@@ -158,13 +158,19 @@ async function run() {
     if (type === 'tara') exits.set(command, event.exitCode);
   });
   try {
-    for (const action of ['build','run','runTvm','profile','ir','libs','test','native']) {
+    for (const action of ['build','run','runTvm','inspect','runRestricted','profile','ir','libs','test','native']) {
       if (action === 'native') await replace('show(6 * 7)\n');
       await commands.executeCommand('tara.' + action);
       await waitFor(() => exits.has(action), action);
       assert.equal(exits.get(action), 0);
       console.log('Tara task passed', action);
     }
+    await replace('import File\ntry File.Write("restricted.txt","unexpected") catch err { show(err) }\n');
+    exits.delete('runRestricted');
+    await commands.executeCommand('tara.runRestricted');
+    await waitFor(() => exits.has('runRestricted'), 'restricted output');
+    assert.equal(exits.get('runRestricted'), 1);
+    await assert.rejects(fs.access(path.join(folder, 'restricted.txt')), { code: 'ENOENT' });
   } finally {
     listener.dispose();
   }

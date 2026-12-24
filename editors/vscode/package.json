@@ -1,8 +1,8 @@
 {
   "name": "tara-language",
   "displayName": "Tara Language",
-  "description": "Tara 0.20 profiling, native builds, JSON, SQLite, highlighting, package completion, formatting, compiler diagnostics, and Run and Build actions.",
-  "version": "0.16.0",
+  "description": "Tara 0.21 inspection, restricted runs, profiling, native builds, JSON, SQLite, highlighting, package completion, formatting, compiler diagnostics, and Run and Build actions.",
+  "version": "0.17.0",
   "publisher": "TA2x",
   "license": "GPL-3.0-only",
   "repository": {
@@ -86,6 +86,18 @@
         "enablement": "editorLangId == tara && resourceScheme == file && isWorkspaceTrusted"
       },
       {
+        "command": "tara.inspect",
+        "title": "Inspect Program",
+        "category": "Tara",
+        "enablement": "editorLangId == tara && resourceScheme == file && isWorkspaceTrusted"
+      },
+      {
+        "command": "tara.runRestricted",
+        "title": "Run with Restricted Access",
+        "category": "Tara",
+        "enablement": "editorLangId == tara && resourceScheme == file && isWorkspaceTrusted"
+      },
+      {
         "command": "tara.profile",
         "title": "Profile File",
         "category": "Tara",
@@ -150,6 +162,14 @@
         },
         {
           "command": "tara.runTvm",
+          "when": "editorLangId == tara"
+        },
+        {
+          "command": "tara.inspect",
+          "when": "editorLangId == tara"
+        },
+        {
+          "command": "tara.runRestricted",
           "when": "editorLangId == tara"
         },
         {

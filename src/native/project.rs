@@ -196,13 +196,52 @@ pub unsafe fn run(
     entry: &Path,
     grants: &[PathBuf],
 ) -> Result<(), String> {
+    crate::run_bound(
+        program,
+        limits,
+        load_approved(program, entry, grants)?,
+        true,
+    )
+}
+
+/// Execute under the same trust and host policy as run and report to stderr.
+///
+/// # Safety
+/// The caller must enforce the same operator approvals as [run].
+pub unsafe fn profile(
+    program: &Verified,
+    mut limits: Limits,
+    entry: &Path,
+    grants: &[PathBuf],
+    json: bool,
+) -> Result<(), String> {
+    let bindings = load_approved(program, entry, grants)?;
+    let mut counters = crate::vm::profile::Counters::new(program.module(), limits);
+    let mut out = std::io::BufWriter::new(std::io::stdout().lock());
+    let start = std::time::Instant::now();
+    let result = crate::vm::execute_bound(
+        program,
+        &mut limits,
+        &mut out,
+        bindings,
+        true,
+        &mut counters,
+    );
+    out.flush().map_err(|e| e.to_string())?;
+    let profile = counters.finish(limits, start.elapsed().as_nanos());
+    profile
+        .report(std::io::stderr().lock(), json)
+        .map_err(|e| e.to_string())?;
+    result
+}
+
+unsafe fn load_approved(
+    program: &Verified,
+    entry: &Path,
+    grants: &[PathBuf],
+) -> Result<Bindings, String> {
     if !grants.is_empty() || required(program).is_empty() {
-        return crate::run_bound(
-            program,
-            limits,
-            Bindings::load(program.module(), grants)?,
-            true,
-        );
+        return Bindings::load(program.module(), grants);
     }
     let (found, pin) = discover(program, entry, false, false)?;
     if !approved(entry, &pin)? {
@@ -211,10 +250,5 @@ pub unsafe fn run(
     }
     // Never reread manifests after comparing the approval. Staging checks
     // the bytes against the exact digests covered by the saved receipt.
-    crate::run_bound(
-        program,
-        limits,
-        Bindings::link(program.module(), found)?,
-        true,
-    )
+    Bindings::link(program.module(), found)
 }

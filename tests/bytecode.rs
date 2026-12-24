@@ -3274,3 +3274,62 @@ try Demo() catch error { show(error) }
     success(&out);
     assert_eq!(out.stdout, b"[{\"n\":1}]\ncaught\n");
 }
+
+#[test]
+fn profile_preserves_output_and_reports_identical_source_and_tbc_counts() {
+    let c = Case::new("func step(n:int):int{return n+1} make n=0 while(n<10){n=step(n)} show(n)");
+    c.build();
+    let mut baseline = None;
+    for output in [
+        c.invoke(TARA, &["profile", "input.tara", "--json"]),
+        c.invoke(TARA, &["profile", "input.tbc", "--json"]),
+        c.invoke(TVM, &["input.tbc", "--profile-json"]),
+    ] {
+        success(&output);
+        assert_eq!(output.stdout, b"10\n");
+        let mut data: serde_json::Value = serde_json::from_slice(&output.stderr).unwrap();
+        assert!(data
+            .as_object_mut()
+            .unwrap()
+            .remove("elapsed_ns")
+            .unwrap()
+            .is_number());
+        assert_eq!(data["peak_frames"], 2);
+        assert_eq!(data["functions"][1]["calls"], 10);
+        assert_eq!(data["opcodes"]["AddI"], 10);
+        assert_eq!(data["output_bytes_charged"], 3);
+        let total: u64 = data["opcodes"]
+            .as_object()
+            .unwrap()
+            .values()
+            .map(|n| n.as_u64().unwrap())
+            .sum();
+        assert_eq!(data["instructions"], total);
+        assert_eq!(baseline.get_or_insert(data.clone()), &data);
+    }
+    let human = c.invoke(TARA, &["profile", "input.tara"]);
+    success(&human);
+    assert!(String::from_utf8_lossy(&human.stderr).contains("Peak stack"));
+    failure(
+        &c.invoke(TVM, &["input.tbc", "--profile", "--fuel", "2"]),
+        "instruction limit exceeded",
+    );
+}
+
+#[test]
+fn profile_counts_suspended_frames_and_budget_charges() {
+    let c = Case::new(
+        r#"import Collections
+        func size(data:Array<int>):int {yield() return len(data)}
+        make a=spawn size(Collections.Range(0,10))
+        make b=spawn size(Collections.Range(0,20))
+        show(await a + await b)"#,
+    );
+    let out = c.invoke(TARA, &["profile", "input.tara", "--json"]);
+    success(&out);
+    assert_eq!(out.stdout, b"30\n");
+    let data: serde_json::Value = serde_json::from_slice(&out.stderr).unwrap();
+    assert_eq!(data["peak_frames"], 3);
+    assert_eq!(data["buffer_bytes_charged"], 240);
+    assert_eq!(data["opcodes"]["Spawn"], 2);
+}

@@ -28,13 +28,13 @@ pub unsafe fn run_with_trust(
 
 fn run_bound(
     program: &Verified,
-    limits: Limits,
+    mut limits: Limits,
     bindings: native::Bindings,
     host_io: bool,
 ) -> Result<(), String> {
     use std::io::{self, Write};
     let mut out = io::BufWriter::new(io::stdout().lock());
-    let result = vm::execute_bound(program, limits, &mut out, bindings, host_io);
+    let result = vm::execute_bound(program, &mut limits, &mut out, bindings, host_io, &mut ());
     out.flush().map_err(|e| e.to_string())?;
     result
 }

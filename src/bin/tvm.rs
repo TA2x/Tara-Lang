@@ -14,11 +14,16 @@ fn main() -> ExitCode {
 
 fn start() -> Result<(), String> {
     let mut limits = Limits::default();
+    let mut profile = None;
     let mut grants = Vec::new();
     let mut args = env::args().skip(1);
-    let usage = "usage: tvm file.tbc [--frames N] [--fuel N] [--trust manifest]...";
+    let usage = "usage: tvm file.tbc [--profile|--profile-json] [--frames N] [--fuel N] [--trust manifest]...";
     let path = args.next().ok_or(usage)?;
     while let Some(opt) = args.next() {
+        if matches!(opt.as_str(), "--profile" | "--profile-json") && profile.is_none() {
+            profile = Some(opt == "--profile-json");
+            continue;
+        }
         let n = args.next().ok_or(usage)?;
         match opt.as_str() {
             "--trust" => grants.push(n.into()),
@@ -29,5 +34,10 @@ fn start() -> Result<(), String> {
     }
     let verified = verify(format::read(Path::new(&path))?)?;
     // SAFETY: trust is granted by the operator via --trust or a saved approval.
-    unsafe { project::run(&verified, limits, Path::new(&path), &grants) }
+    unsafe {
+        match profile {
+            Some(json) => project::profile(&verified, limits, Path::new(&path), &grants, json),
+            None => project::run(&verified, limits, Path::new(&path), &grants),
+        }
+    }
 }

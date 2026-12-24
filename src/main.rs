@@ -60,13 +60,26 @@ fn main() {
         return;
     }
     let mut grants = Vec::new();
-    if args.get(1).is_some_and(|cmd| cmd == "run") && args.len() > 3 {
-        for pair in args[3..].chunks(2) {
-            if pair.len() != 2 || pair[0] != "--trust" {
-                eprintln!("Usage: Tara run file.tara|file.tbc [--trust manifest]...");
-                process::exit(1);
+    let mut json = false;
+    if args
+        .get(1)
+        .is_some_and(|cmd| matches!(cmd.as_str(), "run" | "profile"))
+        && args.len() > 3
+    {
+        let mut options = args[3..].iter();
+        while let Some(flag) = options.next() {
+            if flag == "--json" && args[1] == "profile" && !json {
+                json = true;
+                continue;
             }
-            grants.push(std::path::PathBuf::from(&pair[1]));
+            if flag == "--trust" {
+                if let Some(path) = options.next() {
+                    grants.push(std::path::PathBuf::from(path));
+                    continue;
+                }
+            }
+            eprintln!("Usage: Tara run|profile file.tara|file.tbc [--trust manifest]... (profile accepts --json)");
+            process::exit(1);
         }
         args.truncate(3);
     }
@@ -79,6 +92,9 @@ fn main() {
             "check" => project::check(program, entry, false),
             // SAFETY: only the operator may approve adapters via trust or
             // --trust. The CLI keeps approvals outside the project.
+            "profile" => unsafe {
+                project::profile(program, tara::Limits::default(), entry, &grants, json)
+            },
             "trust" => unsafe { project::trust(program, entry) },
             _ => unsafe { project::run(program, tara::Limits::default(), entry, &grants) },
         }
@@ -96,13 +112,13 @@ fn main() {
         if path.ends_with(".tbc")
             && matches!(
                 command.as_str(),
-                "run" | "verify" | "disassemble" | "libs" | "trust"
+                "run" | "profile" | "verify" | "disassemble" | "libs" | "trust"
             )
         {
             let result = tara::format::read(Path::new(path))
                 .and_then(tara::verify)
                 .and_then(|verified| {
-                    if matches!(command.as_str(), "run" | "libs" | "trust") {
+                    if matches!(command.as_str(), "run" | "profile" | "libs" | "trust") {
                         action(&verified, path, command)
                     } else if command == "disassemble" {
                         let mut out = std::io::BufWriter::new(std::io::stdout().lock());
@@ -123,7 +139,7 @@ fn main() {
         [command, path]
             if matches!(
                 command.as_str(),
-                "check" | "ir" | "build" | "run" | "libs" | "trust"
+                "check" | "ir" | "build" | "run" | "profile" | "libs" | "trust"
             ) =>
         {
             (path, command.as_str(), None)
@@ -134,7 +150,7 @@ fn main() {
         }
         _ => {
             eprintln!(
-                "Usage: {} [check|ir|run|build] <file.tara> [-o file.tbc] or run|verify|disassemble <file.tbc>\nTests: Tara test [file.tara|directory]\nPackages: Tara install|list|update|uninstall\nNative libraries: Tara libs|trust|untrust <file.tara|file.tbc>\nFor run only, add --trust <manifest> per trusted native package",
+                "Usage: {} [check|ir|run|build] <file.tara> [-o file.tbc] or run|verify|disassemble <file.tbc>\nTests: Tara test [file.tara|directory]\nPackages: Tara install|list|update|uninstall\nNative libraries: Tara libs|trust|untrust <file.tara|file.tbc>\nProfile: Tara profile <file.tara|file.tbc> [--json]\nFor run or profile, add --trust <manifest> per trusted native package",
                 args[0]
             );
             process::exit(1);
@@ -204,7 +220,7 @@ fn main() {
         }
         return;
     }
-    if matches!(mode, "run" | "libs" | "trust")
+    if matches!(mode, "run" | "profile" | "libs" | "trust")
         || (mode == "ast" && checked.collections)
         || (mode == "check" && args.len() == 3 && checked.has_native())
     {

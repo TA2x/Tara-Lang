@@ -1,6 +1,7 @@
 //! Iterative execution with a single slot stack. No instruction holds a
 //! reference into the stack across a resize, and calls never recurse in Rust.
 mod buffer;
+pub(crate) mod profile;
 mod standard;
 mod sum;
 mod tasks;
@@ -30,7 +31,7 @@ impl Default for Limits {
 }
 
 #[derive(Clone, Copy, Default)]
-struct Frame {
+pub(crate) struct Frame {
     function: usize,
     base: usize,
     block: usize,
@@ -146,29 +147,31 @@ pub fn execute(program: &Verified, limits: Limits, out: &mut impl Write) -> Resu
 /// every verified input, and never retain pointers or unwind through TVM.
 pub unsafe fn execute_with_trust(
     program: &Verified,
-    limits: Limits,
+    mut limits: Limits,
     out: &mut impl Write,
     grants: &[std::path::PathBuf],
 ) -> Result<(), String> {
     let bindings = crate::native::Bindings::load(program.module(), grants)?;
-    execute_bound(program, limits, out, bindings, false)
+    execute_bound(program, &mut limits, out, bindings, false, &mut ())
 }
 
 pub(crate) fn execute_bound(
     program: &Verified,
-    mut limits: Limits,
+    limits: &mut Limits,
     out: &mut impl Write,
     mut bindings: crate::native::Bindings,
     host_io: bool,
+    trace: &mut impl profile::Trace,
 ) -> Result<(), String> {
     let mut active = tasks::Stack::default();
     let result = dispatch(
         program.module(),
-        &mut limits,
+        limits,
         out,
         &mut active,
         &mut bindings,
         host_io,
+        trace,
     );
     let pc = active.pc;
     result.map_err(|reason| {
@@ -188,6 +191,7 @@ fn dispatch(
     active: &mut tasks::Stack,
     bindings: &mut crate::native::Bindings,
     host_io: bool,
+    trace: &mut impl profile::Trace,
 ) -> Result<(), String> {
     use Code::*;
     use Value::{Bool, Float, Nil, Object, Record, Str};
@@ -198,6 +202,7 @@ fn dispatch(
     // Charge all suspended and runnable stacks against one set of limits.
     limits.frames -= 1;
     limits.slots -= size;
+    trace.enter(0, limits);
     active.slots = vec![Nil; size];
     let mut scheduler = tasks::Scheduler::default();
     let mut host = standard::host::Host::default();
@@ -213,8 +218,14 @@ fn dispatch(
         } = active;
         let f = &m.functions[pc.function];
         let block = &f.blocks[pc.block];
+        if reply.is_none() {
+            trace.block(*pc);
+        }
         while pc.ip < block.ops.len() {
             let Op { code, a, b, c } = block.ops[pc.ip];
+            if reply.is_none() {
+                trace.op(*pc, Some(code));
+            }
             pc.ip += 1;
             limits.fuel = limits
                 .fuel
@@ -524,6 +535,7 @@ fn dispatch(
                         .ok_or("instruction limit exceeded")?;
                     limits.frames -= 1;
                     limits.slots -= size;
+                    trace.enter(b as usize, limits);
                     if code == Spawn {
                         let handle = scheduler.spawn(
                             b,
@@ -559,6 +571,7 @@ fn dispatch(
             };
             frame[a as usize] = value;
         }
+        trace.op(*pc, None);
         pc.ip += 1;
         limits.fuel = limits
             .fuel

@@ -3430,3 +3430,56 @@ fn native_refuses_unsupported_programs_without_publishing_outputs() {
         assert!(output.stdout.is_empty());
     }
 }
+
+#[test]
+fn inspect_verifies_without_execution_or_loading_adapters() {
+    let c = Case::new(
+        r#"
+import File
+native "Reviews" func Rate(value:int):int
+show("should never run")
+try File.Write("untouched", "private constant") catch error { show(error) }
+show(Rate(5))
+"#,
+    );
+    c.build();
+    let mut previous = None;
+    for output in [
+        c.invoke(TARA, &["inspect", "input.tara", "--json"]),
+        c.invoke(TARA, &["inspect", "input.tbc", "--json"]),
+        c.invoke(TVM, &["input.tbc", "--inspect-json"]),
+    ] {
+        success(&output);
+        let data: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(data["permissions"], serde_json::json!(["write", "native"]));
+        assert_eq!(data["native_packages"], serde_json::json!(["Reviews"]));
+        assert_eq!(data["services"], serde_json::json!(["File.Write"]));
+        assert_eq!(previous.get_or_insert(data.clone()), &data);
+        assert!(!data.to_string().contains("private constant"));
+        assert!(!c.0.join("untouched").exists());
+    }
+    let mut bytes = fs::read(c.0.join("input.tbc")).unwrap();
+    bytes[6] = 0;
+    fs::write(c.0.join("input.tbc"), bytes).unwrap();
+    let invalid = c.invoke(TVM, &["input.tbc", "--inspect"]);
+    assert!(!invalid.status.success());
+    assert!(invalid.stdout.is_empty());
+}
+
+#[test]
+fn inspect_reports_host_calls_in_tasks_and_library_helpers() {
+    let c = Case::new(include_str!("../examples/network/books.tara"));
+    let out = c.invoke(TARA, &["inspect", "input.tara", "--json"]);
+    success(&out);
+    let info: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(
+        info["permissions"],
+        serde_json::json!(["network", "sqlite"])
+    );
+    assert_eq!(info["tbc"], "1.12");
+    for exe in [TARA, TVM] {
+        let version = c.invoke(exe, &["--version"]);
+        success(&version);
+        assert!(String::from_utf8_lossy(&version.stdout).contains(env!("CARGO_PKG_VERSION")));
+    }
+}

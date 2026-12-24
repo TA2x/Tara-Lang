@@ -9,7 +9,8 @@ const MAX_FUNCTIONS: usize = 4097;
 const MAX_BLOCKS: usize = 8192;
 const MAX_OPS: usize = 1_000_000;
 const MAGIC: &[u8; 4] = b"TBC\0";
-const VERSION: u16 = 1;
+pub const VERSION: u16 = 1;
+pub const MAX_MINOR: u16 = 13;
 
 macro_rules! tags {
     ($name:ident { $($variant:ident = $tag:literal),+ $(,)? $(; $($data:ident($id:ty)=$code:literal),+)? }) => {
@@ -803,6 +804,10 @@ impl<'a> Reader<'a> {
 
 /// Decoding validates framing only. Execution additionally requires verification.
 pub fn decode(bytes: &[u8]) -> Result<Module, String> {
+    decode_versioned(bytes).map(|(module, _)| module)
+}
+
+fn decode_versioned(bytes: &[u8]) -> Result<(Module, u16), String> {
     if bytes.len() > MAX_BYTES {
         return Err("bytecode size limit exceeded".into());
     }
@@ -812,7 +817,7 @@ pub fn decode(bytes: &[u8]) -> Result<Module, String> {
     }
     let major = r.id()?;
     let minor = r.id()?;
-    if major != VERSION || minor > 13 {
+    if major != VERSION || minor > MAX_MINOR {
         return Err("unsupported TBC version".into());
     }
     if r.id()? != 0 || r.id()? != 0 {
@@ -877,19 +882,26 @@ pub fn decode(bytes: &[u8]) -> Result<Module, String> {
         module.functions.push(code.function(&mut remaining)?);
     }
     code.done()?;
-    if minor < module.minor() {
-        return Err(format!("module requires TBC 1.{}", module.minor()));
+    let required = module.minor();
+    if minor < required {
+        return Err(format!("module requires TBC 1.{required}"));
     }
-    Ok(module)
+    Ok((module, minor))
 }
 
 pub fn read(path: &Path) -> Result<Module, String> {
+    read_versioned(path).map(|(module, _)| module)
+}
+
+/// Preserve the declared minor for compatibility reports, even if the
+/// instructions could be encoded with an earlier version.
+pub fn read_versioned(path: &Path) -> Result<(Module, u16), String> {
     let mut bytes = Vec::new();
     let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
     file.take(MAX_BYTES as u64 + 1)
         .read_to_end(&mut bytes)
         .map_err(|e| e.to_string())?;
-    decode(&bytes)
+    decode_versioned(&bytes)
 }
 
 #[cfg(test)]

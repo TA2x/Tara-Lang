@@ -19,7 +19,7 @@ pub fn scalar(k: Kind) -> bool {
     matches!(k, Kind::Bool | Kind::Char | Kind::Str) || k.width().is_some_and(|w| w <= 8)
 }
 
-fn name(m: &Module, id: Id) -> Result<&str, String> {
+pub(crate) fn name(m: &Module, id: Id) -> Result<&str, String> {
     match m.constants.get(id as usize) {
         Some(Value::Str(s)) if identifier(s) => Ok(s),
         _ => Err("invalid native identifier".into()),

@@ -36,6 +36,10 @@ fn save(destination: &Path, bytes: &[u8]) -> io::Result<()> {
 
 fn main() {
     let mut args: Vec<String> = env::args().collect();
+    if matches!(&args[1..],[flag] if flag=="--version" || flag=="-V") {
+        println!("{}", tara::inspect::version("Tara"));
+        return;
+    }
     if args.get(1).is_some_and(|cmd| cmd == "packages") {
         if let Err(err) = packages::query(&args[2..]) {
             eprintln!("Tara packages: {err}");
@@ -62,6 +66,10 @@ fn main() {
     }
     let mut grants = Vec::new();
     let mut json = false;
+    if matches!(&args[1..],[cmd,_,flag] if cmd=="inspect" && flag=="--json") {
+        json = true;
+        args.pop();
+    }
     if args
         .get(1)
         .is_some_and(|cmd| matches!(cmd.as_str(), "run" | "profile"))
@@ -89,6 +97,9 @@ fn main() {
         use tara::native::project;
         let entry = Path::new(path);
         match command {
+            "inspect" => tara::inspect::Inspection::new(program, None)
+                .report(io::stdout().lock(), json)
+                .map_err(|e| e.to_string()),
             "libs" => project::check(program, entry, true),
             "check" => project::check(program, entry, false),
             // SAFETY: only the operator may approve adapters via trust or
@@ -113,13 +124,17 @@ fn main() {
         if path.ends_with(".tbc")
             && matches!(
                 command.as_str(),
-                "run" | "profile" | "verify" | "disassemble" | "libs" | "trust"
+                "run" | "profile" | "inspect" | "verify" | "disassemble" | "libs" | "trust"
             )
         {
-            let result = tara::format::read(Path::new(path))
-                .and_then(tara::verify)
-                .and_then(|verified| {
-                    if matches!(command.as_str(), "run" | "profile" | "libs" | "trust") {
+            let result =
+                tara::format::read_versioned(Path::new(path)).and_then(|(module, minor)| {
+                    let verified = tara::verify(module)?;
+                    if command == "inspect" {
+                        tara::inspect::Inspection::new(&verified, Some(minor))
+                            .report(io::stdout().lock(), json)
+                            .map_err(|e| e.to_string())
+                    } else if matches!(command.as_str(), "run" | "profile" | "libs" | "trust") {
                         action(&verified, path, command)
                     } else if command == "disassemble" {
                         let mut out = std::io::BufWriter::new(std::io::stdout().lock());
@@ -140,7 +155,15 @@ fn main() {
         [command, path]
             if matches!(
                 command.as_str(),
-                "check" | "ir" | "build" | "native" | "run" | "profile" | "libs" | "trust"
+                "check"
+                    | "ir"
+                    | "build"
+                    | "native"
+                    | "run"
+                    | "profile"
+                    | "inspect"
+                    | "libs"
+                    | "trust"
             ) =>
         {
             (path, command.as_str(), None)
@@ -153,7 +176,7 @@ fn main() {
         }
         _ => {
             eprintln!(
-                "Usage: {} [check|ir|run|build] <file.tara> [-o file.tbc] or run|verify|disassemble <file.tbc>\nNative executable: Tara native <file.tara> [-o program]\nTests: Tara test [file.tara|directory]\nPackages: Tara install|list|update|uninstall\nNative libraries: Tara libs|trust|untrust <file.tara|file.tbc>\nProfile: Tara profile <file.tara|file.tbc> [--json]\nFor run or profile, add --trust <manifest> per trusted native package",
+                "Usage: {} [check|ir|run|build] <file.tara> [-o file.tbc] or run|verify|disassemble <file.tbc>\nInspect: Tara inspect <file.tara|file.tbc> [--json]\nNative executable: Tara native <file.tara> [-o program]\nTests: Tara test [file.tara|directory]\nPackages: Tara install|list|update|uninstall\nNative libraries: Tara libs|trust|untrust <file.tara|file.tbc>\nProfile: Tara profile <file.tara|file.tbc> [--json]\nFor run or profile, add --trust <manifest> per trusted native package",
                 args[0]
             );
             process::exit(1);
@@ -236,7 +259,7 @@ fn main() {
         }
         return;
     }
-    if matches!(mode, "run" | "profile" | "libs" | "trust")
+    if matches!(mode, "run" | "profile" | "inspect" | "libs" | "trust")
         || (mode == "ast" && checked.collections)
         || (mode == "check" && args.len() == 3 && checked.has_native())
     {

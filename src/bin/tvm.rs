@@ -16,9 +16,23 @@ fn start() -> Result<(), String> {
     let mut limits = Limits::default();
     let mut profile = None;
     let mut grants = Vec::new();
-    let mut args = env::args().skip(1);
-    let usage = "usage: tvm file.tbc [--profile|--profile-json] [--frames N] [--fuel N] [--trust manifest]...";
+    let mut args = env::args().skip(1).collect::<Vec<_>>().into_iter();
+    let usage = "usage: tvm file.tbc --inspect|--inspect-json or tvm file.tbc [--profile|--profile-json] [--frames N] [--fuel N] [--trust manifest]...";
     let path = args.next().ok_or(usage)?;
+    if matches!(path.as_str(), "--version" | "-V") && args.len() == 0 {
+        println!("{}", tara::inspect::version("tvm"));
+        return Ok(());
+    }
+    if args.len() == 1 {
+        let mode = args.clone().next().unwrap();
+        if matches!(mode.as_str(), "--inspect" | "--inspect-json") {
+            let (module, minor) = format::read_versioned(Path::new(&path))?;
+            let verified = verify(module)?;
+            return tara::inspect::Inspection::new(&verified, Some(minor))
+                .report(std::io::stdout().lock(), mode == "--inspect-json")
+                .map_err(|e| e.to_string());
+        }
+    }
     while let Some(opt) = args.next() {
         if matches!(opt.as_str(), "--profile" | "--profile-json") && profile.is_none() {
             profile = Some(opt == "--profile-json");

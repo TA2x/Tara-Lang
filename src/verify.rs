@@ -480,7 +480,7 @@ fn instruction(
             k
         }
         NewArray | NewText | CopyBuffer | Len | Get | Set | Push | Borrow | BorrowMut | Range
-        | ArraySum | Contains | Reverse | Sort => {
+        | SumRange | ArraySum | Contains | Reverse | Sort => {
             let args = list(b)?;
             charge(budget, args.len())?;
             for &r in args {
@@ -513,6 +513,7 @@ fn instruction(
                 }
             };
             let result = match (code, args.len()) {
+                (SumRange, 1 | 2) if args.iter().all(|&r| f.slots[r as usize] == Int) => Int,
                 (Range, 1 | 2) if args.iter().all(|&r| f.slots[r as usize] == Int) => Array,
                 (ArraySum, 1) => ty(0)
                     .element()

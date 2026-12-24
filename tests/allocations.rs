@@ -784,3 +784,18 @@ fn tasks_reuse_small_stacks_and_transfer_one_owned_buffer() {
     println!("1 and 10000 tasks (allocations, peak bytes): {short:?}, {long:?}");
     assert_eq!(short, long);
 }
+
+#[test]
+fn summing_a_range_has_constant_live_memory() {
+    let dir = tempfile::tempdir().unwrap();
+    let measure = |n: i64| {
+        std::fs::write(dir.path().join("app.tara"),format!("import Collections\nfunc total(n:int):int {{make values=Collections.Range(0,n) return Collections.Sum(values)}} if(total({n})!={}){{show(1/0)}}",n*(n-1)/2)).unwrap();
+        let (_, counts, peak) = package_cost(dir.path(), false);
+        (counts.allocations, peak)
+    };
+    let small = measure(8);
+    let large = measure(1_000_000);
+    println!("range sums (allocations, peak bytes): {small:?} {large:?}");
+    assert_eq!(small, large);
+    assert!(large.1 < 4096);
+}

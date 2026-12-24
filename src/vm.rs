@@ -395,7 +395,7 @@ fn dispatch(
                     continue;
                 }
                 NewArray | NewText | CopyBuffer | Len | Get | Set | Push | Borrow | BorrowMut
-                | Range | ArraySum | Contains | Reverse | Sort => {
+                | Range | SumRange | ArraySum | Contains | Reverse | Sort => {
                     let args = &f.lists[b as usize];
                     limits.fuel = limits
                         .fuel

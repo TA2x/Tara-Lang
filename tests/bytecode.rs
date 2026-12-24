@@ -3333,3 +3333,48 @@ fn profile_counts_suspended_frames_and_budget_charges() {
     assert_eq!(data["buffer_bytes_charged"], 240);
     assert_eq!(data["opcodes"]["Spawn"], 2);
 }
+
+#[test]
+fn range_sum_checks_prefix_overflow_and_preserves_other_uses() {
+    let c = Case::new(
+        r#"
+        from Collections import Range as interval, Sum as total
+        show(total(interval(-5,4)))
+        show(total(interval(10)))
+        show(total(interval(3,3)))
+        show(total(interval(5,-2)))
+        show(total(interval(0,1000000000)))
+        make xs=interval(1,4)
+        show(total(xs),xs)
+    "#,
+    );
+    let mut bytes = fs::read(c.build()).unwrap();
+    let mut m = format::decode(&bytes).unwrap();
+    assert_eq!(m.minor(), 13);
+    let op = m.functions[0]
+        .blocks
+        .iter_mut()
+        .flat_map(|b| &mut b.ops)
+        .find(|op| op.code == format::Code::SumRange)
+        .unwrap();
+    op.c = 1;
+    assert!(verify(m).is_err());
+    bytes[6] = 12;
+    assert!(format::decode(&bytes).is_err());
+    let out = c.compare();
+    success(&out);
+    assert_eq!(
+        out.stdout,
+        b"-9\n45\n0\n0\n499999999500000000\n6[1, 2, 3]\n"
+    );
+    for bounds in [
+        "-5000000000,5000000001",
+        "0,5000000000",
+        "-9223372036854775808,-9223372036854775806",
+    ] {
+        let c = Case::new(&format!(
+            "import Collections\nshow(Collections.Sum(Collections.Range({bounds})))"
+        ));
+        failure(&c.compare(), "integer overflow");
+    }
+}

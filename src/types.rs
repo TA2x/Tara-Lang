@@ -190,6 +190,8 @@ fn builtin_type(op: Builtin, args: &[Ty], empty: Option<Kind>) -> Option<Ty> {
         (Builtin::Await, [Unknown]) => Unknown,
         (Builtin::Yield, []) => Nil,
         (Builtin::Sleep, [Int | Unknown]) => Nil,
+        (Builtin::SumRange, [end]) if int(end) => Int,
+        (Builtin::SumRange, [start, end]) if int(start) && int(end) => Int,
         (Builtin::Range, [end]) if int(end) => Array(Kind::Int),
         (Builtin::Range, [start, end]) if int(start) && int(end) => Array(Kind::Int),
         (Builtin::Contains, [Array(k) | Slice(k) | MutSlice(k), x]) if accepts(*k, *x) => Bool,

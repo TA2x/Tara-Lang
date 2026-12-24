@@ -115,6 +115,22 @@ fn index(v: &Value) -> Result<usize, String> {
     usize::try_from(integer(v)).map_err(|_| "index out of bounds".into())
 }
 
+// The most negative prefix ends at zero. Check it separately so
+// cancellation never hides an overflow from the ordinary left fold.
+// The two triangular products fit i128 for all i64 endpoints.
+fn sum_range(start: i64, end: i64) -> Option<i64> {
+    if start >= end {
+        return Some(0);
+    }
+    let triangle = |n: i128| n * (n - 1) / 2;
+    let (a, b) = (i128::from(start), i128::from(end));
+    let first = triangle(a);
+    if a < 0 && b > 0 {
+        i64::try_from(-first).ok()?;
+    }
+    i64::try_from(triangle(b) - first).ok()
+}
+
 pub(super) fn operate(
     code: Code,
     dest: Kind,
@@ -127,12 +143,17 @@ pub(super) fn operate(
     use Value::*;
     let arg = |i: usize| &frame[args[i] as usize];
     let data = match code {
-        Range => {
+        Range | SumRange => {
             let (start, end) = if args.len() == 1 {
                 (0, integer(arg(0)))
             } else {
                 (integer(arg(0)), integer(arg(1)))
             };
+            if code == SumRange {
+                return sum_range(start, end)
+                    .map(Value::Int)
+                    .ok_or_else(|| "integer overflow".into());
+            }
             let len = if start >= end { 0 } else { start.abs_diff(end) };
             let bytes = usize::try_from(len)
                 .ok()

@@ -464,6 +464,22 @@ impl Resolver<'_> {
                             "built-ins do not take type arguments",
                         ));
                     }
+                    // Fold only resolved built-ins. A shadowing user function
+                    // named Range or Sum must keep its ordinary semantics.
+                    use crate::ast::Builtin;
+                    if op == Builtin::Sum && args.len() == 1 {
+                        if let ExprKind::Builtin {
+                            op: Builtin::Range,
+                            args: bounds,
+                        } = &mut args[0].kind
+                        {
+                            expr.kind = ExprKind::Builtin {
+                                op: Builtin::SumRange,
+                                args: std::mem::take(bounds),
+                            };
+                            return Ok(());
+                        }
+                    }
                     expr.kind = ExprKind::Builtin {
                         op,
                         args: std::mem::take(args),

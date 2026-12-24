@@ -563,6 +563,42 @@ fn emit_drops(layout: &Layout, position: usize, ops: &mut Vec<bc::Op>) {
     }
 }
 
+// The range must have exactly one observable use. Stop at any
+// instruction we cannot prove harmless. Keep Drop at the original
+// definition so the verifier still enforces outstanding loans and
+// source diagnostic offsets remain stable.
+fn fuse_range_sums(ops: &mut [bc::Op], lists: &[Vec<Id>], end: bc::End) {
+    for i in 0..ops.len().saturating_sub(1) {
+        let range = ops[i];
+        let sum = ops[i + 1];
+        if range.code != Code::Range
+            || sum.code != Code::ArraySum
+            || sum.c != 0
+            || lists[sum.b as usize] != [range.a]
+        {
+            continue;
+        }
+        let mut tail = ops[i + 2..].iter();
+        let next = tail.find(|op| op.code != Code::Show || lists[op.a as usize].contains(&range.a));
+        if next.is_some_and(|op| op.code == Code::Drop && op.a == range.a)
+            || (next.is_none() && matches!(end,bc::End::Return(r) if r!=range.a))
+        {
+            ops[i] = bc::Op {
+                code: Code::Drop,
+                a: range.a,
+                b: 0,
+                c: 0,
+            };
+            ops[i + 1] = bc::Op {
+                code: Code::SumRange,
+                a: sum.a,
+                b: range.b,
+                c: 0,
+            };
+        }
+    }
+}
+
 fn function<'a>(
     plan: &Checked<'a>,
     f: &Function<'a>,
@@ -775,6 +811,7 @@ fn function<'a>(
                         Op::Builtin(op, args, field, _) => {
                             let code = match op {
                                 Builtin::Range => Code::Range,
+                                Builtin::SumRange => Code::SumRange,
                                 Builtin::Sum => Code::ArraySum,
                                 Builtin::Contains => Code::Contains,
                                 Builtin::Reverse => Code::Reverse,
@@ -863,6 +900,7 @@ fn function<'a>(
             }
             End::Return(r) => bc::End::Return(layout.optional(*r)),
         };
+        fuse_range_sums(&mut ops, &lists, end);
         blocks.push(bc::Block {
             param: layout.optional(block.parameter),
             ops,

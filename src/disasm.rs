@@ -71,8 +71,8 @@ pub fn disassemble(program: &Verified, out: &mut impl Write) -> io::Result<()> {
                     Field => write!(out, "r{a}, r{b}.{c}")?,
                     Update => write!(out, "r{a}.{b}, r{c}")?,
                     Downgrade | Alive | Upgrade | Construct | NewArray | NewText | CopyBuffer
-                    | Len | Get | Set | Push | Borrow | BorrowMut | Range | ArraySum | Contains
-                    | Reverse | Sort => {
+                    | Len | Get | Set | Push | Borrow | BorrowMut | Range | SumRange | ArraySum
+                    | Contains | Reverse | Sort => {
                         write!(out, "r{a}, ")?;
                         args(out, &f.lists[b as usize])?;
                         if c != 0 {

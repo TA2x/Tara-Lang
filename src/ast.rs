@@ -155,6 +155,7 @@ pub enum Builtin {
     Yield,
     Sleep,
     Range,
+    SumRange,
     Sum,
     Contains,
     Sort,
@@ -226,6 +227,7 @@ impl Builtin {
                 | Self::Yield
                 | Self::Sleep
                 | Self::Range
+                | Self::SumRange
                 | Self::Array
                 | Self::Text
                 | Self::Weak

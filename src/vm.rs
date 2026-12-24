@@ -107,6 +107,26 @@ fn fixed(value: &Value) -> Number {
     }
 }
 
+// A scalar destination is either uninitialized (Nil) or already holds
+// this scalar. Keep the hot update independent of resource drop glue.
+#[inline]
+fn store_int(slot: &mut Value, n: i64) {
+    match slot {
+        Value::Int(old) => *old = n,
+        Value::Nil => *slot = Value::Int(n),
+        _ => unreachable!("verified integer slot"),
+    }
+}
+
+#[inline]
+fn store_bool(slot: &mut Value, v: bool) {
+    match slot {
+        Value::Bool(old) => *old = v,
+        Value::Nil => *slot = Value::Bool(v),
+        _ => unreachable!("verified bool slot"),
+    }
+}
+
 fn checked(n: Option<i64>) -> Result<Value, String> {
     n.map(Value::Int).ok_or_else(|| "integer overflow".into())
 }
@@ -288,7 +308,17 @@ fn dispatch(
                         f.slots[a as usize],
                     )
                 }
-                Const => m.constants[b as usize].clone(),
+                Const => match &m.constants[b as usize] {
+                    Value::Int(n) => {
+                        store_int(&mut frame[a as usize], *n);
+                        continue;
+                    }
+                    Bool(v) => {
+                        store_bool(&mut frame[a as usize], *v);
+                        continue;
+                    }
+                    v => v.clone(),
+                },
                 Move => left().clone(),
                 Take => buffer::transfer(&mut frame[b as usize]),
                 Drop => Nil,
@@ -412,9 +442,17 @@ fn dispatch(
                 NegI => checked(integer(left()).checked_neg())?,
                 NegF => Float(-float(left())),
                 Not => Bool(!boolean(left())),
-                AddI => checked(integer(left()).checked_add(integer(right())))?,
-                SubI => checked(integer(left()).checked_sub(integer(right())))?,
-                MulI => checked(integer(left()).checked_mul(integer(right())))?,
+                AddI | SubI | MulI => {
+                    let (x, y) = (integer(left()), integer(right()));
+                    let n = match code {
+                        AddI => x.checked_add(y),
+                        SubI => x.checked_sub(y),
+                        _ => x.checked_mul(y),
+                    }
+                    .ok_or("integer overflow")?;
+                    store_int(&mut frame[a as usize], n);
+                    continue;
+                }
                 DivI => {
                     if integer(right()) == 0 {
                         return Err("integer division by zero".into());
@@ -471,10 +509,17 @@ fn dispatch(
                     Bool(equal == (code == Eq))
                 }
 
-                LtI => Bool(integer(left()) < integer(right())),
-                LeI => Bool(integer(left()) <= integer(right())),
-                GtI => Bool(integer(left()) > integer(right())),
-                GeI => Bool(integer(left()) >= integer(right())),
+                LtI | LeI | GtI | GeI => {
+                    let (x, y) = (integer(left()), integer(right()));
+                    let v = match code {
+                        LtI => x < y,
+                        LeI => x <= y,
+                        GtI => x > y,
+                        _ => x >= y,
+                    };
+                    store_bool(&mut frame[a as usize], v);
+                    continue;
+                }
                 LtF => Bool(float(left()) < float(right())),
                 LeF => Bool(float(left()) <= float(right())),
                 GtF => Bool(float(left()) > float(right())),

@@ -525,9 +525,10 @@ impl Writer {
 }
 
 pub fn encode(module: &Module) -> Result<Vec<u8>, String> {
+    let minor = module.minor();
     let mut w = Writer(MAGIC.to_vec());
     w.id(VERSION);
-    w.id(module.minor());
+    w.id(minor);
     w.id(0);
     w.id(0); // major, minor, flags, entry
     w.word(0)?;
@@ -551,7 +552,7 @@ pub fn encode(module: &Module) -> Result<Vec<u8>, String> {
     if module.functions.is_empty() || module.functions.len() > MAX_FUNCTIONS {
         return Err("invalid function count".into());
     }
-    if module.minor() >= 4 {
+    if minor >= 4 {
         w.count(module.shapes.len())?;
         for fields in &module.shapes {
             w.count(fields.len())?;
@@ -560,7 +561,7 @@ pub fn encode(module: &Module) -> Result<Vec<u8>, String> {
             }
         }
     }
-    if module.minor() >= 6 {
+    if minor >= 6 {
         if module.hierarchy.len() != module.shapes.len() {
             return Err("missing class metadata".into());
         }
@@ -585,7 +586,7 @@ pub fn encode(module: &Module) -> Result<Vec<u8>, String> {
             }
         }
     }
-    if module.minor() >= 7 {
+    if minor >= 7 {
         w.count(module.sums.len())?;
         for variants in &module.sums {
             w.count(variants.len())?;

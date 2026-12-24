@@ -30,6 +30,16 @@ def build(directory):
         expected = run(compiler, path)
         run(compiler, "build", path, "-o", artifact)
         manifest[artifact.name] = [digest(artifact.read_bytes()), digest(expected)]
+    # Keep immutable 0.20 artifacts separate from freshly compiled examples.
+    # The native ABI sample is inspected only, without trusting a local adapter.
+    for fixture in sorted(Path("tests/compatibility").glob("*.tbc")):
+        version, name = fixture.stem.split("-", 1)
+        artifact = directory / ("legacy-" + fixture.name)
+        artifact.write_bytes(fixture.read_bytes())
+        if name == "native":
+            continue
+        expected = Path("tests/expected", name + ".stdout").read_bytes()
+        manifest[artifact.name] = [digest(artifact.read_bytes()), digest(expected)]
     # The Windows and macOS jobs receive this artifact without any Tara
     # source, lockfile or package cache. They run it with the ordinary TVM.
     with tempfile.TemporaryDirectory() as home:
@@ -56,6 +66,11 @@ def test(directory):
     manifest = json.loads((directory / "manifest.json").read_text(encoding="utf8"))
     if len(manifest) < 9 or not {"collections.tbc", "packages.tbc"} <= manifest.keys():
         raise SystemExit("missing artifacts")
+    for minor in range(14):
+        [legacy] = directory.glob(f"legacy-1.{minor}-*.tbc")
+        info = json.loads(run(runner.resolve(), legacy, "--inspect-json"))
+        if info["tbc"] != f"1.{minor}" or (minor == 8 and info["permissions"] != ["native"]):
+            raise SystemExit(f"unexpected inspection for {legacy}")
     for name, (bytecode, expected) in manifest.items():
         path = directory / name
         if digest(path.read_bytes()) != bytecode or digest(run(runner.resolve(), path)) != expected:

@@ -1,6 +1,7 @@
 /target/
 /portable/
 *.tbc
+!tests/compatibility/*.tbc
 
 # Local settings and credentials
 .env

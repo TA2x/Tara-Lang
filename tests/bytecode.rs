@@ -3593,3 +3593,104 @@ fn network_and_sqlite_are_separate_and_optional() {
     success(&result);
     assert!(result.stdout.starts_with(b"201 "));
 }
+
+#[test]
+fn archived_tbc_versions_keep_their_behavior() {
+    let mut seen = std::collections::BTreeSet::new();
+    for file in fs::read_dir("tests/compatibility").unwrap() {
+        let path = file.unwrap().path();
+        if path.extension().is_none_or(|ext| ext != "tbc") {
+            continue;
+        }
+        let (version, name) = path
+            .file_stem()
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .split_once('-')
+            .unwrap();
+        let bytes = fs::read(&path).unwrap();
+        let (module, minor) = format::read_versioned(&path).unwrap();
+        assert!(seen.insert(minor));
+        assert_eq!(format!("1.{minor}"), version);
+        let verified = verify(module).unwrap();
+        assert_eq!(format::encode(verified.module()).unwrap(), bytes);
+        let c = Case::new("");
+        fs::write(c.0.join("old.tbc"), bytes).unwrap();
+        let inspected = c.invoke(TVM, &["old.tbc", "--inspect-json"]);
+        success(&inspected);
+        let report: serde_json::Value = serde_json::from_slice(&inspected.stdout).unwrap();
+        assert_eq!(report["tbc"], version);
+        if minor == 8 {
+            assert_eq!(report["permissions"], serde_json::json!(["native"]));
+            failure(
+                &c.invoke(TVM, &["old.tbc", "--allow", "none"]),
+                "host access denied",
+            );
+            continue;
+        }
+        let out = c.invoke(
+            TVM,
+            &[
+                "old.tbc",
+                "--allow",
+                if minor == 11 { "timer" } else { "none" },
+            ],
+        );
+        success(&out);
+        assert_eq!(
+            out.stdout,
+            fs::read(format!("tests/expected/{name}.stdout")).unwrap()
+        );
+    }
+    assert_eq!(seen, (0..=13).collect());
+}
+
+#[test]
+fn target_version_rejects_incompatible_builds_before_publishing() {
+    let c = Case::new(include_str!("../examples/performance.tara"));
+    fs::write(c.0.join("saved.tbc"), b"previous").unwrap();
+    failure(
+        &c.invoke(
+            TARA,
+            &[
+                "build",
+                "input.tara",
+                "-o",
+                "saved.tbc",
+                "--target-tbc",
+                "1.12",
+            ],
+        ),
+        "requires TBC 1.13",
+    );
+    assert_eq!(fs::read(c.0.join("saved.tbc")).unwrap(), b"previous");
+    for v in ["1.14", "0.1", "1.01", "1", ""] {
+        failure(
+            &c.invoke(TARA, &["build", "input.tara", "--target-tbc", v]),
+            "invalid TBC target",
+        );
+    }
+    let simple = Case::new("show(42)");
+    success(&simple.invoke(
+        TARA,
+        &[
+            "build",
+            "input.tara",
+            "--target-tbc",
+            "1.9",
+            "-o",
+            "old.tbc",
+        ],
+    ));
+    let path = simple.0.join("old.tbc");
+    assert_eq!(format::read_versioned(&path).unwrap().1, 0);
+    let mut b = fs::read(&path).unwrap();
+    b[6] = 2;
+    fs::write(path, b).unwrap();
+    let out = simple.invoke(TARA, &["inspect", "old.tbc", "--json"]);
+    success(&out);
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(report["tbc"], "1.2");
+    assert_eq!(report["minimum_tbc"], "1.0");
+}

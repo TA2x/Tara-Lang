@@ -34,6 +34,17 @@ fn save(destination: &Path, bytes: &[u8]) -> io::Result<()> {
     result
 }
 
+fn build_target(value: &str) -> Result<u16, String> {
+    (0..=tara::format::MAX_MINOR)
+        .find(|minor| value == format!("{}.{minor}", tara::format::VERSION))
+        .ok_or_else(|| {
+            format!(
+                "invalid TBC target {value:?}. Choose 1.0 through 1.{}",
+                tara::format::MAX_MINOR
+            )
+        })
+}
+
 fn main() {
     let mut args: Vec<String> = env::args().collect();
     if matches!(&args[1..],[flag] if flag=="--version" || flag=="-V") {
@@ -132,6 +143,21 @@ fn main() {
             return;
         }
     }
+    let mut target = None;
+    if matches!(args.get(1),Some(cmd) if cmd=="build") && args.len() >= 5 {
+        // Parse flag/value pairs, so an output path can never be interpreted
+        // as a version flag or vice versa.
+        if let Some(i) = (3..args.len() - 1)
+            .step_by(2)
+            .find(|&i| args[i] == "--target-tbc")
+        {
+            target = Some(build_target(&args[i + 1]).unwrap_or_else(|e| {
+                eprintln!("Tara build: {e}");
+                process::exit(1)
+            }));
+            args.drain(i..i + 2);
+        }
+    }
     let (path, mode, output) = match &args[1..] {
         [path] if path.ends_with(".tara") => (path, "ast", None),
         [command, path]
@@ -158,7 +184,7 @@ fn main() {
         }
         _ => {
             eprintln!(
-                "Usage: {} [check|ir|run|build] <file.tara> [-o file.tbc] or run|verify|disassemble <file.tbc>\nInspect: Tara inspect <file.tara|file.tbc> [--json]\nNative executable: Tara native <file.tara> [-o program]\nTests: Tara test [file.tara|directory]\nPackages: Tara install|list|update|uninstall\nNative libraries: Tara libs|trust|untrust <file.tara|file.tbc>\nProfile: Tara profile <file.tara|file.tbc> [--json]\nRun and profile controls: {}",
+                "Usage: {} [check|ir|run|build] <file.tara> [-o file.tbc] [--target-tbc 1.N] or run|verify|disassemble <file.tbc>\nInspect: Tara inspect <file.tara|file.tbc> [--json]\nNative executable: Tara native <file.tara> [-o program]\nTests: Tara test [file.tara|directory]\nPackages: Tara install|list|update|uninstall\nNative libraries: Tara libs|trust|untrust <file.tara|file.tbc>\nProfile: Tara profile <file.tara|file.tbc> [--json]\nRun and profile controls: {}",
                 args[0],tara::cli::FLAGS
             );
             process::exit(1);
@@ -231,7 +257,15 @@ fn main() {
             process::exit(1);
         }
         let result = types::ir::bytecode(&checked, &sources)
-            .and_then(|verified| tara::format::encode(verified.module()))
+            .and_then(|verified|{
+                if let Some(max)=target{
+                    let needed=verified.module().minor();
+                    if needed>max {
+                        return Err(format!("program requires TBC 1.{needed}, target supports up to 1.{max}. Check the runner with tvm --version"));
+                    }
+                }
+                tara::format::encode(verified.module())
+            })
             .and_then(|bytes| {
                 save(&destination, &bytes).map_err(|e| format!("{}: {e}", destination.display()))
             });

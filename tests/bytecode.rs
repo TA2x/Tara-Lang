@@ -3152,3 +3152,36 @@ try Check() catch error { show(error) }
     success(&out);
     assert_eq!(out.stdout, b"wrong kind\nclosed\naddress\n");
 }
+
+#[test]
+fn http_client_returns_status_and_body_and_checks_invalid_urls() {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let c = Case::new(&format!(
+        r#"
+import HTTP
+make request = spawn HTTP.Get("http://{addr}/missing")
+try await request as response {{
+    show(response.Status, response.Body)
+}} catch error {{ show(error) }}
+try HTTP.Get("invalid") as unexpected {{ show("unexpected") }} catch error {{ show("invalid") }}
+"#
+    ));
+    let _ = c.build();
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut buf = [0; 2048];
+        let n = stream.read(&mut buf).unwrap();
+        assert!(buf[..n].starts_with(b"GET /missing "));
+        stream
+            .write_all(
+                b"HTTP/1.1 404 Not Found\r\nContent-Length: 4\r\nConnection: close\r\n\r\nnone",
+            )
+            .unwrap();
+    });
+    let out = c.invoke(TVM, &["input.tbc"]);
+    success(&out);
+    assert_eq!(out.stdout, b"404none\ninvalid\n");
+    server.join().unwrap();
+}

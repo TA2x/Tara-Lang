@@ -328,7 +328,13 @@ impl Module {
                 .is_some_and(|h| h.supers.binary_search(&parent).is_ok())
     }
     pub fn minor(&self) -> u16 {
-        let new_kind = |k: &Kind| matches!(k, Kind::Json | Kind::Task(67));
+        let new_kind = |k: &Kind| {
+            matches!(k, Kind::Json | Kind::Task(67))
+                || k.task_result()
+                    .and_then(Kind::sum)
+                    .and_then(|id| self.sums.get(id as usize))
+                    .is_some_and(|cases| cases.iter().any(|c| matches!(c, Kind::Record(_))))
+        };
         if self
             .shapes
             .iter()

@@ -11,6 +11,7 @@ const MODULES: &[(&str, &str)] = &[
     ("Dict", include_str!("../../stdlib/Dict.tara")),
     ("TCP", include_str!("../../stdlib/TCP.tara")),
     ("UDP", include_str!("../../stdlib/UDP.tara")),
+    ("HTTP", include_str!("../../stdlib/HTTP.tara")),
     ("Collections", ""),
 ];
 

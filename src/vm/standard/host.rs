@@ -32,6 +32,7 @@ pub(in crate::vm) enum Reply {
 pub(in crate::vm) struct Host {
     handles: HashMap<i64, Resource>,
     next: i64,
+    client: Option<ureq::Agent>,
 }
 
 fn socket(address: &str) -> Result<SocketAddr> {
@@ -142,6 +143,47 @@ impl Host {
         let id = || integer(&args[0]);
         let handle = || self.handles.get(&id()).ok_or("invalid or closed handle");
         match service {
+            HttpGet | HttpPost => {
+                let url = s(0).to_owned();
+                let body = if service == HttpPost {
+                    Some((output(s(1), limits)?, s(2).to_owned()))
+                } else {
+                    None
+                };
+                let client = self
+                    .client
+                    .get_or_insert_with(|| {
+                        ureq::Agent::config_builder()
+                            .timeout_global(Some(TIMEOUT))
+                            .max_redirects(0)
+                            .http_status_as_error(false)
+                            .proxy(None)
+                            .build()
+                            .into()
+                    })
+                    .clone();
+                Ok(Box::new(move || {
+                    let mut response = match body {
+                        None => client.get(&url).call(),
+                        Some((data, kind)) => client
+                            .post(&url)
+                            .header("Content-Type", kind)
+                            .send(data.as_bytes()),
+                    }
+                    .map_err(|e| e.to_string())?;
+                    let status = response.status().as_u16();
+                    let bytes = response
+                        .body_mut()
+                        .with_config()
+                        .limit(MAX_BYTES as u64)
+                        .read_to_vec()
+                        .map_err(|e| e.to_string())?;
+                    let body = String::from_utf8(bytes).map_err(|_| "HTTP body must be UTF-8")?;
+                    Ok(Reply::Data(
+                        serde_json::json!({"Status":status,"Body":body}),
+                    ))
+                }))
+            }
             TcpListen => {
                 let addr = s(0).to_owned();
                 job(move || Ok(Reply::Open(Listener(listen(&addr)?))))

@@ -1,0 +1,28 @@
+import Dict
+import JSON
+
+native "HTTP" func _get(url: String): Json throws
+native "HTTP" func _post(url: String, body: String, contentType: String): Json throws
+
+public struct Response {
+    Status: int
+    Body: String
+}
+
+func Decode(data: Json): Response throws {
+    make status = try Dict.Get(data, "Status")
+    make body = try Dict.Get(data, "Body")
+    return Response(try JSON.AsInt(status), try JSON.AsString(body))
+}
+
+public func Get(url: String): Response throws {
+    return try Decode(try _get(url))
+}
+
+public func Post(url: String, body: String): Response throws {
+    return try Decode(try _post(url, body, "text/plain; charset=utf-8"))
+}
+
+public func PostJSON(url: String, data: Json): Response throws {
+    return try Decode(try _post(url, JSON.Stringify(data), "application/json"))
+}

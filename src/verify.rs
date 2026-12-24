@@ -647,8 +647,19 @@ fn instruction(
                     if let Some(id) = k.sum() {
                         let cases = &m.sums[id as usize];
                         charge(budget, cases.len())?;
-                        if cases.iter().any(|k| k.shape().is_some()) {
-                            return Err("a task cannot share references through an enum".into());
+                        for case in cases {
+                            if let Kind::Record(id) = case {
+                                // Flat value records such as HTTP.Response only
+                                // share immutable values between tasks.
+                                let fields = &m.shapes[*id as usize];
+                                charge(budget, fields.len())?;
+                                if fields.iter().all(|field| field.task().is_some()) {
+                                    continue;
+                                }
+                            }
+                            if case.shape().is_some() {
+                                return Err("a task cannot share references through an enum".into());
+                            }
                         }
                     }
                 }

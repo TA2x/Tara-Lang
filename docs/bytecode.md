@@ -7,7 +7,13 @@ Tara compiles an entry file and its imports into a portable binary with the exte
 execution. The file contains no host pointers, native memory offsets or source
 paths. The bytecode version is independent of the language version.
 
-Tara 0.20 writes the lowest required version. The original scalar operations
+[Inspection](deployment.md) reads the declared version and calculates the
+minimum independently. Neither permissions nor runtime budgets are embedded
+in the file. `Tara build app.tara --target-tbc 1.12` rejects features that
+require a newer reader. [Compatibility tests](../tests/compatibility) use
+fixed files from the 0.20 compiler.
+
+Tara 0.21 writes the lowest required version. The original scalar operations
 use TBC 1.0, text and `int64` arrays use [TBC 1.1](#tbc-11-extension), and fixed-width
 numbers, casts and characters use [TBC 1.2](#tbc-12-extension). Other array types
 require [TBC 1.3](#tbc-13-extension). Structs require [TBC 1.4](#tbc-14-extension). Classes and weak references use [TBC 1.5](#tbc-15-extension). Inheritance, abstract types and dispatch use [TBC 1.6](#tbc-16-extension).

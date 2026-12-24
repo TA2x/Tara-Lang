@@ -1,4 +1,4 @@
-# The Tara 0.20.0 language guide
+# The Tara 0.21.0 language guide
 
 Tara runs a UTF-8 entry file from top to bottom. You can start with
 one line, add types to functions where they help, and compile a program to
@@ -29,6 +29,7 @@ portable bytecode when you want to share it.
 | Model values and handle every case | [Structs, methods, enums and match](records.md) |
 | Store, edit and share data efficiently | [Arrays, text and ownership](collections.md) |
 | Find hot code, measure memory and compile a native executable | [Performance](performance.md) |
+| Inspect a program and limit host access | [Permissions, deployment and the inventory app](deployment.md) |
 | Check a file, ship bytecode or fix an error | [Tools and diagnostics](tools.md) |
 | Look up a keyword, operator, built-in or syntax rule | [Language reference](reference.md) |
 | Inspect the binary format, verification and limits | [TVM bytecode](bytecode.md) |
@@ -60,7 +61,7 @@ For a fresh checkout, run these commands in PowerShell or in a Linux or
 macOS shell.
 
 ```sh
-git clone https://github.com/TA2x/Tara-Lang.git
+git clone --branch integration/tara-0.21 https://github.com/TA2x/Tara-Lang.git
 cd Tara-Lang
 cargo build --locked --release
 ```
@@ -70,7 +71,7 @@ update the branch and rebuild the compiler and runner together.
 
 ```sh
 git fetch --prune origin
-git switch master
+git switch integration/tara-0.21
 git pull --ff-only
 cargo build --locked --release
 ```

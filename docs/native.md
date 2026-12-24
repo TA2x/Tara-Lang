@@ -2,6 +2,11 @@
 
 # Call C and Rust from Tara
 
+`Tara inspect app.tara` lists native dependencies without loading adapters.
+An explicit [permission list](deployment.md) must include `native` to call
+them. Approval is still required. Native code runs with the privileges of
+the process and can perform operations outside TVM's checks.
+
 Start with a normal module. The [demo](../examples/native/demo.tara)
 imports a square root function written in C and Unicode operations written
 in Rust. Your Tara code sees functions with types and checked errors.

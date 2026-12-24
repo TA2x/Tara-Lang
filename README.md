@@ -76,7 +76,7 @@ first build. Building the TLS and SQLite dependencies also needs a C toolchain. 
 or macOS terminal.
 
 ```sh
-git clone https://github.com/TA2x/Tara-Lang.git
+git clone --branch integration/tara-0.21 https://github.com/TA2x/Tara-Lang.git
 cd Tara-Lang
 cargo build --locked --release
 cargo run --locked --release -- examples/demo.tara
@@ -265,7 +265,23 @@ cargo run --locked --release -- run examples/network/books.tara
 The [network and database guide](docs/network.md) covers `JSON`, `Dict`,
 `TCP`, `UDP`, `HTTP` and `SQLite`, including timeouts and memory limits.
 
-## Explore Tara 0.20.0
+## Inspect a program before running it
+
+The [inventory app](examples/inventory) tracks stock across sessions. Inspect
+it first to see which services it uses. Then let it read from the terminal
+and save changes to `inventory.db` in the current directory.
+
+```sh
+Tara inspect examples/inventory/app.tara
+Tara run examples/inventory/app.tara --allow stdin,sqlite
+```
+
+Try `add`, `Tea` and `8` on separate lines, then `list` and `quit`.
+TVM checks the entire compiled program before it runs. Access controls
+are opt-in. See [permissions and deployment](docs/deployment.md) for
+Windows commands, runtime budgets, safety limits and compatible builds.
+
+## Explore Tara 0.21.0
 
 The [standard library](docs/standard.md) ships with Tara. Import `IO`,
 `File`, `Math`, `Strings`, `Collections`, `Iter` or `Testing` directly.
@@ -373,7 +389,7 @@ for upcoming work on concurrency and asynchronous programming.
 | Keywords, grammar, built-ins, and operation costs | [Language reference](docs/reference.md) |
 | Bytecode layout, verification, and execution limits | [TVM bytecode reference](docs/bytecode.md) |
 
-Tara 0.20.0 runs scripts and multi-file projects. Borrowed views stay within the function that creates them. TVM supports [closures and higher-order functions](docs/functions.md#first-class-functions-and-closures). See
+Tara 0.21.0 runs scripts and multi-file projects. Borrowed views stay within the function that creates them. TVM supports [closures and higher-order functions](docs/functions.md#first-class-functions-and-closures). See
 [which programs compile to TVM](docs/tools.md#which-programs-can-i-compile)
 and the [current language limits](docs/reference.md#scope-of-this-version).
 

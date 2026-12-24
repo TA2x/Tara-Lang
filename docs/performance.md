@@ -128,7 +128,7 @@ compiler with optimizations and removes the temporary directory. The
 executable contains the program's logic and a small runtime for checked
 arithmetic, fuel and output limits.
 
-| Supported in 0.20 | Use `Tara build` and TVM for |
+| Supported in 0.21 | Use `Tara build` and TVM for |
 | --- | --- |
 | `int`, `float`, `bool`, `char`, string literals and `void` | Explicit narrow or wide numeric operations, dynamic string concatenation and buffers |
 | Arithmetic, comparisons, branching, loops and `show` | General arrays, objects, closures, payload enums and tasks |

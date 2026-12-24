@@ -290,8 +290,8 @@ or recursive call that never stops.
 | --- | --- |
 | PowerShell cannot find `Tara.exe` | Use `.\target\release\Tara.exe` from the repository root after a release build |
 | `console` or `prompt` fails to resolve | Update to `IO.Input`. Check the [migration table](standard.md#updating-older-code) for the remaining names. |
-| `IO` fails to resolve | Rebuild from `integration/tara-0.20`. Check `Get-Command Tara` in PowerShell or `command -v Tara` in a shell, then select the same binary in VS Code. |
-| Usage only lists `check` and `ir` | Run `git switch integration/tara-0.20`, then `git pull --ff-only` and `cargo build --locked --release`. Use the new binary in `target/release` |
+| `IO` fails to resolve | Rebuild from `master`. Check `Get-Command Tara` in PowerShell or `command -v Tara` in a shell, then select the same binary in VS Code. |
+| Usage only lists `check` and `ir` | Run `git switch master`, then `git pull --ff-only` and `cargo build --locked --release`. Use the new binary in `target/release` |
 | Cargo cannot find `Cargo.toml` | Change into the `Tara-Lang` repository directory |
 | Native package requires explicit trust | [Review and approve the build](native.md#review-once-and-run) before running |
 | Unsupported TBC version | Rebuild the receiver's `tvm` from the compiler's source revision |

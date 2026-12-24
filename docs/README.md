@@ -60,7 +60,7 @@ For a fresh checkout, run these commands in PowerShell or in a Linux or
 macOS shell.
 
 ```sh
-git clone --branch integration/tara-0.20 https://github.com/TA2x/Tara-Lang.git
+git clone https://github.com/TA2x/Tara-Lang.git
 cd Tara-Lang
 cargo build --locked --release
 ```
@@ -70,7 +70,7 @@ update the branch and rebuild the compiler and runner together.
 
 ```sh
 git fetch --prune origin
-git switch integration/tara-0.20
+git switch master
 git pull --ff-only
 cargo build --locked --release
 ```

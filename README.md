@@ -76,7 +76,7 @@ first build. Building the TLS and SQLite dependencies also needs a C toolchain. 
 or macOS terminal.
 
 ```sh
-git clone --branch integration/tara-0.20 https://github.com/TA2x/Tara-Lang.git
+git clone https://github.com/TA2x/Tara-Lang.git
 cd Tara-Lang
 cargo build --locked --release
 cargo run --locked --release -- examples/demo.tara

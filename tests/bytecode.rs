@@ -3185,3 +3185,11 @@ try HTTP.Get("invalid") as unexpected {{ show("unexpected") }} catch error {{ sh
     assert_eq!(out.stdout, b"404none\ninvalid\n");
     server.join().unwrap();
 }
+
+#[test]
+fn http_routes_json_over_loopback() {
+    let c = Case::new(include_str!("../examples/network/http.tara"));
+    let out = c.compare();
+    success(&out);
+    assert_eq!(out.stdout, b"201 {\"language\":\"Tara\"}\n");
+}

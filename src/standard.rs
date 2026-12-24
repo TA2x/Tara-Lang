@@ -93,6 +93,11 @@ services! {
     UdpFrom = 95, UDP.ReceiveFrom(socket:Int) -> Json, true;
     HttpGet = 100, HTTP._get(url:Str) -> Json, true;
     HttpPost = 101, HTTP._post(url:Str,body:Str,contentType:Str) -> Json, true;
+    HttpListen = 102, HTTP.Listen(address:Str) -> Int, true;
+    HttpAddress = 103, HTTP.Address(server:Int) -> Str, true;
+    HttpAccept = 104, HTTP._accept(server:Int) -> Json, true;
+    HttpRespond = 105, HTTP._respond(request:Int,status:Int,body:Str,isJSON:Bool) -> Nil, true;
+    HttpClose = 106, HTTP.Close(server:Int) -> Nil, true;
     Expect = 40, Testing.Expect(condition:Bool, message:Str) -> Nil, false;
 }
 

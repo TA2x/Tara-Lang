@@ -1,5 +1,6 @@
 //! Per-execution handles stay on the TVM thread. Workers receive owned
 //! arguments and OS handles only, never Tara slots or reference counts.
+mod http;
 use super::*;
 use std::{
     collections::HashMap,
@@ -17,12 +18,15 @@ type Result<T> = std::result::Result<T, String>;
 pub(in crate::vm) type Job = Box<dyn FnOnce() -> Result<Reply> + Send>;
 
 pub(in crate::vm) enum Resource {
+    Server(Arc<TcpListener>),
+    Request(TcpStream),
     Listener(Arc<TcpListener>),
     Stream(Arc<Mutex<BufReader<TcpStream>>>, TcpStream),
     Datagram(Arc<UdpSocket>),
 }
 pub(in crate::vm) enum Reply {
     Open(Resource),
+    Incoming(TcpStream, serde_json::Value),
     Text(String),
     Data(serde_json::Value),
     Done,
@@ -107,6 +111,15 @@ impl Host {
     ) -> Result<Value> {
         let value = match result {
             Err(e) => return sum::pack(kind, 1, text(limits, &e)?, limits),
+            Ok(Reply::Incoming(stream, mut data)) => {
+                if self.handles.len() >= MAX_HANDLES {
+                    return sum::pack(kind, 1, text(limits, "too many open handles")?, limits);
+                }
+                self.next += 1;
+                data["Id"] = self.next.into();
+                self.handles.insert(self.next, Resource::Request(stream));
+                json::wrap(data, limits)?
+            }
             Ok(Reply::Open(resource)) => {
                 if self.handles.len() >= MAX_HANDLES {
                     return sum::pack(kind, 1, text(limits, "too many open handles")?, limits);
@@ -184,6 +197,32 @@ impl Host {
                     ))
                 }))
             }
+            HttpListen => {
+                let addr = s(0).to_owned();
+                job(move || Ok(Reply::Open(Server(listen(&addr)?))))
+            }
+            HttpAccept => {
+                let Server(l) = handle()? else {
+                    return Err("expected an HTTP server".into());
+                };
+                let l = l.clone();
+                job(move || http::receive(accept(&l)?))
+            }
+            HttpRespond => {
+                let status = u16::try_from(integer(&args[1]))
+                    .ok()
+                    .filter(|n| (200..=599).contains(n))
+                    .ok_or("expected HTTP status 200 to 599")?;
+                let body = output(s(2), limits)?;
+                let is_json = boolean(&args[3]);
+                if !matches!(handle()?, Request(_)) {
+                    return Err("expected a pending HTTP request".into());
+                }
+                let Some(Request(stream)) = self.handles.remove(&id()) else {
+                    unreachable!()
+                };
+                job(move || http::respond(stream, status, body, is_json))
+            }
             TcpListen => {
                 let addr = s(0).to_owned();
                 job(move || Ok(Reply::Open(Listener(listen(&addr)?))))
@@ -199,9 +238,9 @@ impl Host {
                 let l = l.clone();
                 job(move || stream(accept(&l)?))
             }
-            TcpAddress | UdpAddress => {
+            TcpAddress | UdpAddress | HttpAddress => {
                 let addr = match (service, handle()?) {
-                    (TcpAddress, Listener(l)) => l.local_addr(),
+                    (HttpAddress, Server(l)) | (TcpAddress, Listener(l)) => l.local_addr(),
                     (TcpAddress, Stream(_, s)) => s.local_addr(),
                     (UdpAddress, Datagram(d)) => d.local_addr(),
                     _ => return Err("wrong socket type".into()),
@@ -267,9 +306,11 @@ impl Host {
                     })
                 }
             }
-            TcpClose | UdpClose => {
+            TcpClose | UdpClose | HttpClose => {
                 match (service, handle()?) {
-                    (TcpClose, Listener(_) | Stream(..)) | (UdpClose, Datagram(_)) => {}
+                    (HttpClose, Server(_) | Request(_))
+                    | (TcpClose, Listener(_) | Stream(..))
+                    | (UdpClose, Datagram(_)) => {}
                     _ => return Err("wrong socket type".into()),
                 }
                 self.handles.remove(&id());

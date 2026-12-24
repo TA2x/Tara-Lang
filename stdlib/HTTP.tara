@@ -26,3 +26,38 @@ public func Post(url: String, body: String): Response throws {
 public func PostJSON(url: String, data: Json): Response throws {
     return try Decode(try _post(url, JSON.Stringify(data), "application/json"))
 }
+
+public native "HTTP" func Listen(address: String): int throws
+public native "HTTP" func Address(server: int): String throws
+native "HTTP" func _accept(server: int): Json throws
+native "HTTP" func _respond(request: int, status: int, body: String, isJSON: bool): void throws
+public native "HTTP" func Close(server: int): void throws
+
+public struct Request {
+    Id: int
+    Method: String
+    Path: String
+    Body: String
+}
+
+func Field(data: Json, key: String): String throws {
+    return try JSON.AsString(try Dict.Get(data, key))
+}
+
+public func Accept(server: int): Request throws {
+    make data = try _accept(server)
+    make id = try JSON.AsInt(try Dict.Get(data, "Id"))
+    return Request(id, try Field(data, "Method"), try Field(data, "Path"), try Field(data, "Body"))
+}
+
+public func Route(request: Request, method: String, path: String): bool {
+    return request.Method == method and request.Path == path
+}
+
+public func Respond(request: Request, status: int, body: String): void throws {
+    try _respond(request.Id, status, body, false)
+}
+
+public func RespondJSON(request: Request, status: int, data: Json): void throws {
+    try _respond(request.Id, status, JSON.Stringify(data), true)
+}

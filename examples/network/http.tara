@@ -1,0 +1,24 @@
+import HTTP
+import JSON
+import Dict
+
+func Demo(): void throws {
+    make server = try HTTP.Listen("127.0.0.1:0")
+    make address = try HTTP.Address(server)
+    make payload = try Dict.Set(Dict.New(), "language", JSON.FromString("Tara"))
+    make client = spawn HTTP.PostJSON("http://" + address + "/echo?test=1", payload)
+    make request = try HTTP.Accept(server)
+    if (HTTP.Route(request, "POST", "/echo")) {
+        make data = try JSON.Parse(request.Body)
+        try HTTP.RespondJSON(request, 201, data)
+    } else {
+        try HTTP.Respond(request, 404, "Not found")
+    }
+    make response = try await client
+    show(response.Status, " ", response.Body)
+    try HTTP.Close(server)
+}
+
+try Demo() catch error {
+    show(error)
+}

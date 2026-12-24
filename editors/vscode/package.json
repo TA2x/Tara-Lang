@@ -1,8 +1,8 @@
 {
   "name": "tara-language",
   "displayName": "Tara Language",
-  "description": "Tara 0.19 networking, JSON, SQLite, highlighting, package completion, formatting, compiler diagnostics, and Run and Build actions.",
-  "version": "0.15.0",
+  "description": "Tara 0.20 profiling, native builds, JSON, SQLite, highlighting, package completion, formatting, compiler diagnostics, and Run and Build actions.",
+  "version": "0.16.0",
   "publisher": "TA2x",
   "license": "GPL-3.0-only",
   "repository": {
@@ -86,6 +86,18 @@
         "enablement": "editorLangId == tara && resourceScheme == file && isWorkspaceTrusted"
       },
       {
+        "command": "tara.profile",
+        "title": "Profile File",
+        "category": "Tara",
+        "enablement": "editorLangId == tara && resourceScheme == file && isWorkspaceTrusted"
+      },
+      {
+        "command": "tara.native",
+        "title": "Build Native Executable",
+        "category": "Tara",
+        "enablement": "editorLangId == tara && resourceScheme == file && isWorkspaceTrusted"
+      },
+      {
         "command": "tara.ir",
         "title": "Show Intermediate Representation",
         "category": "Tara",
@@ -138,6 +150,14 @@
         },
         {
           "command": "tara.runTvm",
+          "when": "editorLangId == tara"
+        },
+        {
+          "command": "tara.profile",
+          "when": "editorLangId == tara"
+        },
+        {
+          "command": "tara.native",
           "when": "editorLangId == tara"
         },
         {

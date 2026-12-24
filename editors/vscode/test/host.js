@@ -158,7 +158,8 @@ async function run() {
     if (type === 'tara') exits.set(command, event.exitCode);
   });
   try {
-    for (const action of ['build','run','runTvm','ir','libs','test']) {
+    for (const action of ['build','run','runTvm','profile','ir','libs','test','native']) {
+      if (action === 'native') await replace('show(6 * 7)\n');
       await commands.executeCommand('tara.' + action);
       await waitFor(() => exits.has(action), action);
       assert.equal(exits.get(action), 0);
@@ -167,6 +168,10 @@ async function run() {
   } finally {
     listener.dispose();
   }
+  const executable = file.slice(0,-5) + (process.platform === 'win32' ? '.exe' : '');
+  await fs.access(executable);
+  await replace(typed);
+  await doc.save();
   assert.equal(await fs.readFile(file, 'utf8'), typed);
   assert.equal((await fs.readFile(output)).subarray(0, 4).toString(), 'TBC\0');
 }

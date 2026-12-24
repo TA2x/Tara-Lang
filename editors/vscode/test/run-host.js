@@ -16,6 +16,11 @@ async function main() {
     await fs.mkdir(path.join(folder, '.vscode'), { recursive: true });
     await fs.writeFile(path.join(folder, '.vscode/settings.json'), JSON.stringify({
       'tara.compilerPath': compiler,
+      // The isolated editor can start a fresh login shell. Give tasks the
+      // same Rust toolchain as the process that launched this test.
+      ['terminal.integrated.env.' + ({ win32: 'windows', darwin: 'osx' }[process.platform] || 'linux')]: {
+        PATH: process.env.PATH, RUSTUP_HOME: process.env.RUSTUP_HOME,
+      },
       'files.eol': '\n',
     }));
     await runTests({

@@ -12,6 +12,8 @@ const actions = {
   run: ['Run File', []],
   build: ['Build Bytecode', ['build']],
   runTvm: ['Run File on TVM', ['run']],
+  profile: ['Profile File', ['profile']],
+  native: ['Build Native Executable', ['native']],
   ir: ['Show Intermediate Representation', ['ir']],
 };
 
@@ -46,7 +48,7 @@ async function runTask(command, label, args) {
       clear: true,
     };
     if (command === 'test') task.group = vscode.TaskGroup.Test;
-    if (command === 'build') task.group = vscode.TaskGroup.Build;
+    if (command === 'build' || command === 'native') task.group = vscode.TaskGroup.Build;
     return await vscode.tasks.executeTask(task);
   } catch (error) {
     void vscode.window.showErrorMessage('Tara could not start. ' + error.message);

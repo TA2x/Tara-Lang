@@ -168,12 +168,17 @@ test('standard completions respect aliases and local files', async () => {
   const { members, standard } = require('../src/modules');
   const path = require('node:path');
   const file = path.resolve(__dirname, '../../../examples/native/demo.tara');
-  assert.equal(Object.keys(standard).length, 7);
+  assert.equal(Object.keys(standard).length, 13);
   assert.equal((await members(file, 'NativeMath')).get('Sqrt'), 'Function');
   assert.equal((await members(file, 'std.Math')).get('Pi'), 'Constant');
   assert.equal((await members(file, 'Strings')).get('Length'), 'Function');
   assert.equal((await members(file, 'Collections')).get('Sum'), 'Function');
   assert.equal((await members(file, 'Iter')).get('Take'), 'Function');
+  for (const module of ['JSON', 'Dict', 'TCP', 'UDP', 'HTTP', 'SQLite']) {
+    const source = require('node:fs').readFileSync(path.resolve(__dirname, '../../../stdlib', module + '.tara'), 'utf8');
+    const exports = require('../src/modules').exported(source);
+    assert.deepEqual(await members(file, 'std.' + module), exports);
+  }
 });
 
 test('for-in and arrow parameters stay in their blocks', () => {

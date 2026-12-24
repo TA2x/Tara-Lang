@@ -24,7 +24,7 @@ const builtins = {
   set: ['set(array: Array<T>, index: int, value: T) → nil', 'Replace one element in an array or mutable slice.'],
   push: ['push(owner, value) → nil', 'Append a matching element to an array or an immutable string to owned text.'],
 };
-const types = new Set('int int8 int16 int32 int64 int128 uint8 uint16 uint32 uint64 uint128 byte float float32 float64 bool char String Text void'.split(' '));
+const types = new Set('int int8 int16 int32 int64 int128 uint8 uint16 uint32 uint64 uint128 byte float float32 float64 bool char String Json Text void'.split(' '));
 const keywords = [...'import from as make const public native private abstract virtual override trait super func class init struct enum match self if else for in while return throws throw try catch spawn await and or true false nil None'.split(' '), ...types];
 const identifier = /^[A-Za-z_][A-Za-z_0-9]*$/;
 const token = /[a-zA-Z_][a-zA-Z_0-9]*|\d+(?:\.\d+)?|&&|\|\||=>|[-+*/%]=|[=!<>]=?|\S/y;

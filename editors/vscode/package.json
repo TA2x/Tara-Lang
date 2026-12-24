@@ -1,8 +1,8 @@
 {
   "name": "tara-language",
   "displayName": "Tara Language",
-  "description": "Tara 0.18 task syntax, highlighting, package completion, formatting, compiler diagnostics, and Run and Build actions.",
-  "version": "0.14.0",
+  "description": "Tara 0.19 networking, JSON, SQLite, highlighting, package completion, formatting, compiler diagnostics, and Run and Build actions.",
+  "version": "0.15.0",
   "publisher": "TA2x",
   "license": "GPL-3.0-only",
   "repository": {

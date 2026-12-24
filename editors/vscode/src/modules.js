@@ -10,6 +10,12 @@ const kinds = new Map(Object.entries({
 }));
 
 const standard = {
+  JSON: 'Parse Stringify AsString AsInt AsFloat AsBool IsNull At Count FromString FromInt FromFloat FromBool NewArray Add Null',
+  Dict: 'New Get Set Has Remove Keys',
+  TCP: 'Listen Connect Accept Address ReadLine Write Close WriteLine',
+  UDP: 'Bind Address Send Receive Close ReceiveFrom',
+  HTTP: 'Response Get Post PostJSON Listen Address Close Request Accept Route Respond RespondJSON',
+  SQLite: 'Open Close ExecuteWith QueryWith Execute Query',
   Math: 'Sqrt Pow Abs Floor Ceil Round Min Max Clamp Pi E',
   Strings: 'Trim Upper Lower Length ByteCount Contains StartsWith EndsWith ParseInt FromInt',
   IO: 'Write ReadLine Input',
@@ -22,7 +28,7 @@ const standard = {
 function standardMembers(name) {
   if (!Object.hasOwn(standard, name)) return new Map();
   return new Map(standard[name].split(' ').map(word =>
-    [word, ['Pi', 'E'].includes(word) ? 'Constant' : 'Function']));
+    [word, ['Pi', 'E'].includes(word) ? 'Constant' : ['Response', 'Request'].includes(word) ? 'Struct' : 'Function']));
 }
 
 function exported(source) {

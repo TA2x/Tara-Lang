@@ -3,7 +3,7 @@
 # Tara standard library
 
 Save this as `hello.tara` and run `Tara run hello.tara` with
-[Tara 0.18.0](README.md#start-here). Enter a name and press Enter.
+[Tara 0.19.0](README.md#start-here). Enter a name and press Enter.
 
 ```text
 import IO
@@ -33,6 +33,10 @@ receives `End of input` instead. To save validated input, follow the
 | Make and process arrays | [Collections](#collections) | `Collections.Range(1, 6)` |
 | Convert or search text | [Strings](#strings) | `Strings.Trim(" Hello ")` |
 | Compare, round or calculate | [Math](#math) | `Math.Clamp(120, 0, 100)` |
+| Read JSON and edit objects | [JSON and Dict](network.md#json-and-dict) | `JSON.Parse(source)` |
+| Open a socket | [TCP and UDP](network.md#tcp-and-udp) | `UDP.Bind("127.0.0.1:0")` |
+| Send or receive a web request | [HTTP](network.md#http) | `HTTP.Get(url)` |
+| Store rows locally | [SQLite](network.md#sqlite) | `SQLite.Open(":memory:")` |
 | Test a program | [Testing](#test-your-project) | `Testing.Equal(actual, expected)` |
 
 [Updating older code](#updating-older-code) · [Limits](#limits-and-failures) ·
@@ -40,7 +44,7 @@ receives `End of input` instead. To save validated input, follow the
 
 ## Imports and signatures
 
-All seven modules ship with Tara. They need no download, manifest, trust
+All thirteen modules ship with Tara. They need no download, manifest, trust
 approval or separate runtime library. Write imports first. Names are
 case-sensitive. Use `import Math` to call `Math.Clamp` or
 `from Math import Clamp` to call `Clamp` directly.
@@ -577,7 +581,7 @@ constants. In each row, the old and new members are listed in the same order.
   `Words.Uppercase` and `Words.ByteCount`. Keep the original package,
   manifest and ABI symbol names in native declarations.
 - Build the updated compiler, select it in [VS Code](../editors/vscode/README.md)
-  with extension 0.14.0, then run `Tara check app.tara` and `Tara test`
+  with extension 0.15.0, then run `Tara check app.tara` and `Tara test`
   if the project has tests. Rebuild changed sources with `Tara build app.tara`.
   [TBC 1.9](bytecode.md#tbc-19-extension) uses the same service IDs.
   Existing compiled programs can run on the new TVM without a source edit.

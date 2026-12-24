@@ -72,9 +72,9 @@ awaiting an array also transfer ownership. `clone` copies the elements.
 | Value | Rule for a spawned call |
 | --- | --- |
 | Numbers, Boolean values and characters | Copy by value |
-| `String` | Share immutable contents |
+| `String` and `Json` | Share immutable contents |
 | Arrays and `Text` | Move the owner. Clone explicitly to retain a separate copy. |
-| `Result`, `Option` and payload enums | Each payload must be independent. Owned payloads move. |
+| `Result`, `Option` and payload enums | Each payload must be independent. Owned payloads move. Since 0.19, a payload may be a flat value struct with independent scalar fields, including `HTTP.Response`. |
 | Borrowed views | Pass an owned copy or move the original owner. |
 | Classes, weak references and structs | Pass the needed fields individually. |
 | A task handle | Await it first and pass the result. |
@@ -113,6 +113,36 @@ the error. A runtime trap such as integer overflow stops the whole program.
 If you discard a task handle, the task still runs and its return value is
 discarded. Await any task whose success or failure matters. TVM finishes
 outstanding work before it exits normally.
+
+## Waiting for a web response
+
+```tara
+import HTTP
+
+func Demo(): void throws {
+    make server = try HTTP.Listen("127.0.0.1:0")
+    make url = "http://" + try HTTP.Address(server)
+    make job = spawn HTTP.Get(url + "/health")
+    make request = try HTTP.Accept(server)
+    try HTTP.Respond(request, 200, "healthy")
+    make response = try await job
+    show(response.Status, " ", response.Body)
+    try HTTP.Close(server)
+}
+
+try Demo() catch error {
+    show(error)
+}
+```
+
+```text
+200 healthy
+```
+
+[Network and database operations](network.md#execution-and-limits) suspend
+the calling stack while a worker handles I/O. Use `spawn` to overlap
+independent calls and `try await` to handle their checked results.
+The [local demo](../examples/network/http.tara) needs no internet connection.
 
 ## Scheduling and timers
 

@@ -1,4 +1,4 @@
-# The Tara 0.18.0 language guide
+# The Tara 0.19.0 language guide
 
 Tara runs a UTF-8 entry file from top to bottom. You can start with
 one line, add types to functions where they help, and compile a program to
@@ -15,6 +15,7 @@ portable bytecode when you want to share it.
 | Choose between paths or repeat work | [Control flow and scope](control-flow.md) |
 | Transform a sequence lazily | [Iterators](standard.md#iter) · [Lambdas](functions.md#lambdas) |
 | Start background work and wait for a result | [Concurrent tasks](tasks.md) |
+| Build a JSON API with HTTP and SQLite | [Networking and databases](network.md) |
 | Write reusable code | [Functions and types](functions.md) |
 | Require matching types or a trait | [Generic functions and methods](generics.md) |
 | Share an object and control access | [Classes and weak references](classes.md) |
@@ -36,7 +37,9 @@ portable bytecode when you want to share it.
 
 [IO](standard.md#io) · [File](standard.md#file) · [Strings](standard.md#strings) ·
 [Math](standard.md#math) · [Collections](standard.md#collections) ·
-[Iter](standard.md#iter) · [Testing](standard.md#test-your-project)
+[Iter](standard.md#iter) · [Testing](standard.md#test-your-project) ·
+[JSON and Dict](network.md#json-and-dict) · [TCP and UDP](network.md#tcp-and-udp) ·
+[HTTP](network.md#http) · [SQLite](network.md#sqlite)
 
 See [design principles](philosophy.md) and the [roadmap](roadmap.md) for future work.
 
@@ -46,13 +49,17 @@ Install [Git](https://git-scm.com/downloads) and the current stable
 [Rust toolchain](https://rustup.rs/), which includes Cargo. On Windows,
 accept the installer’s prompt for the Visual Studio C++ build tools and
 Windows SDK if required. Open a fresh terminal and check that
-`cargo --version` works.
+`cargo --version` works. The TLS and SQLite dependencies compile native
+code. Install a C compiler, CMake and build tools if absent. On Debian or
+Ubuntu use `sudo apt install build-essential cmake`. On macOS install the
+Xcode command line tools. On Windows select Desktop development with C++
+and the CMake tools in Visual Studio Installer.
 
 For a fresh checkout, run these commands in PowerShell or in a Linux or
 macOS shell.
 
 ```sh
-git clone https://github.com/TA2x/Tara-Lang.git
+git clone --branch integration/tara-0.19 https://github.com/TA2x/Tara-Lang.git
 cd Tara-Lang
 cargo build --locked --release
 ```
@@ -62,7 +69,7 @@ update the branch and rebuild the compiler and runner together.
 
 ```sh
 git fetch --prune origin
-git switch master
+git switch integration/tara-0.19
 git pull --ff-only
 cargo build --locked --release
 ```

@@ -72,11 +72,11 @@ show(with_bonus(97, 5))
 
 Install [Git](https://git-scm.com/downloads) and [stable Rust](https://rustup.rs/),
 which includes Cargo. Cargo downloads the locked Rust dependencies on the
-first build. Run these commands in PowerShell or a Linux
+first build. Building the TLS and SQLite dependencies also needs a C toolchain. See the [build prerequisites](docs/README.md#start-here). Run these commands in PowerShell or a Linux
 or macOS terminal.
 
 ```sh
-git clone https://github.com/TA2x/Tara-Lang.git
+git clone --branch integration/tara-0.19 https://github.com/TA2x/Tara-Lang.git
 cd Tara-Lang
 cargo build --locked --release
 cargo run --locked --release -- examples/demo.tara
@@ -238,7 +238,25 @@ TVM schedules tasks on one thread. A timer pauses only its caller.
 Read the [task guide](docs/tasks.md) for ownership and error handling,
 or run [examples/tasks.tara](examples/tasks.tara).
 
-## Explore Tara 0.18.0
+## Build a local JSON API
+
+The [books example](examples/network/books.tara) starts a local HTTP server,
+sends a book title to `POST /books`, saves it in SQLite using a bound
+parameter and reads the response. One process runs both sides. It picks
+a free loopback port and uses an in-memory database.
+
+```sh
+cargo run --locked --release -- run examples/network/books.tara
+```
+
+```text
+201 [{"id":1,"title":"A Reader's Guide"}]
+```
+
+The [network and database guide](docs/network.md) covers `JSON`, `Dict`,
+`TCP`, `UDP`, `HTTP` and `SQLite`, including timeouts and memory limits.
+
+## Explore Tara 0.19.0
 
 The [standard library](docs/standard.md) ships with Tara. Import `IO`,
 `File`, `Math`, `Strings`, `Collections`, `Iter` or `Testing` directly.
@@ -346,7 +364,7 @@ for upcoming work on concurrency and asynchronous programming.
 | Keywords, grammar, built-ins, and operation costs | [Language reference](docs/reference.md) |
 | Bytecode layout, verification, and execution limits | [TVM bytecode reference](docs/bytecode.md) |
 
-Tara 0.18.0 runs scripts and multi-file projects. Borrowed views stay within the function that creates them. TVM supports [closures and higher-order functions](docs/functions.md#first-class-functions-and-closures). See
+Tara 0.19.0 runs scripts and multi-file projects. Borrowed views stay within the function that creates them. TVM supports [closures and higher-order functions](docs/functions.md#first-class-functions-and-closures). See
 [which programs compile to TVM](docs/tools.md#which-programs-can-i-compile)
 and the [current language limits](docs/reference.md#scope-of-this-version).
 

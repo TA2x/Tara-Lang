@@ -7,7 +7,7 @@ Tara compiles an entry file and its imports into a portable binary with the exte
 execution. The file contains no host pointers, native memory offsets or source
 paths. The bytecode version is independent of the language version.
 
-Tara 0.18 writes the lowest required version. The original scalar operations
+Tara 0.19 writes the lowest required version. The original scalar operations
 use TBC 1.0, text and `int64` arrays use [TBC 1.1](#tbc-11-extension), and fixed-width
 numbers, casts and characters use [TBC 1.2](#tbc-12-extension). Other array types
 require [TBC 1.3](#tbc-13-extension). Structs require [TBC 1.4](#tbc-14-extension). Classes and weak references use [TBC 1.5](#tbc-15-extension). Inheritance, abstract types and dispatch use [TBC 1.6](#tbc-16-extension).
@@ -15,7 +15,8 @@ Payload enums use [TBC 1.7](#tbc-17-extension).
 Native calls require [TBC 1.8](#tbc-18-extension). Standard services and
 array algorithms require [TBC 1.9](#tbc-19-extension). Environments with
 strong object fields use [TBC 1.10](#tbc-110-extension). Tasks and timers
-use [TBC 1.11](#tbc-111-extension).
+use [TBC 1.11](#tbc-111-extension). Json, network and database services
+require [TBC 1.12](#tbc-112-extension).
 See [execution modes](tools.md#choose-an-execution-mode)
 for supported programs and [the disassembly example](tools.md#read-the-intermediate-representation)
 to follow a program from source to instructions.
@@ -540,3 +541,34 @@ on exit. The allocator adapter is confined to the test binary.
 five compiler modes, deterministic artifacts, runtime bounds traps and
 single-bit mutations of scalar and collection files. The portable workflow
 runs the Linux-built artifacts on source-free Windows and macOS hosts.
+
+## TBC 1.12 extension
+
+Kind tag 67 is an immutable `Json` document with no trailing operand.
+It is valid in slots, fields, sum payloads and task results. It cannot
+appear in the constant pool. Task descriptor 67 carries a document.
+A task may also transfer a sum containing a flat value record whose
+fields can each cross the task boundary. This permits `HTTP.Response`
+inside a checked result. References to objects and borrowed views remain
+invalid at that boundary.
+
+The existing `Service` opcode uses the following additional IDs. See
+[the shared table](../src/standard.rs) for exact signatures. Every
+throwing wrapper returns a sum of its result and a string error.
+
+| IDs | Module | Operations |
+| --- | --- | --- |
+| 50–64, 71 | JSON | Parsing, encoding, conversion, array access, construction and null |
+| 65–70 | Dict | New, Get, Set, Has, Remove, Keys |
+| 80–86 | TCP | Listen, Connect, Accept, Address, ReadLine, Write, Close |
+| 90–95 | UDP | Bind, Address, Send, Receive, Close, ReceiveFrom |
+| 100–106 | HTTP | Client requests, server handles, request input and response output |
+| 110–113 | SQLite | Open, Close, ExecuteWith, QueryWith |
+
+TVM charges document storage against the buffer budget. A document node
+costs an estimated 64 bytes plus string bytes and 64 bytes per object key
+plus the key length. Host calls charge 1,000 fuel units plus string
+argument lengths. TVM suspends the stack and submits owned inputs to
+a worker. The TVM thread validates the completion against resource
+budgets and packs the result. Stack and slot limits continue to apply.
+See [execution limits](network.md#execution-and-limits).

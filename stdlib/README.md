@@ -60,6 +60,10 @@ external bindings and trust requirements.
 | [File](File.tara) | [File operations](../src/vm/standard/files.rs) | Path checks, UTF-8 reads, temporary writes and appends. |
 | [Strings](Strings.tara) | [TVM services](../src/vm/standard.rs) | Search for `Trim`, `ByteCount` or `ParseInt`. Rust enum names use Rust conventions. |
 | [Math](Math.tara) | [TVM services](../src/vm/standard.rs) | Constants and generic functions live in Tara. `Sqrt` and `Pow` convert their arguments and call private services. |
+| [JSON](JSON.tara), [Dict](Dict.tara) | [Document services](../src/vm/standard/json.rs) | Parse, convert and update immutable values. |
+| [TCP](TCP.tara), [UDP](UDP.tara) | [Host resources](../src/vm/standard/host.rs) and [scheduler](../src/vm/tasks.rs) | Operations suspend the calling stack. |
+| [HTTP](HTTP.tara) | [Client](../src/vm/standard/host.rs) and [server](../src/vm/standard/host/http.rs) | Tara wrappers construct requests and responses and match routes. |
+| [SQLite](SQLite.tara) | [SQL driver](../src/vm/standard/host/sqlite.rs) | Bind parameters and return rows as `Json`. |
 | [Testing](Testing.tara) | [TVM services](../src/vm/standard.rs) and [test runner](../src/test_runner.rs) | `Equal` and `Fail` call `Expect`. The runner discovers test files and reports results. |
 | [Iter](Iter.tara) | [Iterator guide](../docs/standard.md#iter) | `Range`, `Map`, `Filter` and `Take` return closures. The loop requests one item at a time. |
 | [Collections](../docs/standard.md#collections) | [Built-in names](../src/parser/modules.rs), [range creation](../src/vm/buffer.rs) and [array algorithms](../src/vm/buffer/algorithms.rs) | `Range`, `Sum`, `Contains`, `Reverse` and `Sort` compile to dedicated instructions. There is no `Collections.tara` file. |

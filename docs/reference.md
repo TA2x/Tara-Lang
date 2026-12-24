@@ -1,6 +1,6 @@
 [Guide](README.md) / Language reference · [Commands and errors](tools.md)
 
-# Tara 0.18.0 language reference
+# Tara 0.19.0 language reference
 
 Use this page to look up syntax while writing a program. For complete
 examples, start with the [score report](README.md#build-a-score-report).
@@ -17,7 +17,7 @@ examples, start with the [score report](README.md#build-a-score-report).
 | Logical operators | `and`, `or` |
 | Literal values | `true`, `false`, `nil` |
 | Numeric types | `int`, `float`, `byte`, `int8`, `int16`, `int32`, `int64`, `int128`, `uint8`, `uint16`, `uint32`, `uint64`, `uint128`, `float32`, `float64` |
-| Other annotations | `bool`, `char`, `String`, `Text`, `void` |
+| Other annotations | `bool`, `char`, `String`, `Json`, `Text`, `void` |
 
 Names match `[A-Za-z_][A-Za-z_0-9]*` with the words above excluded.
 Names are case-sensitive and variables and functions share a namespace.
@@ -65,7 +65,7 @@ See [arithmetic](values.md#arithmetic) for promotion, rounding and overflow.
 
 ## Standard modules
 
-The [standard library reference](standard.md) lists the seven bundled
+The [standard library reference](standard.md) lists the thirteen bundled
 modules, their signatures, error handling and operating costs. Normal
 imports prefer local files. A `std.` prefix selects a bundled module.
 Module names and members use PascalCase. They are ordinary identifiers,
@@ -73,6 +73,12 @@ so you can use aliases. Built-ins keep their lowercase spellings.
 
 | Import | Public names |
 | --- | --- |
+| [`import JSON`](network.md#json-and-dict) | `Parse`, `Stringify`, `AsString`, `AsInt`, `AsFloat`, `AsBool`, `IsNull`, `At`, `Count`, `FromString`, `FromInt`, `FromFloat`, `FromBool`, `NewArray`, `Add`, `Null` |
+| [`import Dict`](network.md#json-and-dict) | `New`, `Get`, `Set`, `Has`, `Remove`, `Keys` |
+| [`import TCP`](network.md#tcp-and-udp) | `Listen`, `Connect`, `Accept`, `Address`, `ReadLine`, `Write`, `Close`, `WriteLine` |
+| [`import UDP`](network.md#tcp-and-udp) | `Bind`, `Address`, `Send`, `Receive`, `Close`, `ReceiveFrom` |
+| [`import HTTP`](network.md#http) | `Response`, `Get`, `Post`, `PostJSON`, `Listen`, `Address`, `Close`, `Request`, `Accept`, `Route`, `Respond`, `RespondJSON` |
+| [`import SQLite`](network.md#sqlite) | `Open`, `Close`, `ExecuteWith`, `QueryWith`, `Execute`, `Query` |
 | [`import IO`](standard.md#io) | `Input`, `ReadLine`, `Write` |
 | [`import File`](standard.md#file) | `Read`, `Write`, `Append`, `Exists` |
 | [`import Math`](standard.md#math) | `Pi`, `E`, `Min`, `Max`, `Clamp`, `Abs`, `Floor`, `Ceil`, `Round`, `Sqrt`, `Pow` |
@@ -162,7 +168,7 @@ binding     = name | "_" ;
 declaration = ("make" | "const") name [":" type] "=" expr ;
 param       = name [":" type] ;
 type        = payload | "Option" "<" payload ">" | "Result" "<" (payload | "void") ["," payload] ">" ;
-payload     = element | name | "String" | "Text" | "Array" "<" (element | name) ">" | "Weak" "<" name ">" ;
+payload     = element | name | "Json" | "String" | "Text" | "Array" "<" (element | name) ">" | "Weak" "<" name ">" ;
 element     = numeric | "bool" | "char" ;
 numeric     = "int" | "float" | "byte" | "float32" | "float64"
             | ("int" | "uint") ("8" | "16" | "32" | "64" | "128") ;
@@ -261,7 +267,7 @@ capacity, descriptors, stacks and other allocations. See
 A program has one `.tara` entry file and optional local modules or [installed packages](packages.md).
 [Native adapters](native.md) require a trusted build for each target.
 Multiple base classes, nested structs, nested payload enums, binary file I/O
-and native executable generation are outside 0.18. The compiler emits
+and native executable generation are outside 0.19. The compiler emits
 portable `.tbc` files. For the distribution format, see the
 [TBC 1.0 specification](bytecode.md#wire-format) and
 [TBC extensions](bytecode.md#tbc-11-extension).

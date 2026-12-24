@@ -4,7 +4,7 @@ See [Tara’s design principles and library plan](philosophy.md) for the decisio
 
 Tara supports procedural, object-oriented, functional, and generic programming
 as a design goal. The [language reference](reference.md) describes the syntax
-available in 0.18. Later entries here are plans, and their order may change.
+available in 0.19. Later entries here are plans, and their order may change.
 
 ## 0.6 · Scalar types and function signatures
 
@@ -131,14 +131,23 @@ independent stacks on one thread. The compiler and verifier check ownership
 at task boundaries. [TBC 1.11](bytecode.md#tbc-111-extension) carries these
 operations to the standalone runner. Try the [task example](../examples/tasks.tara).
 
-Future concurrency work includes asynchronous host I/O, cancellation and
-parallel CPU execution. Existing file and native calls remain synchronous.
+## 0.19 · Networking, web services and storage
 
-## 0.19 onward · Libraries and production readiness
+[JSON and Dict](network.md#json-and-dict) provide immutable `Json` values.
+[TCP and UDP](network.md#tcp-and-udp), the [HTTP client and server](network.md#http)
+and [SQLite](network.md#sqlite) use bounded workers. TVM can run another
+task during I/O. The [books example](../examples/network/books.tara)
+exercises a request from the client through the database and back.
+[TBC 1.12](bytecode.md#tbc-112-extension) runs these programs independently.
+
+Future work includes cancellation, parallel CPU execution, streaming,
+richer server routing and additional database drivers. Existing file and
+native calls remain synchronous.
+
+## 0.20 onward · Libraries and production readiness
 
 | Milestone | Focus |
 | --- | --- |
-| 0.19 | Networking, HTTP, JSON and database integration |
 | 0.20 | Profiling, optimization and groundwork for native compilation |
 | 0.21 onward | Security, compatibility, tooling and production application trials |
 | 1.0 | Stable language, runtime, library and package contracts |

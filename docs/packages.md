@@ -320,7 +320,7 @@ review the builds and only then use `Tara trust app.tara`. See the
 | Cannot fetch a branch | Check the branch name and capitalization. Everything after `@` belongs to the branch, including slashes. |
 | Cannot read a package folder or missing `lib.tara` | Check that the selected branch contains `folder/lib.tara`. Pass the directory path, omitting the filename. |
 | Missing tag | Omit `@version` to install from the default branch. Check that the repository is public. |
-| Works in a terminal but not the editor | Select the same 0.18 compiler in VS Code and ensure both processes use the same `TARA_HOME`. |
+| Works in a terminal but not the editor | Select the same 0.19 compiler in VS Code and ensure both processes use the same `TARA_HOME`. |
 
 ## Measure the cost
 

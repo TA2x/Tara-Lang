@@ -1,0 +1,38 @@
+import SQLite
+import Stock
+import JSON
+import Dict
+import Testing
+
+func Exercise(db: int): void throws {
+    try Stock.Initialize(db)
+    try Stock.Add(db, "  Reader's pen  ", 8)
+    try Stock.Add(db, "Reader's pen", 2)
+    try Stock.Sell(db, "Reader's pen", 3)
+
+    try Stock.Sell(db, "Reader's pen", 8) catch message {
+        Testing.Equal(message, "Item missing or insufficient stock.")
+    }
+    try Stock.Add(db, "Reader's pen", 1000000000) catch message {
+        Testing.Equal(message, "Stock limit exceeded.")
+    }
+    try Stock.Add(db, " ", 1) catch message {
+        Testing.Equal(message, "Use an item name of 1 to 100 characters.")
+    }
+    try Stock.Sell(db, "Reader's pen", -1) catch message {
+        Testing.Equal(message, "Enter a quantity from 1 to 1000000000.")
+    }
+    make rows = try Stock.Page(db, "")
+    Testing.Equal(try JSON.Count(rows), 1)
+    make item = try JSON.At(rows, 0)
+    Testing.Equal(try JSON.AsString(try Dict.Get(item, "name")), "Reader's pen")
+    Testing.Equal(try JSON.AsInt(try Dict.Get(item, "quantity")), 7)
+    Testing.Equal(try JSON.Count(try Stock.Page(db, "Reader's pen")), 0)
+}
+
+try SQLite.Open(":memory:") as db {
+    try Exercise(db) catch message { Testing.Fail(message) }
+    try SQLite.Close(db) catch message { Testing.Fail(message) }
+} catch message {
+    Testing.Fail(message)
+}

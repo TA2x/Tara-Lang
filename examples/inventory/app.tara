@@ -1,0 +1,64 @@
+import IO
+import SQLite
+import JSON
+import Dict
+import Strings
+import Stock
+
+func ListItems(db: int): void throws {
+    make after = ""
+    while (true) {
+        make rows = try Stock.Page(db, after)
+        make count = try JSON.Count(rows)
+        if (after == "" and count == 0) { show("Inventory is empty.") }
+        make i = 0
+        while (i < count) {
+            make row = try JSON.At(rows, i)
+            after = try JSON.AsString(try Dict.Get(row, "name"))
+            make quantity = try JSON.AsInt(try Dict.Get(row, "quantity"))
+            show(after, " x ", quantity)
+            i += 1
+        }
+        if (count < 100) { return }
+    }
+}
+
+func Command(db: int, action: String): void throws {
+    if (action == "list") {
+        try ListItems(db)
+        return
+    }
+    if (action != "add" and action != "sell") {
+        throw "Use add, sell, list or quit."
+    }
+    make name = try IO.Input("Item > ")
+    make count = try Strings.ParseInt(try IO.Input("Quantity > "))
+    if (action == "add") {
+        try Stock.Add(db, name, count)
+    } else {
+        try Stock.Sell(db, name, count)
+    }
+    show("Saved.")
+}
+
+func Session(db: int): void throws {
+    try Stock.Initialize(db)
+    show("Inventory — add, sell, list or quit")
+    while (true) {
+        make action = Strings.Lower(Strings.Trim(try IO.Input("> ")))
+        if (action == "quit") { return }
+        try Command(db, action) catch message {
+            if (message == "End of input") { return }
+            show(message)
+        }
+    }
+}
+
+try SQLite.Open("inventory.db") as db {
+    try Session(db) catch message {
+        if (message != "End of input") { show(message) }
+    }
+    try SQLite.Close(db) catch message { show(message) }
+} catch message {
+    show(message)
+}

@@ -1,0 +1,36 @@
+import SQLite
+import JSON
+import Strings
+
+public func Initialize(db: int): void throws {
+    try SQLite.Execute(db, "CREATE TABLE IF NOT EXISTS stock (name TEXT PRIMARY KEY, quantity INTEGER NOT NULL CHECK (quantity BETWEEN 0 AND 1000000000))")
+}
+
+func Parameters(label: String, count: int): Json throws {
+    make name = Strings.Trim(label)
+    if (name == "" or Strings.Length(name) > 100) {
+        throw "Use an item name of 1 to 100 characters."
+    }
+    if (count < 1 or count > 1000000000) {
+        throw "Enter a quantity from 1 to 1000000000."
+    }
+    make args = try JSON.Add(JSON.NewArray(), JSON.FromString(name))
+    return try JSON.Add(args, JSON.FromInt(count))
+}
+
+public func Add(db: int, name: String, count: int): void throws {
+    make args = try Parameters(name, count)
+    make changed = try SQLite.ExecuteWith(db, "INSERT INTO stock(name, quantity) VALUES (?1, ?2) ON CONFLICT(name) DO UPDATE SET quantity = quantity + ?2 WHERE quantity + ?2 <= 1000000000", args)
+    if (changed == 0) { throw "Stock limit exceeded." }
+}
+
+public func Sell(db: int, name: String, count: int): void throws {
+    make args = try Parameters(name, count)
+    make changed = try SQLite.ExecuteWith(db, "UPDATE stock SET quantity = quantity - ?2 WHERE name = ?1 AND quantity >= ?2", args)
+    if (changed == 0) { throw "Item missing or insufficient stock." }
+}
+
+public func Page(db: int, after: String): Json throws {
+    make args = try JSON.Add(JSON.NewArray(), JSON.FromString(after))
+    return try SQLite.QueryWith(db, "SELECT name, quantity FROM stock WHERE name > ? ORDER BY name LIMIT 100", args)
+}

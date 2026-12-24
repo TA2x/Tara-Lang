@@ -12,7 +12,7 @@ The tables below abbreviate the paths to the two programs.
 
 `cargo build` without `--release` writes separate binaries to
 `target/debug`. Rebuild the version you actually invoke after switching
-branches. The [installation instructions](README.md#start-here) target 0.19.0.
+branches. The [installation instructions](README.md#start-here) target 0.20.0.
 
 ## Choose an execution mode
 
@@ -23,6 +23,9 @@ branches. The [installation instructions](README.md#start-here) target 0.19.0.
 | `Tara check app.tara` | Check syntax, names, types and control flow, including ownership where applicable. Success is silent |
 | `Tara ir app.tara` | Print the checked intermediate representation without executing the program |
 | `Tara run app.tara` | Compile to verified instructions in memory and execute on TVM |
+| `Tara profile app.tara` or `Tara profile app.tbc` | [Profile TVM execution](performance.md). Add `--json` for a machine-readable report on stderr |
+| `tvm app.tbc --profile` | Run standalone with counters. Use `--profile-json` to save the same JSON format |
+| `Tara native app.tara` | [Build a standalone executable](performance.md#build-a-native-executable) with the host Rust compiler. Use `-o` for a fresh output path |
 | `Tara build app.tara` | Write `app.tbc` next to the source without running it |
 | `Tara build app.tara -o target/out.tbc` | Choose an output file in an existing directory |
 | `Tara verify app.tbc` | Check the compiled file without executing it. Success is silent |
@@ -116,11 +119,11 @@ hello π!
 **On the receiving machine**, put the downloaded `Collections.tbc` next
 to a compatible `tvm.exe` or `tvm`. In that directory run
 `.\tvm.exe collections.tbc` on Windows or `./tvm collections.tbc` on Linux
-or macOS. To build just the runner from a 0.19 checkout, use
+or macOS. To build just the runner from a 0.20 checkout, use
 `cargo build --locked --release --bin tvm`. The runner works without
 the checkout once built.
 
-0.19 emits TBC 1.0 for the original scalar operations, TBC 1.1 for
+0.20 emits TBC 1.0 for the original scalar operations, TBC 1.1 for
 text and `int64` arrays, TBC 1.2 for fixed-width scalars or casts, and
 TBC 1.3 for other array types. Structs require TBC 1.4. Classes and weak references require TBC 1.5. Inheritance, abstract types and
 dynamic dispatch use TBC 1.6. Payload enums, `Option` and `Result` use
@@ -130,7 +133,8 @@ adds [standard services](standard.md) and collection algorithms.
 [TBC 1.10](bytecode.md#tbc-110-extension) supports shared closure environments.
 [TBC 1.11](bytecode.md#tbc-111-extension) adds concurrent tasks and timers.
 [TBC 1.12](bytecode.md#tbc-112-extension) adds Json and network and database services.
-The 0.19 runner reads all thirteen versions. Use `disassemble` to
+[TBC 1.13](bytecode.md#tbc-113-extension) adds checked integer range sums.
+The 0.20 runner reads all fourteen versions. Use `disassemble` to
 inspect the version in the first line. Verification checks structure,
 types, control flow and ownership. It cannot establish who wrote the
 program or whether it is safe to trust. Run artifacts from trusted sources.
@@ -286,8 +290,8 @@ or recursive call that never stops.
 | --- | --- |
 | PowerShell cannot find `Tara.exe` | Use `.\target\release\Tara.exe` from the repository root after a release build |
 | `console` or `prompt` fails to resolve | Update to `IO.Input`. Check the [migration table](standard.md#updating-older-code) for the remaining names. |
-| `IO` fails to resolve | Rebuild from `integration/tara-0.19`. Check `Get-Command Tara` in PowerShell or `command -v Tara` in a shell, then select the same binary in VS Code. |
-| Usage only lists `check` and `ir` | Run `git switch integration/tara-0.19`, then `git pull --ff-only` and `cargo build --locked --release`. Use the new binary in `target/release` |
+| `IO` fails to resolve | Rebuild from `integration/tara-0.20`. Check `Get-Command Tara` in PowerShell or `command -v Tara` in a shell, then select the same binary in VS Code. |
+| Usage only lists `check` and `ir` | Run `git switch integration/tara-0.20`, then `git pull --ff-only` and `cargo build --locked --release`. Use the new binary in `target/release` |
 | Cargo cannot find `Cargo.toml` | Change into the `Tara-Lang` repository directory |
 | Native package requires explicit trust | [Review and approve the build](native.md#review-once-and-run) before running |
 | Unsupported TBC version | Rebuild the receiver's `tvm` from the compiler's source revision |

@@ -4,7 +4,7 @@ See [Tara’s design principles and library plan](philosophy.md) for the decisio
 
 Tara supports procedural, object-oriented, functional, and generic programming
 as a design goal. The [language reference](reference.md) describes the syntax
-available in 0.19. Later entries here are plans, and their order may change.
+available in 0.20. Later entries here are plans, and their order may change.
 
 ## 0.6 · Scalar types and function signatures
 
@@ -144,11 +144,19 @@ Future work includes cancellation, parallel CPU execution, streaming,
 richer server routing and additional database drivers. Existing file and
 native calls remain synchronous.
 
-## 0.20 onward · Libraries and production readiness
+## 0.20 · Profiling, optimization and native compilation
+
+[Profile a program](performance.md) from source or bytecode. TVM reports
+work by function, block and opcode, plus peak frames, slots and metered
+bytes. Scalar updates avoid unnecessary value copies and [TBC 1.13](bytecode.md#tbc-113-extension)
+can sum a range without materializing it. The first native backend
+builds supported scalar programs for the host via `rustc`. Run the
+[comparison script](../ci/performance.py) to measure all three workloads.
+
+## 0.21 onward · Libraries and production readiness
 
 | Milestone | Focus |
 | --- | --- |
-| 0.20 | Profiling, optimization and groundwork for native compilation |
 | 0.21 onward | Security, compatibility, tooling and production application trials |
 | 1.0 | Stable language, runtime, library and package contracts |
 | After 1.0 | Gradual compiler self-hosting and ecosystem expansion |

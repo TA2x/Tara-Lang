@@ -3,7 +3,7 @@
 # Tara standard library
 
 Save this as `hello.tara` and run `Tara run hello.tara` with
-[Tara 0.19.0](README.md#start-here). Enter a name and press Enter.
+[Tara 0.20.0](README.md#start-here). Enter a name and press Enter.
 
 ```text
 import IO
@@ -239,7 +239,8 @@ last use of `middle` is over, the example can access `scores` again.
 | Call and result | Constraints and cost |
 | --- | --- |
 | `Collections.Range(stop: int): Array<int>` | Starts at zero. `Range(3)` gives `[0, 1, 2]`. |
-| `Collections.Range(start: int, stop: int): Array<int>` | Consecutive integers up to the exclusive stop. Empty if start ≥ stop. Allocates one 8-byte element per value. |
+| `Collections.Range(start: int, stop: int): Array<int>` | Consecutive integers up to the exclusive stop. Empty if start ≥ stop. Materialized arrays take 8 bytes per element. |
+| `Collections.Sum(Collections.Range(start, stop)): int` | [Fused range sum](performance.md#sum-a-range-without-an-array) in constant time and space. A single bound starts at zero. |
 | `Collections.Sum(values): T` | One pass over numeric elements. Preserves width. Empty input gives zero. Integer overflow stops execution at the offending addition. |
 | `Collections.Contains(values, item: T): bool` | Linear search for a matching element, stopping at the first match. The item must have the element type. |
 | `Collections.Reverse(values): void` | Reverse the selected range in place in linear time. |
@@ -581,7 +582,7 @@ constants. In each row, the old and new members are listed in the same order.
   `Words.Uppercase` and `Words.ByteCount`. Keep the original package,
   manifest and ABI symbol names in native declarations.
 - Build the updated compiler, select it in [VS Code](../editors/vscode/README.md)
-  with extension 0.15.0, then run `Tara check app.tara` and `Tara test`
+  with extension 0.16.0, then run `Tara check app.tara` and `Tara test`
   if the project has tests. Rebuild changed sources with `Tara build app.tara`.
   [TBC 1.9](bytecode.md#tbc-19-extension) uses the same service IDs.
   Existing compiled programs can run on the new TVM without a source edit.

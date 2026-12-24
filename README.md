@@ -76,7 +76,7 @@ first build. Building the TLS and SQLite dependencies also needs a C toolchain. 
 or macOS terminal.
 
 ```sh
-git clone --branch integration/tara-0.19 https://github.com/TA2x/Tara-Lang.git
+git clone --branch integration/tara-0.20 https://github.com/TA2x/Tara-Lang.git
 cd Tara-Lang
 cargo build --locked --release
 cargo run --locked --release -- examples/demo.tara
@@ -154,6 +154,15 @@ programs, it generates and verifies bytecode instructions. The standalone
 - **Portable builds** with `Tara build app.tara` produce a `.tbc` file.
   Ship that file to a machine with a compatible `tvm` executable. The
   recipient can run it without the source code, compiler, or Rust toolchain.
+- **Native builds** with `Tara native app.tara` use `rustc` to produce a
+  standalone executable for the current host. This first backend accepts
+  scalar programs, direct calls and fused integer range sums.
+- **Profiling** with `Tara profile app.tara` runs the program on TVM and
+  reports instruction counts, stack peaks and allocation charges on stderr.
+
+Try `Tara profile examples/performance.tara`. It sums a million integers
+without allocating a million-element array. See the [profiling and native
+build guide](docs/performance.md) for limits and reproducible measurements.
 
 The [portability tests](ci/portable.py) compile examples on Linux and run
 the same bytecode on Windows and macOS. They compare both the file contents
@@ -256,7 +265,7 @@ cargo run --locked --release -- run examples/network/books.tara
 The [network and database guide](docs/network.md) covers `JSON`, `Dict`,
 `TCP`, `UDP`, `HTTP` and `SQLite`, including timeouts and memory limits.
 
-## Explore Tara 0.19.0
+## Explore Tara 0.20.0
 
 The [standard library](docs/standard.md) ships with Tara. Import `IO`,
 `File`, `Math`, `Strings`, `Collections`, `Iter` or `Testing` directly.
@@ -364,7 +373,7 @@ for upcoming work on concurrency and asynchronous programming.
 | Keywords, grammar, built-ins, and operation costs | [Language reference](docs/reference.md) |
 | Bytecode layout, verification, and execution limits | [TVM bytecode reference](docs/bytecode.md) |
 
-Tara 0.19.0 runs scripts and multi-file projects. Borrowed views stay within the function that creates them. TVM supports [closures and higher-order functions](docs/functions.md#first-class-functions-and-closures). See
+Tara 0.20.0 runs scripts and multi-file projects. Borrowed views stay within the function that creates them. TVM supports [closures and higher-order functions](docs/functions.md#first-class-functions-and-closures). See
 [which programs compile to TVM](docs/tools.md#which-programs-can-i-compile)
 and the [current language limits](docs/reference.md#scope-of-this-version).
 

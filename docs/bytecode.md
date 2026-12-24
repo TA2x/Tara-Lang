@@ -7,7 +7,7 @@ Tara compiles an entry file and its imports into a portable binary with the exte
 execution. The file contains no host pointers, native memory offsets or source
 paths. The bytecode version is independent of the language version.
 
-Tara 0.19 writes the lowest required version. The original scalar operations
+Tara 0.20 writes the lowest required version. The original scalar operations
 use TBC 1.0, text and `int64` arrays use [TBC 1.1](#tbc-11-extension), and fixed-width
 numbers, casts and characters use [TBC 1.2](#tbc-12-extension). Other array types
 require [TBC 1.3](#tbc-13-extension). Structs require [TBC 1.4](#tbc-14-extension). Classes and weak references use [TBC 1.5](#tbc-15-extension). Inheritance, abstract types and dispatch use [TBC 1.6](#tbc-16-extension).
@@ -16,7 +16,8 @@ Native calls require [TBC 1.8](#tbc-18-extension). Standard services and
 array algorithms require [TBC 1.9](#tbc-19-extension). Environments with
 strong object fields use [TBC 1.10](#tbc-110-extension). Tasks and timers
 use [TBC 1.11](#tbc-111-extension). Json, network and database services
-require [TBC 1.12](#tbc-112-extension).
+require [TBC 1.12](#tbc-112-extension). Fused range sums use
+[TBC 1.13](#tbc-113-extension).
 See [execution modes](tools.md#choose-an-execution-mode)
 for supported programs and [the disassembly example](tools.md#read-the-intermediate-representation)
 to follow a program from source to instructions.
@@ -572,3 +573,24 @@ argument lengths. TVM suspends the stack and submits owned inputs to
 a worker. The TVM thread validates the completion against resource
 budgets and packs the result. Stack and slot limits continue to apply.
 See [execution limits](network.md#execution-and-limits).
+
+## TBC 1.13 extension
+
+Opcode 86, `SumRange`, writes an `Int` to slot A. B indexes an argument
+list containing one or two initialized `Int` slots. C must be zero. One
+argument means `[0, stop)`. Two arguments mean `[start, stop)`. A start
+greater than or equal to the stop produces zero. No collection, loan or
+new type enters the bytecode.
+
+For nonempty ranges, let `T(n) = n × (n − 1) / 2` using signed 128-bit
+intermediates. The mathematical result is `T(stop) − T(start)`. When the
+range crosses zero, check that `−T(start)` also fits a signed 64-bit
+integer. The most negative prefix occurs there. This preserves the first
+overflow trap of a left-to-right sum even if later values would cancel it.
+
+Execution charges one instruction and the argument count, with zero
+element storage. The named-range optimization can leave conditional
+`Drop` instructions in place to preserve ownership checks and diagnostic
+positions. Retained arrays use the original `Range` and `ArraySum`.
+The [profiler](performance.md) reads verified instructions without
+changing the stored program or its version.

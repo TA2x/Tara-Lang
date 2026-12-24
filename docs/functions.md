@@ -181,7 +181,7 @@ Here the base case stops recursion. This example assumes a nonnegative
 input. `21!` exceeds the integer range. For long sequences, a loop also
 avoids consuming a call frame per step. A call to a function defined later
 in the file fails name resolution, so mutually recursive forward calls
-are unavailable in 0.19.
+are unavailable in 0.20.
 
 ## Function names and aliases
 
